@@ -106,28 +106,34 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     TitledScreen("Akun", actions = { RefreshAction(state, model) }) {
         notices(state)
         if (state.demo) {
+            // As Settings invites "Sign in to your iPhone": the first row is the way to an account.
             item(key = "demo-card") {
-                Panel {
-                    Text("Mode latihan tanpa akun", style = T.title3, color = p.ink)
-                    Text(
-                        "Anda sedang mencoba data sintetis. Keluar dari mode latihan untuk masuk dengan akun Google atau email Anda.",
-                        style = T.subhead,
-                        color = p.secondary,
-                        modifier = Modifier.padding(top = 4.dp),
-                    )
+                Group {
+                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Masuk") { model.logout() }.padding(16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Box(Modifier.size(60.dp).clip(CircleShape).background(p.soft), contentAlignment = Alignment.BottomCenter) {
+                            Nagi(Modifier.width(46.dp).offset(y = 8.dp))
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text("Masuk ke Tane", style = T.title3, color = p.tint)
+                            Text("Anda sedang memakai data latihan. Masuk untuk memantau pot Anda sendiri.", style = T.subhead, color = p.secondary,
+                                modifier = Modifier.padding(top = 2.dp))
+                        }
+                        Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.size(14.dp), tint = p.tertiary)
+                    }
                 }
             }
-            item(key = "demo-intro") {
-                SectionTitle("Tampilan")
+            item(key = "demo-wallet") {
+                Spacer(Modifier.height(12.dp))
                 Group(inset = 60.dp) {
-                    Cell(
-                        "Putar animasi masuk",
-                        subtitle = "Pratinjau layar kaca cair Smart Agro",
-                        glyph = PhosphorPaths.Sparkle,
-                        glyphColor = p.tint,
-                        onClick = model::replayIntro,
-                    )
+                    Cell("Dompet ${Sinar.NAME}", value = "Contoh", glyph = PhosphorPaths.Sun, glyphColor = p.sun,
+                        onClick = { model.navigate(Screen.Rewards) })
                 }
+            }
+            item(key = "appearance") { AppearanceGroup() }
+            item(key = "about") { AboutGroup() }
+            if (BuildConfig.DEBUG) item(key = "debug") {
+                Group { Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) }) }
             }
             // Ending practice is a destructive row at the end, like Sign Out in Settings, not a full-width red button.
             item(key = "demo-end") {
@@ -136,7 +142,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             }
         } else {
             item(key = "profile") {
-                val shownName = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik Smart Agro" }
+                val shownName = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
                 Group {
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Buka profil") { model.navigate(Screen.Profile) }.padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -151,7 +157,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             }
             item(key = "workspace-group") {
                 SectionTitle("Produk & hadiah")
-                val pts = state.rewardBalance?.available?.let { "$it poin" } ?: if (state.rewardLoaded) "0 poin" else "Memuat…"
+                val pts = state.rewardBalance?.available?.let { "${grouped(it)} ${Sinar.NAME}" } ?: if (state.rewardLoaded) "0 ${Sinar.NAME}" else "Memuat…"
                 Group(inset = 60.dp) {
                     Cell(
                         "Produk, QR & transfer",
@@ -161,9 +167,9 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                         onClick = { model.navigate(Screen.ManageProducts) },
                     )
                     Cell(
-                        "Hadiah & energi",
+                        "Dompet ${Sinar.NAME}",
                         value = pts,
-                        glyph = PhosphorPaths.Medal,
+                        glyph = PhosphorPaths.Sun,
                         glyphColor = p.sun,
                         onClick = { model.navigate(Screen.Rewards) },
                     )
@@ -192,10 +198,11 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                     }
                 }
             }
+            item(key = "appearance") { AppearanceGroup() }
             item(key = "security-group") {
-                SectionTitle("Keamanan & pengaturan")
-                val mfaLabel = state.security?.let { if (it.mfaEnabled) "2FA aktif" else "2FA nonaktif" }
-                Group(inset = 60.dp, footer = "Tampilan mengikuti pengaturan gelap/terang dan ukuran teks sistem Android.") {
+                SectionTitle("Keamanan")
+                val mfaLabel = state.security?.let { if (it.mfaEnabled) "Verifikasi dua langkah aktif" else "Verifikasi dua langkah mati" }
+                Group(inset = 60.dp) {
                     Cell(
                         "Keamanan akun",
                         value = mfaLabel,
@@ -205,13 +212,6 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                     )
                     if (!state.demo) PhoneAlerts()
                     Cell(
-                        "Putar animasi masuk",
-                        subtitle = "Pratinjau layar kaca cair Smart Agro",
-                        glyph = PhosphorPaths.Sparkle,
-                        glyphColor = p.tint,
-                        onClick = model::replayIntro,
-                    )
-                    Cell(
                         "Buka profil di website",
                         glyph = PhosphorPaths.ArrowUpRight,
                         glyphColor = p.secondary,
@@ -219,13 +219,15 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                     )
                     if (BuildConfig.DEBUG) {
                         Cell("Galeri komponen (Debug)", glyph = PhosphorPaths.Swatches, glyphColor = p.secondary, onClick = { model.navigate(Screen.Gallery) })
+                        // A new account's introduction, without making one on the production backend debug talks to.
+                        Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) })
                     }
                 }
             }
+            item(key = "about") { AboutGroup() }
             item(key = "privacy") {
-                SectionTitle("Data & privasi")
+                Spacer(Modifier.height(20.dp))
                 Group(footer = "Penghapusan juga bisa diminta lewat web: live.smart-agro-demo.pages.dev/#hapus-akun") {
-                    Cell("Kebijakan privasi", onClick = { uri.openUri("https://live.smart-agro-demo.pages.dev/privasi.html") })
                     Cell("Hapus akun", destructive = true, enabled = !state.busy, onClick = { model.navigate(Screen.DeleteAccount) })
                 }
             }
@@ -249,6 +251,23 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                 enabled = !state.busy,
             )
         }
+    }
+}
+
+@Composable private fun AppearanceGroup() {
+    SectionTitle("Tampilan")
+    Group(footer = "Otomatis mengikuti mode gelap HP. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
+}
+
+@Composable private fun AboutGroup() {
+    val p = palette
+    val uri = rememberSafeUriHandler()
+    SectionTitle("Tentang Tane")
+    Group(inset = 60.dp) {
+        Cell("Kebijakan privasi", glyph = PhosphorPaths.LockSimple, glyphColor = p.secondary,
+            onClick = { uri.openUri("https://live.smart-agro-demo.pages.dev/privasi.html") })
+        Cell("Tane di website", glyph = PhosphorPaths.ArrowUpRight, glyphColor = p.secondary, onClick = { uri.openUri(WEB) })
+        Cell("Versi", glyph = PhosphorPaths.Info, glyphColor = p.secondary, value = BuildConfig.VERSION_NAME, chevron = false)
     }
 }
 
@@ -329,7 +348,7 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
                 QrMatrixBox(enrollment.uri, "Kode QR autentikator dua langkah", Modifier.size(196.dp))
                 Spacer(Modifier.height(12.dp))
                 Text(enrollment.secret, style = T.subhead.copy(fontFamily = FontFamily.Monospace), color = p.ink, textAlign = TextAlign.Center)
-                PlainButton("Salin kunci rahasia", { copySensitiveText(context, "Kunci 2FA Smart Agro", enrollment.secret) }, path = PhosphorPaths.Copy)
+                PlainButton("Salin kunci rahasia", { copySensitiveText(context, "Kunci 2FA Tane", enrollment.secret) }, path = PhosphorPaths.Copy)
                 Spacer(Modifier.height(8.dp))
             }
             Group(footer = "Masukkan kode 6 angka yang tampil di aplikasi autentikator.") {
@@ -394,7 +413,7 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
                 }
             }
             Row(Modifier.fillMaxWidth().padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                TintedButton("Salin semua", { copySensitiveText(context, "Kode pemulihan Smart Agro", codes.joinToString("\n")) }, Modifier.weight(1f), path = PhosphorPaths.Copy)
+                TintedButton("Salin semua", { copySensitiveText(context, "Kode pemulihan Tane", codes.joinToString("\n")) }, Modifier.weight(1f), path = PhosphorPaths.Copy)
                 PrimaryButton(
                     "Simpan .txt",
                     { saveCodes.launch("smart-agro-recovery-codes.txt") },

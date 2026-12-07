@@ -1,13 +1,28 @@
-# Smart Agro Android
+# Tane Android
 
 Aplikasi Android native Kotlin + Jetpack Compose, terpisah dari website React. Source, konfigurasi, APK dan cache aplikasi berada di `android/`; laporan HTML pengujian berada di `android/.tmp/reports/` (relatif terhadap root repository). Tidak ada WebView, perubahan backend, atau perubahan source website.
+
+## Status UI Tane bergaya Apple — 6 Desember 2026
+
+Rombak mengikuti `docs/superpowers/specs/2026-12-05-android-ui-apple-design.md` (rencana `docs/superpowers/plans/2026-12-05-android-ui-apple.md`, F0–F6):
+- **Masuk aplikasi:** splash sistem → logo terbang ke kepala Welcome; Nagi mengintip di tepi panel tombol. Login/daftar/lupa sandi di satu sheet; tombol memuat di tempat ("Masuk…") tanpa spinner.
+- **Login → Hari ini:** Welcome memudar, caping Nagi meluncur menjadi pot kartu fokus; tab bar memudar bersama layar pertama.
+- **Hari ini:** sapaan + nama, kartu fokus (angka besar, satu kalimat, batang 24 jam, satu aksi), daftar "Pot saya".
+- **Detail pot:** judul gaya Hari ini, Sorotan (kalimat dari data nyata), grafik batang 24 jam/7 hari yang bisa ditelusuri jari, Kondisi, Riwayat, Umur, Cuaca.
+- **Aktivitas:** grafik digambar sekali dari kiri; geser jari mendatar membaca nilai per waktu (haptik); pemilih tanaman tanpa kode.
+- **Akun:** gaya Pengaturan iOS; **Tampilan Otomatis/Terang/Gelap** di dalam aplikasi (pilihan tetap setelah keluar, pergantian memudar 450 ms).
+- **Maskot:** tekan lama lalu tarik (tahanan bertambah, pulang tanpa memantul); Nagi/Ritsu di layar kosong.
+- **Siapkan alat:** satu langkah per layar (4 langkah) dengan bahasa biasa.
+- **Teks besar (≥150%):** detail baris pindah ke bawah judul (`largeText()` di `Kit.kt`), judul Detail selebar layar.
+
+Verifikasi 6 Desember: `testDebugUnitTest` lulus, `lintDebug` 0 galat; tur `tools/shots.mjs` di emulator API 35 dan API 30 (412/360 dp, terang/gelap, teks 200%); rekaman dua animasi khas diperiksa per frame (tanpa frame kosong); kurangi gerak = perpindahan langsung. **Batas:** jank `gfxinfo` tidak dapat dinilai di emulator laptop ini: aplikasi Settings bawaan pun 95% frame janky (GPU ±38 ms/frame), Tane 83% dengan thread UI <2 ms/frame, jadi hambatannya jalur GPU emulator. Ukur ulang di HP fisik (`tools/framestats.sh`; `PKG=com.android.settings` untuk pembanding).
 
 ## Status UI Apple-native & Konsep Kebun — 19 November 2026
 
 Porting desain `konsep-kebun` (mock HTML 18 November, tidak dilacak git; salinan lokal di `android/.tmp/`) ke aplikasi Android native Kotlin + Jetpack Compose telah selesai tanpa dependency baru dan tanpa `bounce`/`blink`:
 - **Adaptive Launcher Icon (`res/mipmap-anydpi-v26/ic_agro.xml`, `res/drawable/ic_agro_bg.xml`, `ic_agro_fg.xml`, `ic_agro_mono.xml`, `ic_agro.xml`):** Emblem daun tunggal bergaris terasering (`ikon.svg`) terpisah menjadi layer background gradien zamrud, foreground terpusat di safe zone 66dp, dan monochrome untuk Android 13+ Themed Icons.
-- **Welcome Cover & Akses Terpisah (`AuthScreens.kt`, `Delight.kt`, `GoogleSignIn.kt`):** Layar `AuthStep.Welcome` menampilkan langit 4 fase waktu lokal (`Pagi`, `Siang`, `Sore`, `Malam` tanpa matahari + bintang statis) + bukit terasering berlapis + emblem & wordmark `Smart Agro` (**tanpa maskot**) + tombol terpisah (`Lanjutkan dengan Google`, `Masuk dengan email`, `Buat akun`, `Jelajahi mode latihan`). Penanganan `NoCredentialException` dan `GoogleIdTokenParsingException` dipisahkan dari kegagalan umum.
-- **Liquid Glass Logo Reveal (`Delight.kt`, `MainActivity.kt`, `AccountScreens.kt`):** Transisi masuk kebun memakai AGSL `RuntimeShader` refraksi kaca cair pada Android 13+ (API 33+) dan fallback Canvas kaca pada API 26–32, dengan tipografi kinetik `Smart Agro`, tap-to-skip, penghormatan `ANIMATOR_DURATION_SCALE == 0f`, serta tombol **Akun → Putar animasi masuk**.
+- **Welcome Cover & Akses Terpisah (`AuthScreens.kt`, `Delight.kt`, `GoogleSignIn.kt`):** Layar `AuthStep.Welcome` menampilkan langit 4 fase waktu lokal (`Pagi`, `Siang`, `Sore`, `Malam` tanpa matahari + bintang statis) + bukit terasering berlapis + emblem & wordmark `Tane` (**tanpa maskot**) + tombol terpisah (`Lanjutkan dengan Google`, `Masuk dengan email`, `Buat akun`, `Jelajahi mode latihan`). Penanganan `NoCredentialException` dan `GoogleIdTokenParsingException` dipisahkan dari kegagalan umum.
+- **Liquid Glass Logo Reveal (`Delight.kt`, `MainActivity.kt`, `AccountScreens.kt`):** Transisi masuk kebun memakai AGSL `RuntimeShader` refraksi kaca cair pada Android 13+ (API 33+) dan fallback Canvas kaca pada API 26–32, dengan tipografi kinetik `Tane`, tap-to-skip, penghormatan `ANIMATOR_DURATION_SCALE == 0f`, serta tombol **Akun → Putar animasi masuk**.
 - **Tumpukan Kartu Tanaman Vertikal Gaya Apple Wallet + 3 Metrik Sensor Atas (`PlantScreens.kt`):** Baris 3 metrik sensor (`Kelembapan | Suhu tanah | pH tanah`) yang langsung membuka `ActivityScreen` pada sensor terkait, diikuti tumpukan kartu tanaman bertingkat vertikal (2 kartu belakang menyembul di atas kartu aktif depan, geser/ketuk untuk ganti tanaman, dan tahap 2D interaktif `PlantScene`). Kartu hanya bergerak oleh sentuhan pengguna; putar otomatis 8 detik dihapus 2026-11-21 (gerak tanpa aksi pengguna dan muat ulang riwayat tiap pergantian).
 - **Pindah pot dan baterai (2026-11-21):** Kelola produk memakai "Pindahkan ke sini" untuk perangkat yang terpasang di unit lain dan bisa mengarsipkan unit yang masih berisi perangkat (server melepasnya). Sejak migrasi `20261121000000` server mencatat paket ke unit penempatan, jadi firmware tidak perlu di-flash ulang. Diagnostik sensor menampilkan tegangan baterai dari `my_unit_overview` (`20261121010000`) dan petunjuk Baterai lemah di bawah 3,4 V. Keduanya butuh migrasi yang sama di cloud sebelum APK ini dirilis.
 - **Maskot Interaktif 6 Keadaan (`Illustrations.kt`, `AuthScreens.kt`, `PlantScreens.kt`):** `MascotMood` (`Smile`/Tenang, `Reading`/Mengamati, `Working`/Merawat, `Happy`/Optimal berbunga, `Care`/Perlu air dengan alis khawatir + tetes air, `Shy`/Menjaga sandi menutup mata dengan tangan daun), `MascotPill`, kartu perawatan di bawah tumpukan tanaman, dan `MascotStage` dengan pemilih 4 ekspresi di lembar saran.
@@ -58,7 +73,7 @@ Tombol **Coba mode latihan** memakai 10 skenario sintetis dari `src/lib/scenario
 
 ## Yang sudah diadaptasi
 
-- Palet Sage dan lumut, font General Sans / Fraunces dari aset web, mode terang/gelap mengikuti tema sistem.
+- Palet Sage dan lumut, font General Sans / Fraunces dari aset web, mode terang/gelap mengikuti sistem atau dipilih sendiri di Akun › Tampilan (Otomatis/Terang/Gelap).
 - Maskot Canvas native mengikuti panjang email, menutup mata dengan tangan daun saat kata sandi/kode diisi, dan menunduk saat gagal.
 - Ilustrasi pot, akar, daun cabai/bawang menggunakan koordinat dan kurva dari `PlantIllustration.tsx`; sakelar zona akar memakai tween tanpa pantulan. Ripple lingkaran tombol dinonaktifkan; fokus dan semantik aksesibilitas tetap ada.
 - Login email/kata sandi atau Google melalui Credential Manager, lalu autentikator TOTP melalui Supabase Auth yang sama dengan web. Pendaftaran Android dikonfirmasi dengan kode email enam digit. Pengambilan foto QR mendelegasikan kamera ke aplikasi kamera sistem melalui intent.
@@ -194,15 +209,15 @@ $env:JAVA_HOME = 'C:/path/to/jdk'
 
 Release mengaktifkan R8, resource shrinking, serta `debuggable=false`. Build release berhenti jika signing tidak lengkap; tidak beralih ke debug signing atau APK unsigned. APK: `android/app/build/outputs/apk/release/app-release.apk`. Debug dan release memiliki sertifikat berbeda sehingga pemasangan release di atas debug dengan package sama memerlukan uninstall debug (data lokal hilang); jangan uninstall aplikasi berisi data penting tanpa backup yang sesuai. Mapping R8 tersedia di `android/app/build/outputs/mapping/release/mapping.txt`; simpan bersama versi APK untuk membaca laporan crash.
 
-### Distribusi GitHub v0.1.1
+### Distribusi GitHub v0.2.0
 
-Rilis publik saat ini adalah [`android-v0.1.0`](https://github.com/Maliq-dlt/Smart-Argo/releases/tag/android-v0.1.0), dengan package `id.smartagro.app` dan `versionCode=1`. SHA-256 APK publik adalah `5e94be7acd76ab817281dde7c46188ef9ccc7d67d8ff98f4bf85ab080faec403`. Versi 0.1.1 memakai `versionCode=2` dan sertifikat rilis yang sama agar bisa dipasang sebagai pembaruan.
+Rilis publik terbaru adalah [`android-v0.2.0`](https://github.com/Maliq-dlt/Smart-Argo/releases/tag/android-v0.2.0) (package `id.smartagro.app`, `versionCode=4`, label `Tane`, 3.288.271 byte, SHA-256 `689ab8340f28331ee47d7180cce83f02a60f0c41bf62a06c8e6b8eb2ca6c4e5b`), memakai sertifikat rilis yang sama dengan `android-v0.1.0` dan `android-v0.1.1` agar dapat dipasang sebagai pembaruan langsung.
 
 1. Pakai pasangan signing rilis yang sudah ada dan jalankan build release di atas.
 2. Dari root repository, jalankan verifikasi berikut. Isi `$buildTools` dengan direktori Android SDK Build Tools yang memuat alat tersebut.
 
    ```powershell
-   $buildTools = 'C:/path/to/Android/Sdk/build-tools/36.0.0'
+   $buildTools = 'C:/path/to/Android/Sdk/build-tools/36.1.0'
    $apk = 'android/app/build/outputs/apk/release/app-release.apk'
    & "$buildTools/apksigner.bat" verify --verbose --print-certs $apk
    & "$buildTools/zipalign.exe" -c -P 16 4 $apk
@@ -210,8 +225,8 @@ Rilis publik saat ini adalah [`android-v0.1.0`](https://github.com/Maliq-dlt/Sma
    Get-FileHash -Algorithm SHA256 $apk
    ```
 
-   Pastikan signature v2 valid dan metadata menunjukkan `id.smartagro.app`, kode 2, versi 0.1.1. Sidik jari SHA-256 sertifikat rilis adalah `8dce31222fefddc34d10fadb091d22a75908c506a1cae3385559d91e45313d09`. SHA-1 sertifikat untuk OAuth Android adalah `747efcc666821c6183d95c2f4d61aba9f4478c21`. SHA-256 file APK berubah saat isi APK berubah.
-3. Uji pemasangan dari APK baru dan pembaruan dari APK GitHub v0.1.0. Setelah siap diterbitkan, buat GitHub Release `android-v0.1.1` dari commit yang dibangun, lampirkan APK yang diuji, dan catat SHA-256 file di catatan rilis. Unduh kembali aset publik dan cocokkan hash dengan hasil build.
+   Pastikan signature v2 valid dan metadata menunjukkan `id.smartagro.app`, kode 4, versi 0.2.0. Sidik jari SHA-256 sertifikat rilis adalah `8dce31222fefddc34d10fadb091d22a75908c506a1cae3385559d91e45313d09`. SHA-1 sertifikat untuk OAuth Android adalah `747efcc666821c6183d95c2f4d61aba9f4478c21`. SHA-256 file APK berubah saat isi APK berubah.
+3. Uji pemasangan dari APK baru dan pembaruan dari APK GitHub sebelumnya. Setelah siap diterbitkan, buat GitHub Release `android-v0.2.0` dari commit yang dibangun, lampirkan APK yang diuji, dan catat SHA-256 file di catatan rilis. Unduh kembali aset publik dan cocokkan hash dengan hasil build.
 
 `apksigner` memeriksa tanda tangan dan integritas APK. Google Play Protect menilai keamanan aplikasi secara terpisah dan dapat menawarkan pemindaian APK yang diunduh di luar Google Play. Jalankan pemindaian dengan Play Protect tetap aktif. Jika Google menandai APK berbahaya, catat pesan persis, package name dan SHA-256 APK untuk pengajuan banding. [Panduan Play Protect](https://support.google.com/googleplay/answer/2812853?hl=en) · [Formulir banding](https://support.google.com/googleplay/android-developer/contact/protectappeals)
 

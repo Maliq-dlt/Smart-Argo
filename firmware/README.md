@@ -1,4 +1,4 @@
-# Node tanah Smart Agro
+# Node tanah Tane
 
 Firmware untuk satu ESP32-WROOM DevKit 38 pin dan satu titik ukur. Acuan belanja adalah [RAB lengkap](../docs/rab/RAB_IoT_Smart_Agro_Lengkap.xlsx) dan [versi ringkas](../docs/rab/RAB_IoT_Smart_Agro.xlsx). Gunakan USB untuk uji meja terlebih dahulu. Semua pembacaan merujuk ke unit yang sudah terdaftar pada backend.
 

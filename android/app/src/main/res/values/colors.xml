@@ -1,3 +1,5 @@
 <resources>
     <color name="launcher_background">#1B5A45</color>
+    <!-- Palette.canvas and Palette.tint; the splash hands over to Compose, so they must match Theme.kt. -->
+    <color name="splash_canvas">#ECEFE7</color>
 </resources>

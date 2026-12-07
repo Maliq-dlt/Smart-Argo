@@ -53,16 +53,23 @@ internal fun GardenPlantScreen(state: AppState, model: AgroViewModel) {
         }
         item(key = "stage") {
             Panel {
-                PlantScene(
-                    Modifier.fillMaxWidth().height(252.dp),
-                    onion = plant.species == 2,
-                    speciesId = plant.species,
-                    cutaway = cutaway,
-                    day = days,
-                    interactive = true,
-                    daylight = if (outdoor) weather?.condition != "malam" else null,
-                    cloudy = weather?.condition in listOf("berawan", "mendung", "hujan"),
-                )
+                // The photograph of the plant by default; the drawing when its roots and soil are asked for.
+                val render = renderFor(plant.species, days)
+                val sway = rememberSway()
+                androidx.compose.animation.Crossfade(render != null && !cutaway, animationSpec = Motion.fade(280), label = "Foto atau penampang") { photo ->
+                    if (photo && render != null) PlantStage(render, Modifier.fillMaxWidth().height(252.dp).brushes(sway), sway, breeze = true,
+                        description = "Foto ${plant.name}, tahap ${render.phase.lowercase()}")
+                    else PlantScene(
+                        Modifier.fillMaxWidth().height(252.dp),
+                        onion = plant.species == 2,
+                        speciesId = plant.species,
+                        cutaway = cutaway,
+                        day = days,
+                        interactive = true,
+                        daylight = if (outdoor) weather?.condition != "malam" else null,
+                        cloudy = weather?.condition in listOf("berawan", "mendung", "hujan"),
+                    )
+                }
                 ToggleCell("Lihat akar & media", cutaway, { cutaway = it })
             }
         }

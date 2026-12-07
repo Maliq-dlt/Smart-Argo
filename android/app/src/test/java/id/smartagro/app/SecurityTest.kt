@@ -17,6 +17,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
+/** Hari ini greets by the hour; the large title is that greeting. */
+private fun hello() = greeting(java.time.LocalTime.now().hour)
+
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-mdpi")
 @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
@@ -54,23 +57,23 @@ class SecurityTest {
     @Test fun accountWorksWithoutAdditionalDeviceLockAndSurvivesBackground() {
         secure(false)
         account("alice@example.test")
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
         compose.onNodeWithText("Akun terkunci").assertDoesNotExist()
         compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
     }
     @Test fun appearanceFollowsTheSystemAcrossRecreation() {
         secure(false)
         account("alice@example.test")
         compose.onNodeWithText("Mode gelap").assertDoesNotExist()
         compose.activityRule.scenario.recreate()
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
     }
     @Test fun practiceStillWorksWithoutDeviceLock() {
         secure(false)
         account("",demo=true)
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
     }
     @Test fun queuedRenameKeepsItsOriginalUnitWhileNavigationRemainsAvailable() {
         account("",demo=true)
@@ -111,7 +114,7 @@ class SecurityTest {
         }
         compose.activityRule.scenario.recreate()
         account("alice@example.test")
-        listOf("Aktivitas","Akun","Tanaman saya").forEach { text ->
+        listOf("Aktivitas","Akun",hello()).forEach { text ->
             val node=compose.onNodeWithText(text).assertIsDisplayed()
             val layouts=mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
             node.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult) { it(layouts) }

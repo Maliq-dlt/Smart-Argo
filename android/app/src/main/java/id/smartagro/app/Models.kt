@@ -39,7 +39,12 @@ private fun serviceRoleKey(key: String): Boolean = runCatching {
     JSONObject(payload).optString("role") == "service_role"
 }.getOrDefault(false)
 
-data class Session(val accessToken: String, val refreshToken: String, val expiresAt: Long, val email: String, val displayName: String = "") {
+/**
+ * [isNew]: Auth created this account at this sign-in (its creation and last sign-in, both stamped by the server, lie
+ * within two minutes), as for a Google account signing in the first time. Read from the user object, never stored.
+ */
+data class Session(val accessToken: String, val refreshToken: String, val expiresAt: Long, val email: String, val displayName: String = "",
+                   val isNew: Boolean = false) {
     fun toJson() = JSONObject().put("access_token", accessToken).put("refresh_token", refreshToken)
         .put("expires_at", expiresAt).put("email", email).put("display_name", displayName)
     companion object {
@@ -54,7 +59,12 @@ data class Session(val accessToken: String, val refreshToken: String, val expire
             val metadata = json.optJSONObject("user")?.optJSONObject("user_metadata")
             val name = listOf(metadata?.optString("display_name"), metadata?.optString("full_name"), metadata?.optString("name"), json.optString("display_name"))
                 .filterNotNull().map(String::trim).firstOrNull { it.isNotBlank() && it.length <= 120 && it.none(Char::isISOControl) }.orEmpty()
-            return Session(access, refresh, expiry, email.take(320), name)
+            fun stamp(key: String) = json.optJSONObject("user")?.optString(key)?.takeIf { it.isNotBlank() }
+                ?.let { runCatching { java.time.OffsetDateTime.parse(it).toInstant() }.getOrNull() }
+            val created = stamp("created_at")
+            val lastIn = stamp("last_sign_in_at")
+            val isNew = created != null && lastIn != null && java.time.Duration.between(created, lastIn).abs() < java.time.Duration.ofMinutes(2)
+            return Session(access, refresh, expiry, email.take(320), name, isNew)
         }
     }
 }
@@ -63,7 +73,7 @@ data class Product(val id: String, val serial: String, val variant: String, val 
 }
 data class PlantUnit(val id: String, val productId: String, val name: String, val crop: String)
 enum class Sensor(val key: String, val label: String, val unit: String, val min: Double, val max: Double) {
-    Moisture("moisture", "Indeks lembap", "poin", 0.0, 100.0),
+    Moisture("moisture", "Kelembapan", "%", 0.0, 100.0),
     Temperature("soil_temperature", "Suhu tanah", "\u00b0C", -20.0, 60.0),
     Ph("soil_ph", "pH tanah", "pH", 0.0, 14.0);
     companion object { fun parse(key: String) = entries.find { it.key == key } ?: invalid() }
@@ -91,8 +101,8 @@ data class Reading(val sensor: Sensor, val quality: String, val value: Double?, 
 /** The ESP32 firmware's probe errors (firmware/smart_agro) as steps the owner can take; other text is shown as the device sent it. */
 internal fun probeErrorHint(error: String?): String? = when {
     error == null -> null
-    error.startsWith("Expected one DS18B20") -> "Probe suhu tidak terdeteksi atau lebih dari satu. Periksa kabel DS18B20 dan resistor 4,7 kΩ."
-    "DS18B20" in error -> "Probe suhu terputus atau di luar −20 sampai 60 °C. Periksa sambungan probe."
+    error.startsWith("Expected one DS18B20") -> "Sensor suhu tidak terdeteksi atau lebih dari satu. Periksa kabel DS18B20 dan resistor 4,7 kΩ."
+    "DS18B20" in error -> "Sensor suhu terputus atau di luar −20 sampai 60 °C. Periksa sambungannya."
     error.startsWith("Moisture ADC") -> "Sinyal sensor lembap di luar rentang. Periksa kabel HW-390 dan kalibrasi kering/basah."
     error.startsWith("pH ADC") -> "Sinyal pH di luar rentang. Periksa keluaran modul DMS dan kalibrasi buffer 4,01/6,86."
     else -> "Pesan perangkat: $error"

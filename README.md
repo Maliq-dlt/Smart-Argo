@@ -2,7 +2,7 @@
 
 <img src="public/favicon.svg" width="64" height="64" alt="">
 
-# Smart Agro
+# Tane
 
 **Observe the pot. Understand the evidence. Choose the next step.**
 
@@ -16,12 +16,12 @@ and web and Android apps that show the evidence behind every recommendation.
 
 [Live demo](https://smart-agro-demo.pages.dev/) · [Live app](https://live.smart-agro-demo.pages.dev/) · [Android APK](https://github.com/Maliq-dlt/Smart-Argo/releases) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
-<img src="docs/images/landing.webp" alt="Smart Agro landing page with the soil node" width="900">
+<img src="docs/images/landing.webp" alt="Tane landing page with the soil node" width="900">
 
 </div>
 
 > [!NOTE]
-> Smart Agro is a working prototype built by a university team. The interface is in Indonesian. The web apps, backend and Android app run in production; the ESP32 node has not yet passed its [bench test](firmware/UJI-BANGKU.md) on real hardware. See [Project status](#project-status).
+> Tane is a working prototype built by a university team. The interface is in Indonesian. The web apps, backend and Android app run in production; the ESP32 node has not yet passed its [bench test](firmware/UJI-BANGKU.md) on real hardware. See [Project status](#project-status).
 
 ## Contents
 
@@ -39,7 +39,7 @@ and web and Android apps that show the evidence behind every recommendation.
 
 ## Overview
 
-Home growers water by habit and find out too late that the root zone was dry, waterlogged or too hot. Smart Agro measures the root zone and answers one question per plant: *what, if anything, should I do now?*
+Home growers water by habit and find out too late that the root zone was dry, waterlogged or too hot. Tane measures the root zone and answers one question per plant: *what, if anything, should I do now?*
 
 - **A deterministic rule engine decides.** Every recommendation lists the readings, limits and profile it came from. An optional language model may reword the result; it never changes the decision, and its text is checked before it is shown.
 - **Readings are evidence, not decoration.** Device packets are signed (Ed25519), replay-protected and tagged with per-sensor quality. Stale, missing and failed readings are shown as such instead of being smoothed over.
@@ -279,7 +279,7 @@ Please do not report vulnerabilities in public issues. [SECURITY.md](SECURITY.md
 
 ## Acknowledgements
 
-Smart Agro builds on open fonts, open media and open-source components; see [docs/ACKNOWLEDGMENTS.md](docs/ACKNOWLEDGMENTS.md). Weather data by [Open-Meteo](https://open-meteo.com/).
+Tane builds on open fonts, open media and open-source components; see [docs/ACKNOWLEDGMENTS.md](docs/ACKNOWLEDGMENTS.md). Weather data by [Open-Meteo](https://open-meteo.com/).
 
 ## License
 

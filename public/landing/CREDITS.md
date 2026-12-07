@@ -1,8 +1,8 @@
-# Gambar, video, dan komponen landing Smart Agro
+# Gambar, video, dan komponen landing Tane
 
 ## Perangkat 3D dan ilustrasi
 
-- Perangkat di landing dimodelkan dengan kode (Three.js, `src/components/device/deviceModel.ts`). `device/*.webp` adalah poster yang dirender dari model itu (`scripts/render-device-posters.mjs`) untuk reduced motion dan browser tanpa WebGL. Semuanya **render konsep**, bukan foto perangkat atau hasil uji Smart Agro.
+- Perangkat di landing dimodelkan dengan kode (Three.js, `src/components/device/deviceModel.ts`). `device/*.webp` adalah poster yang dirender dari model itu (`scripts/render-device-posters.mjs`) untuk reduced motion dan browser tanpa WebGL. Semuanya **render konsep**, bukan foto perangkat atau hasil uji Tane.
 - Tanaman cabai, kebun dua pot, dan pot "Tanya mesinnya" digambar sebagai vektor untuk proyek ini (`PlantArt.tsx`, `GardenArt.tsx`, `Ask.tsx`). `v5/leaf-mask.svg` juga digambar untuk proyek ini.
 
 ## Render konsep (Google Veo)

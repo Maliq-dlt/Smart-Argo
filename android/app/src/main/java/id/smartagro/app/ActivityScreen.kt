@@ -1,10 +1,10 @@
 package id.smartagro.app
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,14 +26,16 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.drawText
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.Dp
@@ -46,8 +48,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.floor
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 private val CARE_KINDS = listOf(
@@ -60,163 +60,144 @@ private val ID = Locale.forLanguageTag("id-ID")
 private val dayMonth = DateTimeFormatter.ofPattern("d MMMM", ID)
 private val dayTime = DateTimeFormatter.ofPattern("d MMM, HH.mm", ID)
 
-/** Mean of the trusted readings of [sensor] in each of [n] equal slices of [from, to); null where a slice has none. */
-internal fun buckets(readings: List<Reading>, sensor: Sensor, from: Instant, to: Instant, n: Int): List<Double?> {
-    val span = Duration.between(from, to).toMillis().coerceAtLeast(1)
-    val sums = DoubleArray(n)
-    val counts = IntArray(n)
-    for (r in readings) {
-        val v = r.value ?: continue
-        if (r.sensor != sensor || r.quality != "ok" || r.at.isBefore(from) || !r.at.isBefore(to)) continue
-        val i = (Duration.between(from, r.at).toMillis() * n / span).toInt().coerceIn(0, n - 1)
-        sums[i] += v; counts[i]++
-    }
-    return List(n) { if (counts[it] == 0) null else sums[it] / counts[it] }
-}
+internal fun plottedReadings(readings: List<Reading>, sensor: Sensor, window: HistoryWindow?) =
+    if (window == null) emptyList() else chartSegments(readings.filter { !it.at.isBefore(window.from) && it.at.isBefore(window.to) }, sensor)
 
-/** The loaded window; practice scenarios hold a short span, so their axis spans the data instead of a full day. */
-private fun chartWindow(state: AppState): HistoryWindow? = state.historyChartWindow ?: if (state.demo) {
-    state.history.minOfOrNull { it.at }?.let { first -> HistoryWindow(first, state.history.maxOf { it.at }.plusSeconds(1)) }
+/** The loaded window; practice data ends at its last sample, so its range counts back from there instead of from now. */
+internal fun chartWindow(state: AppState): HistoryWindow? = state.historyChartWindow ?: if (state.demo) {
+    state.history.maxOfOrNull { it.at }?.let { last -> state.historyRange.window(last.plusSeconds(1)) }
 } else null
 
-private fun slices(range: HistoryRange) = if (range == HistoryRange.Day) 48 else 56
-
 private fun axisFor(window: HistoryWindow, range: HistoryRange, live: Boolean): List<Pair<Float, String>> = when {
-    range == HistoryRange.Week && live -> listOf(0f to "7 hari lalu", 3f / 7 to "4 hari lalu", 1f to "Hari ini")
+    range == HistoryRange.Week -> listOf(0f to "7 hari lalu", 3f / 7 to "4 hari lalu", 1f to "Hari ini")
     else -> listOf(0f, 1f / 3, 2f / 3, 1f).map { f ->
         val at = window.from.plusMillis((Duration.between(window.from, window.to).toMillis() * f).toLong())
         f to if (f == 1f && live) "Sekarang" else hhmm(at)
     }
 }
 
-/** Colour follows meaning: ochre for dry or hot or pH outside its range, blue for too wet; the rest is neutral. */
-private fun barColor(p: Palette, sensor: Sensor, v: Double, ref: Reference?): Color = when {
-    ref == null -> p.secondary
-    sensor == Sensor.Moisture && v < ref.low -> p.dryInk
-    sensor == Sensor.Moisture && v >= ref.wet -> p.wetInk
-    sensor == Sensor.Temperature && v >= ref.hotC -> p.dryInk
-    sensor == Sensor.Ph && v !in ref.ph -> p.dryInk
-    else -> p.secondary
-}
-
-/**
- * Hairline bars from the floor of the scale, with the reference range as a pale band behind them. With [selected], a
- * reading dot sits on that bar's top with a guide line: it glides between bars (a critically damped spring, no
- * overshoot), and while [reading] its value shows above it. The bars themselves never change colour under the finger.
- */
-@Composable internal fun ThinBars(values: List<Double?>, sensor: Sensor, ref: Reference?, height: Dp, modifier: Modifier = Modifier,
-                                  selected: Int? = null, reading: Boolean = false) {
+/** Only contiguous, trusted samples share a stroke. Horizontal tangents keep each interval inside its endpoints. */
+@Composable private fun SensorTrace(segments: List<List<Reading>>, window: HistoryWindow, sensor: Sensor, ref: Reference?,
+                                    height: Dp, modifier: Modifier = Modifier, picked: Reading? = null, reveal: () -> Float = { 1f }) {
     val p = palette
-    val scale = scaleOf(sensor)
-    val at by animateFloatAsState(selected?.toFloat() ?: 0f, Springs.snappy(), label = "Titik baca")
-    val shown by animateFloatAsState(if (reading) 1f else 0f, tween(200), label = "Label baca")
-    val measurer = rememberTextMeasurer()
-    val label = selected?.let { values.getOrNull(it) }?.let { v ->
-        measurer.measure("${formatValue(sensor, v)}${unitOf(sensor)}", T.footnote.copy(color = p.canvas, fontWeight = FontWeight.SemiBold))
-    }
+    val span = Duration.between(window.from, window.to).toMillis().coerceAtLeast(1)
     Canvas(modifier.fillMaxWidth().height(height)) {
-        val n = values.size.coerceAtLeast(1)
-        val gap = size.width / n
-        val bw = max(1.2.dp.toPx(), gap * .42f)
-        fun y(v: Double) = size.height - tapeFraction(v, scale) * size.height
-        bandOf(sensor, ref)?.let { b -> drawRoundRect(p.band, Offset(0f, y(b.endInclusive)), Size(size.width, y(b.start) - y(b.endInclusive)), CornerRadius(4.dp.toPx())) }
-        values.forEachIndexed { i, v ->
-            if (v != null) {
-                val top = y(v).coerceAtMost(size.height - 2.dp.toPx())
-                drawRoundRect(barColor(p, sensor, v, ref), Offset(i * gap + (gap - bw) / 2, top), Size(bw, size.height - top), CornerRadius(bw / 2))
-            }
+        val inset = 5.dp.toPx()
+        fun x(r: Reading) = inset + (size.width - 2 * inset) * (Duration.between(window.from, r.at).toMillis().toDouble() / span).toFloat()
+        fun y(v: Double) = size.height - inset - tapeFraction(v, scaleOf(sensor)) * (size.height - 2 * inset)
+        bandOf(sensor, ref)?.let { band ->
+            drawRoundRect(p.band, Offset(0f, y(band.endInclusive)), Size(size.width, y(band.start) - y(band.endInclusive)), CornerRadius(4.dp.toPx()))
         }
-        val target = selected?.let { values.getOrNull(it) } ?: return@Canvas
-        // Between two bars the dot's height follows the line joining their tops; an empty bar holds the selected value.
-        val lo = floor(at).toInt().coerceIn(0, n - 1)
-        val a = values[lo] ?: target
-        val b = values.getOrNull(lo + 1) ?: a
-        val cx = at * gap + gap / 2
-        val cy = y(a + (b - a) * (at - lo)).coerceIn(0f, size.height)
-        drawLine(p.ink.copy(alpha = .3f), Offset(cx, 0f), Offset(cx, size.height), 1.dp.toPx())
-        drawCircle(p.canvas, 5.5.dp.toPx(), Offset(cx, cy))
-        drawCircle(p.ink, 5.5.dp.toPx(), Offset(cx, cy), style = Stroke(2.5.dp.toPx()))
-        if (label != null && shown > 0f) {
-            val pad = 8.dp.toPx()
-            val w = label.size.width + pad * 2
-            val h = label.size.height + pad
-            val left = (cx - w / 2).coerceIn(0f, size.width - w)
-            val top = (cy - h - 10.dp.toPx()).coerceAtLeast(0f)
-            drawRoundRect(p.ink.copy(alpha = shown), Offset(left, top), Size(w, h), CornerRadius(h / 2))
-            drawText(label, topLeft = Offset(left + pad, top + pad / 2), alpha = shown)
+        // The line is drawn in from the left once (reveal 0 to 1); the band behind it is there from the start.
+        clipRect(right = size.width * reveal()) { segments.forEach { segment ->
+            val line = Path()
+            segment.forEachIndexed { i, r ->
+                val px = x(r)
+                val py = y(requireNotNull(r.value))
+                if (i == 0) line.moveTo(px, py) else {
+                    val previous = segment[i - 1]
+                    val middle = (x(previous) + px) / 2
+                    line.cubicTo(middle, y(requireNotNull(previous.value)), middle, py, px, py)
+                }
+            }
+            if (segment.size > 1) {
+                // A soft area under the line, fading to nothing at the floor of the chart.
+                val area = Path().apply { addPath(line); lineTo(x(segment.last()), size.height); lineTo(x(segment.first()), size.height); close() }
+                drawPath(area, Brush.verticalGradient(listOf(p.tint.copy(alpha = .2f), p.tint.copy(alpha = 0f))))
+            }
+            drawPath(line, p.tint, style = Stroke(2.dp.toPx()))
+            if (segment.size == 1) drawCircle(p.tint, 2.5.dp.toPx(), Offset(x(segment.first()), y(requireNotNull(segment.first().value))))
+        } }
+        picked?.let { r ->
+            val dot = Offset(x(r), y(requireNotNull(r.value)))
+            drawLine(p.secondary.copy(alpha = .4f), Offset(dot.x, 0f), Offset(dot.x, size.height))
+            drawCircle(p.cell, 4.dp.toPx(), dot)
+            drawCircle(p.tint, 4.dp.toPx(), dot, style = Stroke(2.dp.toPx()))
         }
     }
 }
 
-private fun unitOf(sensor: Sensor) = when (sensor) { Sensor.Moisture -> "/100"; Sensor.Temperature -> " °C"; Sensor.Ph -> " pH" }
+internal fun chartEmptyText(state: AppState, sensor: Sensor) = when {
+    !state.historyLoaded && state.busy -> "Memuat riwayat sensor…"
+    !state.historyLoaded -> "Riwayat sensor belum tersedia. Muat ulang dari Aktivitas."
+    !state.demo && state.overviews.find { it.id == state.selectedUnit?.id }?.at == null ->
+        "Menunggu bacaan pertama dari alat. Periksa daya dan Wi-Fi alat."
+    else -> "Belum ada bacaan ${sensor.label.lowercase()} yang valid pada periode ini."
+}
 
-private fun nearest(values: List<Double?>, i: Int): Int? = values.indices.filter { values[it] != null }.minByOrNull { abs(it - i) }
-
-/** A sensor's history, large: one bar is read out at a time and the finger moves along the bars (no motion of its own). */
 @Composable internal fun ChartSheet(state: AppState, model: AgroViewModel, sensor: Sensor, ref: Reference?, onDismiss: () -> Unit) {
     val p = palette
     val haptics = rememberHaptics()
     val window = chartWindow(state)
-    val values = remember(state.history, sensor, window, state.historyRange) {
-        window?.let { buckets(state.history, sensor, it.from, it.to, slices(state.historyRange)) }.orEmpty()
+    val segments = remember(state.history, sensor, window) { plottedReadings(state.history, sensor, window) }
+    val points = remember(segments) { segments.flatten() }
+    var picked by remember(points) { mutableIntStateOf(points.lastIndex) }
+    var dragging by remember(points) { mutableStateOf(false) }
+    fun pick(x: Float, width: Float, inset: Float) {
+        if (window == null || points.isEmpty()) return
+        val fraction = ((x - inset) / (width - 2 * inset).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        val target = window.from.toEpochMilli() + (Duration.between(window.from, window.to).toMillis() * fraction.toDouble()).toLong()
+        val found = points.binarySearchBy(target) { it.at.toEpochMilli() }
+        val right = if (found >= 0) found else (-found - 1).coerceAtMost(points.lastIndex)
+        val left = (right - 1).coerceAtLeast(0)
+        val index = if (abs(points[left].at.toEpochMilli() - target) < abs(points[right].at.toEpochMilli() - target)) left else right
+        if (index != picked) { haptics.tick(); picked = index }
     }
-    // At rest the dot sits on the newest reading; a finger moves it, and lifting the finger sends it back (2026-11-24).
-    val newest = nearest(values, values.size - 1)
-    var picked by remember(values) { mutableStateOf(newest) }
-    var pressing by remember { mutableStateOf(false) }
-    var dragging by remember { mutableStateOf(false) }
-    val pick: (Float, Float) -> Unit = { x, width ->
-        val i = nearest(values, (x / width * (values.size - 1)).roundToInt())
-        if (i != picked) { haptics.tick(); picked = i }
-    }
-    val rest = { pressing = false; picked = newest }
+    val rest = { picked = points.lastIndex }
     AgroSheet(sensor.label, onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp)) {
             Segmented(HistoryRange.entries.map { it.label }, state.historyRange.ordinal, { model.selectHistoryRange(HistoryRange.entries[it]) })
-            val i = picked
-            val at = if (window != null && i != null) window.from.plusMillis(Duration.between(window.from, window.to).toMillis() * (2 * i + 1) / (2L * values.size)) else null
+            val sample = points.getOrNull(picked)
+            val at = sample?.at
             Row(Modifier.padding(top = 18.dp, start = 4.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(i?.let { values[it] }?.let { formatValue(sensor, it) } ?: "—", style = T.figure, color = p.ink)
-                Text(when (sensor) { Sensor.Moisture -> "/100"; Sensor.Temperature -> "°C"; Sensor.Ph -> "pH" }, style = T.headline, color = p.secondary,
+                Text(sample?.value?.let { formatValue(sensor, it) } ?: "—", style = T.figure, color = p.ink)
+                Text(when (sensor) { Sensor.Moisture -> "%"; Sensor.Temperature -> "°C"; Sensor.Ph -> "pH" }, style = T.headline, color = p.secondary,
                     modifier = Modifier.padding(bottom = 8.dp))
                 Spacer(Modifier.weight(1f))
                 at?.let { Text(if (state.historyRange == HistoryRange.Day) hhmm(it) else dayTime.format(it.atZone(ZoneId.systemDefault())),
                     style = T.subhead, color = p.secondary, modifier = Modifier.padding(bottom = 8.dp)) }
             }
             Column(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(20.dp)).background(p.cell).padding(14.dp)) {
-                if (window == null || values.all { it == null }) Text("Belum ada bacaan pada rentang ini.", style = T.subhead, color = p.secondary)
+                if (window == null || points.isEmpty()) Text(chartEmptyText(state, sensor), style = T.subhead, color = p.secondary)
                 else {
-                    ThinBars(values, sensor, ref, 170.dp, Modifier
+                    SensorTrace(segments, window, sensor, ref, 170.dp, Modifier
                         // A press reads at once; when it turns into a horizontal drag the drag takes over, and the dot only
                         // goes back when the finger lifts (or the sheet's scroll takes the gesture).
-                        .pointerInput(values) {
+                        .pointerInput(points, window) {
                             detectTapGestures(onPress = {
-                                pressing = true; pick(it.x, size.width.toFloat())
+                                pick(it.x, size.width.toFloat(), 5.dp.toPx())
                                 val released = tryAwaitRelease()
                                 if (released || !dragging) rest()
                             })
                         }
-                        .pointerInput(values) {
+                        .pointerInput(points, window) {
                             detectHorizontalDragGestures(
-                                onDragStart = { dragging = true; pressing = true; pick(it.x, size.width.toFloat()) },
+                                onDragStart = { dragging = true; pick(it.x, size.width.toFloat(), 5.dp.toPx()) },
                                 onDragEnd = { dragging = false; rest() },
                                 onDragCancel = { dragging = false; rest() },
-                            ) { c, _ -> c.consume(); pick(c.position.x, size.width.toFloat()) }
+                            ) { c, _ -> c.consume(); pick(c.position.x, size.width.toFloat(), 5.dp.toPx()) }
                         }
                         .semantics {
                             contentDescription = "Telusuri bacaan ${sensor.label}"
-                            stateDescription = i?.let { values[it] }?.let { formatValue(sensor, it) }.orEmpty()
-                            progressBarRangeInfo = ProgressBarRangeInfo((i ?: 0).toFloat(), 0f..(values.size - 1).toFloat(), values.size - 2)
-                            setProgress { target -> picked = nearest(values, target.roundToInt()); true }
-                        }, selected = i, reading = pressing)
+                            stateDescription = sample?.value?.let { formatValue(sensor, it) }.orEmpty()
+                            progressBarRangeInfo = ProgressBarRangeInfo(picked.toFloat(), 0f..points.lastIndex.toFloat(), (points.size - 2).coerceAtLeast(0))
+                            setProgress { target -> picked = target.roundToInt().coerceIn(points.indices); true }
+                        }, picked = sample)
                     AxisLabels(axisFor(window, state.historyRange, !state.demo))
                 }
             }
+            if (ref != null && window != null && points.isNotEmpty()) {
+                val split = remember(state.history, sensor, window) { zoneSplit(state.history, sensor, ref, window) }
+                if (split.total > 0) Column(Modifier.padding(top = 10.dp).clip(RoundedCornerShape(20.dp)).background(p.cell).padding(16.dp)) {
+                    Text("Waktu ${state.historyRange.label}", style = T.headline, color = p.ink, modifier = Modifier.padding(bottom = 12.dp))
+                    ZoneDonut(zoneSlices(sensor, split))
+                }
+            }
             val band = bandOf(sensor, ref)
-            Text(when {
-                band == null -> "Spesies ini belum punya rentang acuan. Geser grafik untuk membaca tiap rata-rata."
-                sensor == Sensor.Temperature -> "Area hijau muda berada di bawah batas panas ${formatValue(sensor, band.endInclusive)} °C. Tiap batang adalah rata-rata bacaan."
-                else -> "Area hijau muda adalah rentang acuan ${formatValue(sensor, band.start)}–${formatValue(sensor, band.endInclusive)}. Tiap batang adalah rata-rata bacaan."
+            if (points.isNotEmpty()) Text(when {
+                band == null -> "Spesies ini belum punya rentang acuan. Geser grafik untuk membaca waktu dan nilai sensor."
+                sensor == Sensor.Temperature -> "Area hijau muda berada di bawah batas panas ${formatValue(sensor, band.endInclusive)} °C. Jeda kiriman memutus garis."
+                else -> "Area hijau muda adalah rentang acuan ${formatValue(sensor, band.start)}–${formatValue(sensor, band.endInclusive)}. Jeda kiriman memutus garis."
             }, style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
             if (state.historyHasMore) PlainButton("Muat bacaan lebih lama", model::loadOlderHistory, Modifier.padding(top = 4.dp), enabled = !state.busy)
         }
@@ -235,6 +216,9 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
     var journaling by rememberSaveable { mutableStateOf(false) }
     var practice by rememberSaveable { mutableStateOf(false) }
     var chart by rememberSaveable { mutableStateOf<Sensor?>(null) }
+    var filter by rememberSaveable { mutableStateOf<Sensor?>(null) }
+    var focus by rememberSaveable { mutableStateOf(Sensor.Moisture) }
+    var filterOpen by remember { mutableStateOf(false) }
     val saveCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? -> model.finishCsvDocument(uri) }
     LaunchedEffect(unit?.id) { if (state.selectedUnit == null && unit != null) model.selectUnit(unit) }
     LaunchedEffect(unit?.id, state.demo, state.email) {
@@ -255,9 +239,20 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
             item { Footnote("Belum ada tanaman dengan perangkat aktif. Tambahkan atau pilih dari tab Tanaman.") }
             return@TitledScreen
         }
-        item(key = "picker") { PlantPicker(state, unit) { model.selectUnit(it) } }
-        item(key = "range") {
-            Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+        item(key = "filters") {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(p.cell).padding(6.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { PlantPicker(state, unit) { model.selectUnit(it) } }
+                    Box {
+                        BarButton(PhosphorPaths.SlidersHorizontal, "Filter sensor", { filterOpen = true })
+                        DropdownMenu(filterOpen, { filterOpen = false }, containerColor = p.raised) {
+                            (listOf(null) + Sensor.entries).forEach { option ->
+                                DropdownMenuItem(text = { Text(option?.label ?: "Semua sensor") }, onClick = { filter = option; filterOpen = false },
+                                    trailingIcon = if (option == filter) ({ Icon(icon(PhosphorPaths.CheckBold), "Dipilih") }) else null)
+                            }
+                        }
+                    }
+                }
                 Segmented(HistoryRange.entries.map { it.label }, state.historyRange.ordinal, { model.selectHistoryRange(HistoryRange.entries[it]) })
             }
         }
@@ -265,10 +260,29 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
         if (!state.historyLoaded || window == null) item(key = "loading") {
             if (state.busy || state.message == null) Footnote("Memuat bacaan ${state.historyRange.label}…")
             PlainButton("Muat riwayat sensor", model::loadHistory, Modifier.padding(horizontal = 8.dp), enabled = !state.busy)
-        } else Sensor.entries.forEach { s ->
+        } else {
+            val week = state.historyRange == HistoryRange.Week
+            item(key = "summary") {
+                val splits = remember(state.history, window, ref) { Sensor.entries.map { s -> s to ref?.let { zoneSplit(state.history, s, it, window) } } }
+                SummaryCard(splits, focus, { focus = it }, h, week) { potFacts(state, unit, now) }
+            }
+            // A week has a rhythm and a shape: hours by days, and the seven days as a landscape, for the sensor chosen above.
+            if (week) {
+                item(key = "rhythm-${focus.key}") {
+                    val rows = remember(state.history, focus, window) { dayRows(state.history, focus, window, 24) }
+                    ChartPanel("Ritme harian", Modifier.nagiInterest("chart-rhythm-${focus.key}"), subtitle = focus.label) { RhythmHeatmap(rows, focus, ref, Modifier.padding(top = 6.dp)) }
+                }
+                item(key = "landscape-${focus.key}") {
+                    val rows = remember(state.history, focus, window) { dayRows(state.history, focus, window, 48) }
+                    ChartPanel("Tujuh hari", Modifier.nagiInterest("chart-landscape-${focus.key}"), subtitle = focus.label) { Landscape3D(rows, focus, Modifier.padding(top = 2.dp)) }
+                }
+            }
+        }
+        if (state.historyLoaded && window != null) Sensor.entries.filter { filter == null || it == filter }.forEach { s ->
             item(key = "chart-${s.key}") {
-                val values = remember(state.history, s, window, state.historyRange) { buckets(state.history, s, window.from, window.to, slices(state.historyRange)) }
-                ChartCard(s, values, h, ref, axisFor(window, state.historyRange, !state.demo)) { chart = s }
+                val segments = remember(state.history, s, window) { plottedReadings(state.history, s, window) }
+                ChartCard(s, segments, window, h, ref, axisFor(window, state.historyRange, !state.demo), chartEmptyText(state, s),
+                    state.historyRange == HistoryRange.Week) { chart = s }
             }
         }
 
@@ -276,7 +290,12 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
         item(key = "journal-title") { SectionTitle("Jurnal") }
         if (entries.isEmpty()) item(key = "journal-empty") {
             when {
-                state.careLoaded || state.demo -> Footnote("Belum ada catatan perawatan. Ketuk + untuk mencatat siram, pupuk, atau pemeriksaan.")
+                // Ritsu keeps the data (spec: Aktivitas is Ritsu's home) and waits by the empty journal.
+                state.careLoaded || state.demo -> Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Ritsu(Modifier.width(38.dp), interactive = true)
+                    Text("Belum ada catatan perawatan. Ketuk + untuk mencatat siram, pupuk, atau pemeriksaan.", style = T.footnote, color = palette.secondary)
+                }
                 state.busy -> Footnote("Memuat catatan perawatan…")
                 else -> PlainButton("Muat catatan perawatan", { model.loadCareJournal(unit.id) }, Modifier.padding(horizontal = 8.dp))
             }
@@ -306,7 +325,7 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
                     cmp.sensors.forEach { sc ->
                         Cell(sc.sensor.label, chevron = false,
                             subtitle = "Minggu ini ${sc.second.avg?.let { number(it) } ?: "—"} · lalu ${sc.first.avg?.let { number(it) } ?: "—"} (${sc.second.eligible}/${sc.second.total} sah)",
-                            value = sc.avgDelta?.let { (if (it >= 0) "+" else "") + "${number(it)} ${sc.sensor.unit}" } ?: "—")
+                            value = sc.avgDelta?.let { (if (it >= 0) "+" else "") + number(it) + (if (sc.sensor.unit == "%") "%" else " ${sc.sensor.unit}") } ?: "—")
                     }
                 }
             }
@@ -332,12 +351,12 @@ private fun dayLabel(day: LocalDate): String = when (day) {
     Box(Modifier.padding(horizontal = 12.dp)) {
         Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).then(if (many) Modifier.clickable(role = Role.DropdownList, onClickLabel = "Pilih tanaman") { open = true } else Modifier)
             .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("${unit.name} · ${state.plantCode(unit)}", style = T.headline, color = if (many) p.tint else p.ink)
+            Text(unit.name, style = T.headline, color = if (many) p.tint else p.ink)
             if (many) Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.size(14.dp).rotate(90f), tint = p.tint)
         }
         DropdownMenu(open, { open = false }, containerColor = p.raised, shape = RoundedCornerShape(16.dp)) {
             state.units.forEach { u ->
-                DropdownMenuItem(text = { Column { Text(u.name, style = T.body, color = p.ink); Text(state.plantCode(u), style = T.footnote, color = p.secondary) } },
+                DropdownMenuItem(text = { Column { Text(u.name, style = T.body, color = p.ink); u.crop.takeIf { it.isNotBlank() }?.let { Text(it, style = T.footnote, color = p.secondary) } } },
                     onClick = { open = false; if (u.id != unit.id) onPick(u) },
                     trailingIcon = if (u.id == unit.id) ({ Icon(icon(PhosphorPaths.CheckBold), "Dipilih", Modifier.size(16.dp), tint = p.tint) }) else null)
             }
@@ -345,36 +364,115 @@ private fun dayLabel(day: LocalDate): String = when (day) {
     }
 }
 
-@Composable private fun ChartCard(sensor: Sensor, values: List<Double?>, h: Health, ref: Reference?, axis: List<Pair<Float, String>>, onOpen: () -> Unit) {
+/**
+ * One sensor in Aktivitas: its latest value and word, and its line over the range. A tap opens the full chart; sliding a
+ * finger along the line reads the value at that time in the header (with a light tick per reading) until it lifts.
+ */
+@Composable private fun ChartCard(sensor: Sensor, segments: List<List<Reading>>, window: HistoryWindow, h: Health, ref: Reference?,
+                                  axis: List<Pair<Float, String>>, emptyText: String, week: Boolean, onOpen: () -> Unit) {
     val p = palette
-    val value = h.value(sensor)
+    val haptics = rememberHaptics()
+    val still = LocalReducedMotion.current
+    val readings = remember(segments) { segments.flatten() }
+    var picked by remember(segments) { mutableStateOf<Reading?>(null) }
+    val reveal = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(readings.isNotEmpty()) { if (readings.isNotEmpty()) reveal.animateTo(1f, tween(700, easing = Motion.Emphasized)) }
+    val span = Duration.between(window.from, window.to).toMillis().coerceAtLeast(1)
+    val inset = with(LocalDensity.current) { 5.dp.toPx() }
+    fun nearest(x: Float, width: Int): Reading? {
+        val at = window.from.plusMillis(((x - inset) / (width - 2 * inset)).coerceIn(0f, 1f).let { (it * span).toLong() })
+        return readings.minByOrNull { abs(Duration.between(it.at, at).toMillis()) }
+    }
+    val value = picked?.value ?: h.value(sensor)
     val word = when (sensor) {
         Sensor.Moisture -> moistureWord(value, ref).takeIf { value != null }
         Sensor.Temperature -> temperatureWord(value, ref)
         Sensor.Ph -> phWord(value, ref)
     }
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.cell)
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).nagiInterest("chart-${sensor.key}").arrive().fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.cell)
         .clickable(role = Role.Button, onClickLabel = "Buka grafik", onClick = onOpen).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
         .semantics(mergeDescendants = true) { }) {
         Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f)) {
                 Text(sensor.label, style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
-                word?.let { Text(it.text, style = T.subhead.copy(fontWeight = FontWeight.Medium), color = toneColor(it.tone)) }
+                val at = picked?.at
+                if (at != null) Text(if (week) dayTime.format(at.atZone(ZoneId.systemDefault())) else "Pukul ${hhmm(at)}",
+                    style = T.subhead.copy(fontWeight = FontWeight.Medium), color = p.secondary)
+                else word?.let { Text(it.text, style = T.subhead.copy(fontWeight = FontWeight.Medium), color = toneColor(it.tone)) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(value?.let { formatValue(sensor, it) } ?: "—", style = T.title3, color = p.ink)
+                RollingText(value?.let { formatValue(sensor, it) } ?: "—", T.title3, p.ink)
                 Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.padding(start = 8.dp).size(14.dp), tint = p.tertiary)
             }
         }
-        if (values.all { it == null }) Text("Belum ada bacaan pada rentang ini.", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp))
+        if (segments.isEmpty()) Text(emptyText, style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp))
         else {
-            ThinBars(values, sensor, ref, 64.dp, Modifier.padding(top = 12.dp).clearAndSetSemantics { })
+            SensorTrace(segments, window, sensor, ref, 64.dp, Modifier.padding(top = 12.dp).clearAndSetSemantics { }
+                .pointerInput(readings, window) {
+                    // Horizontal slides only: a tap still opens the chart and a vertical swipe still scrolls the list.
+                    detectHorizontalDragGestures(
+                        onDragStart = { picked = nearest(it.x, size.width); haptics.tick() },
+                        onDragEnd = { picked = null }, onDragCancel = { picked = null },
+                    ) { change, _ ->
+                        change.consume()
+                        val found = nearest(change.position.x, size.width)
+                        if (found != picked) { haptics.tick(); picked = found }
+                    }
+                }, picked = picked, reveal = { reveal.value })
             AxisLabels(axis)
         }
     }
 }
 
-@Composable private fun JournalRow(entry: CareEntry) {
+/**
+ * The range at a glance: one ring per sensor (the time it spent within its reference), each sensor's share and latest
+ * value beside it. A tap on a ring or a row chooses the sensor the charts below show. Ritsu, who keeps the data, sits in
+ * the corner: a tap and he says what the numbers mean, two taps and he answers questions.
+ */
+@Composable private fun SummaryCard(splits: List<Pair<Sensor, ZoneSplit?>>, focus: Sensor, onFocus: (Sensor) -> Unit, h: Health, week: Boolean,
+                                    facts: () -> PotFacts?) {
+    val p = palette
+    val rings = splits.map { (s, split) -> RingData(s, split?.takeIf { it.total > 0 }?.let { it.share(it.ok) }) }
+    val chosen = splits.indexOfFirst { it.first == focus }.coerceAtLeast(0)
+    ChartPanel(if (week) "Kondisi 7 hari" else "Kondisi 24 jam", Modifier.nagiInterest("chart-summary"), trailing = {
+        TalkingMascot(Speaker.Ritsu, facts, Modifier.width(34.dp))
+    }) {
+        val legend: @Composable () -> Unit = {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                splits.forEach { (s, split) ->
+                    val on = s == focus
+                    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) p.fill else Color.Transparent)
+                        .clickable(role = Role.Tab, onClickLabel = "Pilih ${s.label}") { onFocus(s) }.padding(horizontal = 10.dp, vertical = 7.dp)
+                        .semantics(mergeDescendants = true) { selected = on },
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(9.dp).clip(CircleShape).background(sensorColor(s)))
+                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                            Text(s.label, style = T.subhead.copy(fontWeight = FontWeight.Medium), color = p.ink)
+                            Text(when {
+                                split == null -> "Belum ada acuan"
+                                split.total == 0L -> "Belum ada bacaan"
+                                else -> "${(split.share(split.ok) * 100).roundToInt()}% waktu pas"
+                            }, style = T.footnote, color = p.secondary)
+                        }
+                        Text(h.value(s)?.let { valueWithUnit(s, it) } ?: "—", style = T.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.ink)
+                    }
+                }
+            }
+        }
+        if (largeText()) Column(Modifier.padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            ZoneRings(rings, chosen, { onFocus(splits[it].first) }, Modifier.size(168.dp))
+            Spacer(Modifier.height(12.dp))
+            legend()
+        } else Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            ZoneRings(rings, chosen, { onFocus(splits[it].first) }, Modifier.size(136.dp))
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f)) { legend() }
+        }
+    }
+}
+
+/** A journal note; [withDay] adds the day ("Kemarin, 18.00") where rows from several days share one list. */
+@Composable internal fun JournalRow(entry: CareEntry, withDay: Boolean = false) {
     val p = palette
     val label = CARE_KINDS.find { it.first == entry.kind }?.second ?: entry.kind
     val (path, color) = when (entry.kind) {
@@ -392,7 +490,8 @@ private fun dayLabel(day: LocalDate): String = when (day) {
             Text(label + (entry.amountMl?.let { " ${it.toInt()} mL" } ?: ""), style = T.body, color = p.ink)
             if (entry.notes.isNotBlank()) Text(entry.notes, style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
         }
-        Text(hhmm(entry.observedAt), style = T.subhead, color = p.secondary)
+        Text(if (withDay) "${dayLabel(entry.observedAt.atZone(ZoneId.systemDefault()).toLocalDate())}, ${hhmm(entry.observedAt)}" else hhmm(entry.observedAt),
+            style = T.subhead, color = p.secondary)
     }
 }
 

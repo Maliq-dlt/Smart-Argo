@@ -1,4 +1,4 @@
-# Contributing to Smart Agro
+# Contributing to Tane
 
 Start with the [README](README.md) and protocol document for the area you intend to change. Keep browser simulation, authenticated device evidence, and future integrations distinct.
 

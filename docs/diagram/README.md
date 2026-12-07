@@ -1,4 +1,4 @@
-# Use case dan flowchart Smart Agro
+# Use case dan flowchart Tane
 
 > Revisi produk terbaru: [paket v2](v2/README.md), termasuk energi, QR, reward dan maskot. Paket di bawah merupakan referensi simulator dan rancangan demo sebelumnya.
 
@@ -51,7 +51,7 @@ Pada versi diagrams.net yang mendukung Mermaid, gunakan menu penyisipan Mermaid 
 
 ## Batas sistem dan aktor
 
-Batas sistem adalah aplikasi Smart Agro. Saat ini aplikasi berjalan di browser; backend AI dan penerima IoT belum tersedia.
+Batas sistem adalah aplikasi Tane. Saat ini aplikasi berjalan di browser; backend AI dan penerima IoT belum tersedia.
 
 | Aktor | Interaksi | Status |
 | --- | --- | --- |

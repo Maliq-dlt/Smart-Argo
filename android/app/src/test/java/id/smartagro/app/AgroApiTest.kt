@@ -67,6 +67,174 @@ class AgroApiTest {
         failures.poll()?.let { throw AssertionError("Contract request failed",it) }
         assertTrue("Expected requests left: ${replies.map { it.path }}",replies.isEmpty())
     }
+    @Test fun careDraftSurvivesReopenAndCannotBeUndoneAfterSending() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences(java.util.UUID.randomUUID().toString(),0)
+        fun reopened() = CareDraftStore(prefs,config.url,unitId)
+        val note = PendingCare(unitId,"watering",Instant.now(),250.0)
+        val first = reopened().enqueue(note,1000)
+        assertEquals(first,reopened().read())
+        assertEquals(6000L,first.sendAfter)
+        assertNull(CareDraftStore(prefs,config.url,factor).read())
+        assertTrue(reopened().remove(first.requestId,undo = true))
+        val second = reopened().enqueue(note,2000)
+        assertNotEquals(first.requestId,second.requestId)
+        assertTrue(reopened().begin(second.requestId))
+        assertFalse(reopened().remove(second.requestId,undo = true))
+        assertEquals(second.copy(sending = true),reopened().read())
+        assertTrue(reopened().begin(second.requestId))
+        assertTrue(reopened().remove(second.requestId))
+        assertNull(reopened().read())
+    }
+
+    private val application get() = ApplicationProvider.getApplicationContext<android.app.Application>()
+    private val draftPrefs get() = application.getSharedPreferences("pending-journal",0)
+    private fun drafts(owner: String = factor) = CareDraftStore(draftPrefs,config.url,owner)
+
+    private fun overviewResponses() {
+        fun rpc(name: String, json: JSONObject) = reply("/rest/v1/rpc/$name",json)
+        rpc("my_account_deletion",JSONObject())
+        rpc("ensure_my_account",JSONObject().put("account",JSONObject().put("id",factor)))
+        rpc("my_avatar",JSONObject())
+        rpc("my_products",JSONObject().put("products",JSONArray().put(JSONObject().put("product_id",challenge)
+            .put("variant","garden").put("serial_public","TEST-POT"))))
+        rpc("my_units",JSONObject().put("ok",true).put("units",JSONArray().put(JSONObject().put("unit_id",unitId)
+            .put("product_id",challenge).put("location_label","Teras").put("species_variety","Cabai"))))
+        rpc("my_unit_overview",JSONObject().put("units",JSONArray().put(JSONObject().put("unit_id",unitId)
+            .put("sensors",JSONArray()).put("alerts",JSONArray()))))
+        rpc("my_overview",JSONObject().put("ok",true).put("plants",JSONArray()))
+        rpc("my_garden",JSONObject().put("ok",true).put("sites",JSONArray()).put("slots",JSONArray()).put("cycles",JSONArray()))
+    }
+
+    private fun awaitIdle(model: AgroViewModel) {
+        val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+        val deadline = System.nanoTime() + 10_000_000_000L
+        do {
+            looper.idle()
+            if (!model.restoringSession && !model.state.busy && replies.isEmpty()) return
+            Thread.sleep(5)
+        } while (System.nanoTime() < deadline)
+        fail("Pending requests: ${replies.map { it.path }}. Message: ${model.state.message}")
+    }
+
+    @Test fun damagedDraftIsQuarantinedAndAccountOverviewStillLoads() {
+        store.save(Session.parse(token()))
+        val note = PendingCare(unitId,"watering",Instant.now(),250.0)
+        val other = drafts(challenge).enqueue(note,0)
+        val key = payloadHash(config.url,factor)
+        for (damaged in listOf("{","{}")) {
+            draftPrefs.edit().putString(key,damaged).commit()
+            overviewResponses()
+            val model = AgroViewModel(application,config,api)
+            awaitIdle(model)
+            assertEquals(unitId,model.state.overviews.single().id)
+            assertEquals(challenge,model.state.products.single().id)
+            assertTrue(model.state.messageIsError)
+            assertNull(model.state.pendingCare)
+            assertFalse(draftPrefs.contains(key))
+            assertTrue(draftPrefs.all.any { (k,v) -> k.startsWith(key) && v == damaged })
+            assertEquals(other,drafts(challenge).read())
+        }
+        draftPrefs.edit().putInt(key,42).commit()
+        assertNull(drafts().restore {})
+        assertTrue(draftPrefs.all.any { (k,v) -> k.startsWith(key) && v == 42 })
+        assertEquals(3,draftPrefs.all.keys.count { it.startsWith(key) })
+        assertEquals(note,drafts().enqueue(note,0).care)
+        drafts().clearForAccountDeletion()
+        assertFalse(draftPrefs.all.keys.any { it.startsWith(key) })
+        assertEquals(other,drafts(challenge).read())
+    }
+
+    @Test fun reopenedJournalRetriesTheSameIdUntilTheServerRejectsItsUnit() {
+        val draft = drafts().enqueue(PendingCare(unitId,"watering",Instant.now(),250.0),0)
+        val ids = mutableListOf<String>()
+        for ((status,code) in listOf(503 to "unit_unavailable",200 to "rate_limited",200 to "unauthorized",200 to "unit_unavailable")) {
+            // Re-authenticate the same owner after the expired session.
+            store.save(Session.parse(token()))
+            overviewResponses()
+            reply("/rest/v1/rpc/append_my_care_journal",JSONObject().put("ok",false).put("code",code),status=status) {
+                ids += it.getString("p_request_id")
+            }
+            val model = AgroViewModel(application,config,api)
+            awaitIdle(model)
+            assertTrue(model.state.messageIsError)
+            if (status == 200 && code == "unit_unavailable") {
+                assertNull(drafts().read())
+                assertNull(model.state.pendingCare)
+                assertTrue(model.state.careJournal.isEmpty())
+                model.recordCareWithUndo(unitId,"watering",125.0)
+                assertNotEquals(draft.requestId,drafts().read()?.requestId)
+                assertEquals(125.0,model.state.pendingCare?.amountMl)
+                model.undoCare()
+            } else {
+                assertEquals(draft.copy(sending=true),drafts().read())
+            }
+        }
+        assertEquals(List(4) { draft.requestId },ids)
+    }
+
+    @Test fun rewardsDistinguishFirstFailureEmptySuccessAndStaleDataOnRefresh() {
+        store.save(Session.parse(token()))
+        overviewResponses()
+        val model = AgroViewModel(application,config,api)
+        awaitIdle(model)
+        val catalog = JSONObject().put("ok",true).put("policy",JSONObject.NULL).put("catalog",JSONArray())
+            .put("redemptions",JSONArray()).put("ledger",JSONArray()).put("balance",JSONObject()
+                .put("confirmed_points",0).put("reserved_points",0).put("available_points",0))
+        val energy = JSONObject().put("ok",true).put("roles",JSONArray().put("owner")).put("meters",JSONArray()).put("windows",JSONArray())
+        val cases = JSONObject().put("ok",true).put("cases",JSONArray())
+        fun refresh(catalogStatus: Int, casesStatus: Int, energyStatus: Int) {
+            reply("/rest/v1/rpc/reward_workspace",catalog,status=catalogStatus)
+            reply("/rest/v1/rpc/my_reward_cases",cases,status=casesStatus)
+            reply("/rest/v1/rpc/energy_workspace",energy,status=energyStatus)
+            model.loadRewards()
+            awaitIdle(model)
+        }
+        refresh(200,503,503)
+        assertTrue(model.state.rewardLoaded)
+        assertTrue(model.state.messageIsError)
+        assertNull(model.state.energyEvidence)
+        assertNull(model.state.casesSection.data)
+        assertEquals(RewardLoad.Failed,model.state.energySection.status)
+        assertEquals(RewardLoad.Failed,model.state.casesSection.status)
+        refresh(503,200,200)
+        assertFalse(model.state.rewardLoaded)
+        assertNotNull(model.state.rewards)
+        assertEquals(emptyList<RewardCase>(),model.state.casesSection.data)
+        assertEquals(RewardLoad.Ready,model.state.casesSection.status)
+        val lastEnergy = model.state.energyEvidence
+        assertEquals(listOf("owner"),lastEnergy?.roles)
+        refresh(200,200,503)
+        assertSame(lastEnergy,model.state.energyEvidence)
+        assertEquals(RewardLoad.Failed,model.state.energySection.status)
+        assertEquals(RewardLoad.Ready,model.state.casesSection.status)
+        assertTrue(model.state.rewardExtrasError.orEmpty().contains("sebelumnya"))
+        refresh(200,200,200)
+        assertEquals(RewardLoad.Ready,model.state.energySection.status)
+        assertNull(model.state.rewardExtrasError)
+        assertFalse(model.state.messageIsError)
+    }
+
+    @Test fun mascotUsesJournalAndUnitCreationReusesItsIdentityAfterFailure() = runBlocking {
+        reply("/auth/v1/token?grant_type=password",token())
+        reply("/auth/v1/user",user(),"GET")
+        assertTrue(api.login("grower@example.test","test-password"))
+        val at = "2026-12-01T08:00:00Z"
+        val journal = JSONObject().put("unit_id",unitId).put("kind","fertilizing").put("id",factor)
+            .put("observed_at",at).put("created_at",at).put("notes","").put("amount_ml",JSONObject.NULL)
+        reply("/rest/v1/rpc/read_my_care_journal",JSONObject().put("ok",true).put("snapshot_as_of",at)
+            .put("entries",JSONArray().put(journal)).put("next_cursor",JSONObject.NULL))
+        val answer = api.askMascot(unitId,"Kapan terakhir dipupuk?")
+        assertEquals("journal",answer.source)
+        assertTrue(answer.text.contains(time(Instant.parse(at))))
+        val ids = mutableListOf<String>()
+        reply("/rest/v1/rpc/create_my_unit_once",JSONObject(),status=503) { ids += it.getString("p_request_id") }
+        assertTrue(runCatching { api.createSensorUnit(unitId,factor,"Cabai") }.isFailure)
+        reply("/rest/v1/rpc/create_my_unit_once",JSONObject().put("ok",true).put("unit_id",challenge)) { ids += it.getString("p_request_id") }
+        assertEquals(challenge,api.createSensorUnit(unitId,factor,"Cabai"))
+        assertEquals(ids.first(),ids.last())
+    }
+
     @Test fun loginRenameTelemetryAndLogoutUseNativeHttpContracts() = runBlocking {
         reply("/auth/v1/token?grant_type=password",token()) { assertEquals("grower@example.test",it.getString("email")) }
         reply("/auth/v1/user",user(),"GET")

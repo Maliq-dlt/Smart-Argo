@@ -123,7 +123,7 @@ internal fun QrMatrixBox(content: String, label: String, modifier: Modifier = Mo
                 for (x in 0 until matrix.side) {
                     if (matrix.dark[y * matrix.side + x]) {
                         drawRect(
-                            color = Color(0xFF141B16),
+                            color = LightPalette.ink, // QR modules stay dark on their light card in both appearances, for scanners
                             topLeft = Offset(offsetX + x * cell, offsetY + y * cell),
                             size = Size(cell + 0.5f, cell + 0.5f),
                         )

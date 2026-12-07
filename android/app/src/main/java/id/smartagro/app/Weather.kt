@@ -7,8 +7,10 @@ import java.time.LocalDateTime
 data class ForecastHour(val inHours: Int, val condition: String, val rainMm: Double, val tempC: Double)
 data class WeatherSnapshot(val at: String, val condition: String, val tempC: Double, val humidity: Double,
     val cloud: Double, val windMs: Double, val rainMm: Double, val forecast: List<ForecastHour>) {
-    val label get() = when(condition) { "cerah" -> "Cerah"; "berawan" -> "Berawan"; "mendung" -> "Mendung"; "hujan" -> "Hujan"; else -> "Badai" }
+    val label get() = conditionLabel(condition)
 }
+
+internal fun conditionLabel(condition: String) = when(condition) { "cerah" -> "Cerah"; "berawan" -> "Berawan"; "mendung" -> "Mendung"; "hujan" -> "Hujan"; else -> "Badai" }
 
 internal fun parseWeatherSnapshot(json: JSONObject): WeatherSnapshot {
     fun condition(row: JSONObject) = row.text("condition",10).also {

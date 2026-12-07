@@ -10,13 +10,13 @@ import android.widget.RemoteViews
 import org.json.JSONObject
 
 fun widgetLine(overview: JSONObject?, now: java.time.Instant = java.time.Instant.now()): String {
-    if (overview == null) return "Buka Smart Agro untuk memuat"
-    val plants = overview.optJSONArray("plants") ?: return "Buka Smart Agro untuk memuat"
+    if (overview == null) return "Buka Tane untuk memuat"
+    val plants = overview.optJSONArray("plants") ?: return "Buka Tane untuk memuat"
     if (plants.length() == 0) return "Belum ada tanaman aktif"
     val rows = (0 until plants.length()).map { plants.getJSONObject(it) }
     val measured = rows.associateWith { runCatching { it.instant("measured_at") }.getOrNull() }
     rows.firstOrNull { it.optString("state") == "below" && measured[it]?.let { at -> fresh(at, now) } == true }?.let { return "${it.optString("name", "Tanaman")} perlu disiram" }
-    if (rows.any { it.optString("state") in setOf("ok", "above", "below") && measured[it]?.let { at -> fresh(at, now) } != true }) return "Bacaan tanaman belum segar; buka Smart Agro"
+    if (rows.any { it.optString("state") in setOf("ok", "above", "below") && measured[it]?.let { at -> fresh(at, now) } != true }) return "Bacaan tanaman belum segar; buka Tane"
     rows.firstOrNull { it.optString("state") == "above" }?.let { return "${it.optString("name", "Tanaman")} di atas pita kelembapan" }
     if (rows.any { it.optString("state") != "ok" }) return "Pola atau bacaan tanaman belum lengkap"
     return "Semua tanaman aman"
@@ -47,7 +47,7 @@ class CareWidget : AppWidgetProvider() {
                 val views = RemoteViews(context.packageName, R.layout.care_widget)
                 views.setTextViewText(R.id.care_widget_text, widgetLine(overview))
                 val observed = overview?.optJSONArray("plants")?.let { plants -> (0 until plants.length()).mapNotNull { i -> runCatching { plants.getJSONObject(i).instant("measured_at") }.getOrNull() }.minOrNull() }
-                views.setTextViewText(R.id.care_widget_time, observed?.let { "Diukur ${time(it)}" } ?: "Smart Agro")
+                views.setTextViewText(R.id.care_widget_time, observed?.let { "Diukur ${time(it)}" } ?: "Tane")
                 views.setOnClickPendingIntent(R.id.care_widget_root, open)
                 manager.updateAppWidget(id, views)
             }

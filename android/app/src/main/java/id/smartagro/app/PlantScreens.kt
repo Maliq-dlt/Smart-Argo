@@ -73,7 +73,7 @@ import java.time.Instant
 import java.util.Locale
 
 private val ID = Locale.forLanguageTag("id-ID")
-private fun moistureIndex(value: Double?) = value?.let { String.format(ID, "%.0f/100", it) } ?: "—"
+private fun moistureIndex(value: Double?) = value?.let { String.format(ID, "%.0f%%", it) } ?: "—"
 internal fun reading(sensor: Sensor, value: Double?) = when {
     value == null -> "—"
     sensor == Sensor.Moisture -> moistureIndex(value)
@@ -180,12 +180,12 @@ internal fun health(state: AppState, unit: PlantUnit, now: Instant): Health {
     }
 }
 
-@Composable internal fun SensorDiagnosticsSheet(unit: PlantUnit, health: Health, demo: Boolean, onDismiss: () -> Unit) {
+@Composable internal fun SensorDiagnosticsSheet(unit: PlantUnit, health: Health, demo: Boolean, scenarioTitle: String? = null, onDismiss: () -> Unit) {
     val p = palette
     AgroSheet("Diagnostik sensor", onDismiss) {
         Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(unit.name, style = T.title3, color = p.ink)
-            if (demo) Text("Data skenario latihan", style = T.footnote, color = p.secondary)
+            if (demo) Text(scenarioTitle?.let { "Data skenario latihan · $it" } ?: "Data skenario latihan", style = T.footnote, color = p.secondary)
             Sensor.entries.forEach { sensor ->
                 val sample = health.samples[sensor]
                 val status = health.sensorStatuses.getValue(sensor)
@@ -267,7 +267,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.notices(state: AppSt
 @Composable internal fun EmptyState(title: String, detail: String, action: String, onAction: () -> Unit) {
     val p = palette
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        MoistureRing(null, size = 72.dp, stroke = 6.dp) { Icon(icon(PhosphorPaths.Plant), null, Modifier.size(30.dp), tint = p.tint) }
+        Nagi(Modifier.width(96.dp), interactive = true)
         Text(title, style = T.title3, color = p.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         Text(detail, style = T.subhead, color = p.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         PlainButton(action, onAction, Modifier.padding(top = 8.dp), path = PhosphorPaths.ArrowUpRight)

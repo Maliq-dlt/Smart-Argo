@@ -44,7 +44,7 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
     fun handleQrString(raw: String) {
         val parsed = runCatching { parseProductScan(raw) }.getOrNull()
         if (parsed == null) {
-            scanWarning = "QR tidak memuat nomor seri Smart Agro yang valid."
+            scanWarning = "QR tidak memuat nomor seri Tane yang valid."
         } else {
             serialInput = parsed.serial
             scanWarning = if (parsed.hasExtraParameters) "Parameter tambahan pada tautan QR diabaikan demi keamanan; hanya nomor seri yang dipakai." else null
@@ -191,7 +191,7 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                                                         chevron = false,
                                                     )
                                                 }
-                                                Cell("Segarkan bacaan probe", enabled = !state.busy, onClick = { model.checkDeviceSetup(d) })
+                                                Cell("Segarkan bacaan sensor", enabled = !state.busy, onClick = { model.checkDeviceSetup(d) })
                                             }
                                         }
                                     }
@@ -282,7 +282,7 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                             Text("Bukti perangkat (${state.publicStatusSerial})", style = T.title3, color = p.ink)
                             Text("Challenge berlaku s/d ${time(ch.expiresAt)}:", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 4.dp))
                             Text(ch.challenge, style = T.footnote.copy(fontFamily = FontFamily.Monospace), color = p.ink, modifier = Modifier.padding(vertical = 8.dp))
-                            PlainButton("Salin challenge", { copySensitiveText(context, "Challenge Smart Agro", ch.challenge) }, path = PhosphorPaths.Copy)
+                            PlainButton("Salin challenge", { copySensitiveText(context, "Challenge Tane", ch.challenge) }, path = PhosphorPaths.Copy)
                             Group(Modifier.padding(horizontal = 0.dp, vertical = 6.dp)) {
                                 FieldRow("Kode tersegel", sealedCode, { sealedCode = it.take(256) }, "Dari kemasan", secure = true)
                                 FieldRow("Tanda tangan", signature, { signature = it.take(96) }, "Base64 Ed25519", ime = ImeAction.Done)
@@ -323,7 +323,7 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                             Text(offer.code, style = T.title3.copy(fontFamily = FontFamily.Monospace), color = p.tint, modifier = Modifier.padding(vertical = 8.dp))
                             Text("Berlaku hingga ${time(offer.expiresAt)}", style = T.footnote, color = p.secondary)
                             Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TintedButton("Salin kode", { copySensitiveText(context, "Kode transfer Smart Agro", offer.code) }, Modifier.weight(1f), path = PhosphorPaths.Copy)
+                                TintedButton("Salin kode", { copySensitiveText(context, "Kode transfer Tane", offer.code) }, Modifier.weight(1f), path = PhosphorPaths.Copy)
                                 state.activeTransferProductId?.let { pid ->
                                     PlainButton("Batalkan", { model.cancelProductTransfer(pid) }, destructive = true)
                                 }

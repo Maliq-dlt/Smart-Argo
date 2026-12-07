@@ -1,6 +1,7 @@
 package id.smartagro.app
 
 import android.app.Application
+import androidx.core.content.edit
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -13,19 +14,35 @@ import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 
-enum class Screen { Login, Mfa, Products, Dashboard, History, Account, Rewards, Proofs, Garden, Security, ManageProducts, Gallery, Profile, DeleteAccount, DeletionPending }
+/** The account (lowercased email) whose introduction is still to be shown on this phone. */
+private const val INTRO_KEY = "intro-for"
+enum class Screen { Login, Mfa, Intro, Products, Dashboard, History, Account, Rewards, Proofs, Garden, Security, ManageProducts, Gallery, Profile, DeleteAccount, DeletionPending }
 /** Where the signed-out owner is: the welcome cover, Masuk/Daftar form, the emailed signup code, or the two reset steps. */
 enum class AuthStep { Welcome, SignIn, SignUp, SignupCode, ResetEmail, ResetCode }
 data class DeviceSetupReadings(val device: OwnedDevice, val readings: List<Reading>)
 /** A care note waiting out its undo window before it is sent. */
 data class PendingCare(val unitId: String, val kind: String, val at: Instant, val amountMl: Double?)
+enum class RewardLoad { Idle, Loading, Ready, Failed }
+
+data class RewardSection<T : Any>(val data: T? = null, val status: RewardLoad = RewardLoad.Idle) {
+    fun loaded(result: Result<T>): RewardSection<T> = result.fold(
+        onSuccess = { RewardSection(it,RewardLoad.Ready) },
+        onFailure = { copy(status = RewardLoad.Failed) },
+    )
+    fun warning(label: String): String? = when {
+        status != RewardLoad.Failed -> null
+        data == null -> "$label belum dapat dimuat. Coba segarkan."
+        else -> "$label belum dapat diperbarui. Menampilkan data sebelumnya."
+    }
+}
+
 data class AppState(
     /** An account inside its 14-day deletion grace period (it may only cancel), and the result of asking to delete. */
     val deletion: AccountDeletion? = null, val deletionScheduled: AccountDeletion? = null,
     /** The profile photo's bytes (WebP, JPEG or PNG as stored); null shows initials. */
     val avatar: ByteArray? = null,
     val screen: Screen = Screen.Login, val busy: Boolean = false, val message: String? = null, val messageIsError: Boolean = false,
-    val auth: AuthStep = AuthStep.Welcome, val authEmail: String = "", val welcome: Boolean = false, val introPlaying: Boolean = false,
+    val auth: AuthStep = AuthStep.Welcome, val authEmail: String = "",
     val resetCodeRequested: Boolean = false,
     val historySensor: Sensor = Sensor.Moisture,
     val historyRange: HistoryRange = HistoryRange.Day, val historyChartWindow: HistoryWindow? = null,
@@ -37,7 +54,7 @@ data class AppState(
     val weather: WeatherSnapshot? = null, val weatherSiteId: String? = null, val weatherBusy: Boolean = false, val weatherMessage: String? = null,
     val explanation: UnitExplanation? = null, val explanationUnitId: String? = null, val explanationDeviceId: String? = null,
     val explanationBusy: Boolean = false, val explanationMessage: String? = null,
-    val garden: Garden? = null, val gardenPlant: GardenPlant? = null, val catalogLoaded: Boolean = false, val email: String = "", val demo: Boolean = false, val demoAdvice: Map<String, Pair<String, String>> = emptyMap(),
+    val garden: Garden? = null, val gardenPlant: GardenPlant? = null, val catalogLoaded: Boolean = false, val email: String = "", val demo: Boolean = false, val demoAdvice: Map<String, Pair<String, String>> = emptyMap(), val demoScenarios: Map<String, String> = emptyMap(),
     val archivedUnits: List<PlantUnit> = emptyList(), val devices: List<OwnedDevice> = emptyList(), val unitEvents: Map<String, List<UnitLifecycleEvent>> = emptyMap(),
     val deviceSetupReadings: DeviceSetupReadings? = null,
     val careJournal: List<CareEntry> = emptyList(), val careUnitId: String? = null, val careLoaded: Boolean = false,
@@ -50,13 +67,18 @@ data class AppState(
     val publicStatus: ProductPublicStatus? = null, val publicStatusSerial: String = "",
     val activationChallenge: ActivationChallenge? = null, val activeTransfer: TransferOffer? = null, val activeTransferProductId: String? = null,
     val ownershipRecoveries: List<OwnershipRecovery> = emptyList(), val recoveriesLoaded: Boolean = false,
-    val rewardCases: List<RewardCase> = emptyList(), val energyEvidence: EnergyEvidence? = null,
+    val casesSection: RewardSection<List<RewardCase>> = RewardSection(),
+    val energySection: RewardSection<EnergyEvidence> = RewardSection(),
     val pendingCare: PendingCare? = null, val pendingCareSending: Boolean = false,
     val carePlants: List<CarePlant> = emptyList(), val cachedAt: Instant? = null,
     val wateringOutlook: WateringOutlook? = null, val wateringRises: List<WateringRise> = emptyList(),
     val unitHealth: UnitHealth? = null, val careDetailsUnit: String? = null,
     val alertPreferences: AlertPreferences? = null, val alertsUnavailable: Boolean = false,
 ) {
+    val rewardCases get() = casesSection.data.orEmpty()
+    val energyEvidence get() = energySection.data
+    val rewardExtrasError get() = listOfNotNull(casesSection.warning("Data banding"), energySection.warning("Bukti energi"))
+        .joinToString(" ").ifEmpty { null }
     val historyHasMore: Boolean get() = historyWindow != null
     fun plantCode(unit: PlantUnit): String = garden?.plants?.firstOrNull { it.unitId==unit.id && it.endedOn==null }?.tag ?: unitCode(unit,units)
     val weatherSite: GardenSite? get() {
@@ -64,15 +86,18 @@ data class AppState(
         return garden?.sites?.find { it.id==plant?.siteId }
     }
 }
-class AgroViewModel(application: Application) : AndroidViewModel(application) {
-    val config = BackendConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY, allowEmulatorHost = BuildConfig.DEBUG)
+class AgroViewModel @JvmOverloads internal constructor(
+    application: Application,
+    val config: BackendConfig = BackendConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY, allowEmulatorHost = BuildConfig.DEBUG),
+    private val api: AgroApi = AgroApi(config, SessionStore(application, config.url)),
+) : AndroidViewModel(application) {
+    private var careOwnerId: String? = null
     private var pendingCsv: Pair<String, String>? = null
-    private val api = AgroApi(config, SessionStore(application, config.url))
     private val accountFlows = AccountWorkflows(api)
     private val overviewCache = OverviewCache(java.io.File(application.filesDir, "care-cache"))
     private fun clearCareData(forgetSession: Boolean = false) = synchronized(SessionStore.lock) {
-        pendingJob?.cancel(); pendingJob = null
-        state = state.copy(pendingCare = null, pendingCareSending = false)
+        clearPendingCare(pendingRequestId)
+        careOwnerId = null
         if (forgetSession) SessionStore(getApplication(), config.url).clear()
         overviewCache.clear()
         CareNotifications.setEnabled(getApplication(), false)
@@ -90,13 +115,29 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
                 cachedAt = cached.at, catalogLoaded = true)
         }
     }
+    private val prefs get() = getApplication<Application>().getSharedPreferences("smart-agro", 0)
     var state by mutableStateOf(AppState())
         private set
     private val operations = kotlinx.coroutines.sync.Mutex()
     private var weatherJob: kotlinx.coroutines.Job? = null
     private var weatherGeneration = 0
     private var historyGeneration = 0
-    init { if (config.valid) run { if (api.resume()) { state = state.copy(screen = Screen.Products, email = api.session!!.email, displayName = api.session!!.displayName); load() } } }
+    var restoringSession by mutableStateOf(config.valid)
+        private set
+
+    init {
+        if (config.valid) run {
+            try {
+                if (!api.resume()) return@run
+                val session = requireNotNull(api.session)
+                state = state.copy(screen = if (introPending(session.email)) Screen.Intro else Screen.Products, email = session.email,
+                    displayName = session.displayName)
+            } finally {
+                restoringSession = false
+            }
+            load()
+        }
+    }
 
     private fun run(action: suspend () -> Unit) {
         val account=state.email;val demo=state.demo
@@ -116,19 +157,28 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
           }
         }
     }
-    private val prefs get() = getApplication<Application>().getSharedPreferences("smart-agro", 0)
-    private val autoPlayIntro get() = !android.os.Build.FINGERPRINT.equals("robolectric", ignoreCase = true)
-    /** A complete sign-in, however it happened; the short welcome shows once per install. */
-    private suspend fun signedIn(complete: Boolean) {
+    /**
+     * A complete sign-in, however it happened. A new account ([fresh] after the emailed code, or a Google account Auth just
+     * created) gets Nagi's introduction first; it stays pending for that account until finished or skipped, so a closed
+     * app resumes it. An account that existed before goes straight to Hari ini.
+     */
+    private suspend fun signedIn(complete: Boolean, fresh: Boolean = false) {
         if (!complete) { state = state.copy(screen = Screen.Mfa); return }
         accountFlows.cancelPasswordReset()
         val session = api.session!!
-        state = state.copy(screen = Screen.Products, email = session.email, displayName = session.displayName, auth = AuthStep.Welcome,
-            welcome = !prefs.getBoolean("welcome-seen", false), introPlaying = autoPlayIntro)
+        if (fresh || session.isNew) prefs.edit { putString(INTRO_KEY, session.email.lowercase()) }
+        state = state.copy(screen = if (introPending(session.email)) Screen.Intro else Screen.Products, email = session.email,
+            displayName = session.displayName, auth = AuthStep.Welcome)
         load()
     }
-    fun replayIntro() { state = state.copy(introPlaying = true) }
-    fun finishIntro() { if (state.introPlaying) state = state.copy(introPlaying = false) }
+    private fun introPending(email: String) = email.isNotBlank() && prefs.getString(INTRO_KEY, null) == email.lowercase()
+    /** Leaves the introduction for Hari ini; [name] (null when skipped) is saved when it differs from the profile's. */
+    fun finishIntro(name: String?) {
+        prefs.edit { remove(INTRO_KEY) }
+        state = state.copy(screen = Screen.Products)
+        val wanted = name?.trim()?.takeIf { it.isNotEmpty() && it != state.displayName } ?: return
+        if (!state.demo) run { state = state.copy(displayName = api.updateName(wanted)) }
+    }
     fun selectHistorySensor(sensor: Sensor) { state = state.copy(historySensor = sensor) }
     fun selectHistoryRange(range: HistoryRange) {
         if (range == state.historyRange) return
@@ -147,7 +197,6 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         signedIn(accountFlows.recoverMfa(code))
         if (state.screen == Screen.Mfa) state = state.copy(message = "Kode pemulihan diterima. Masukkan kode dari autentikator Anda yang lain.")
     }
-    fun dismissWelcome() { prefs.edit().putBoolean("welcome-seen", true).apply(); state = state.copy(welcome = false) }
     /** Moves between the sign-in steps; leaving the reset steps forgets the reset. */
     fun authStep(step: AuthStep, email: String = state.authEmail) {
         if (state.busy) return
@@ -159,7 +208,7 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         try {
             when (accountFlows.signup(email, password, name)) {
                 SignupResult.ConfirmEmail -> state = state.copy(auth = AuthStep.SignupCode, authEmail = email.trim())
-                SignupResult.SignedIn -> signedIn(true)
+                SignupResult.SignedIn -> signedIn(true, fresh = true)
                 SignupResult.MfaRequired -> signedIn(false)
             }
         } catch (error: ApiFailure) {
@@ -167,7 +216,7 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
             state = state.copy(auth = AuthStep.SignIn, authEmail = email.trim(), message = "Email ini sudah terdaftar. Silakan masuk.")
         }
     }
-    fun verifySignup(code: String) = run { signedIn(accountFlows.verifySignupCode(state.authEmail, code)) }
+    fun verifySignup(code: String) = run { signedIn(accountFlows.verifySignupCode(state.authEmail, code), fresh = true) }
     fun resendSignup() = run {
         accountFlows.resendSignupCode(state.authEmail)
         state = state.copy(message = "Kode baru dikirim ke ${state.authEmail}.")
@@ -185,7 +234,19 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         state = state.copy(auth = AuthStep.SignIn, resetCodeRequested = false, message = if (result == PasswordResetResult.PasswordChanged) "Kata sandi diganti. Masuk dengan sandi baru."
             else "Kata sandi diganti. Sesi reset di server akan berakhir sendiri. Masuk dengan sandi baru.")
     }
+    var overviewLoadingSince by mutableStateOf<Long?>(null)
+        private set
+
     private suspend fun load(successMessage: String? = null) {
+        overviewLoadingSince = android.os.SystemClock.elapsedRealtime()
+        try {
+            loadOverview(successMessage)
+        } finally {
+            overviewLoadingSince = null
+        }
+    }
+
+    private suspend fun loadOverview(successMessage: String?) {
         restoreOverview()
         // Asked first: an account waiting to be deleted is refused everywhere else, which would read as an expired session.
         // A backend without the deletion migration (404) has nothing pending; only an expired session stops loading.
@@ -195,7 +256,8 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
             state = state.copy(deletion = waiting, screen = Screen.DeletionPending, catalogLoaded = true, message = null)
             return
         }
-        api.rpc("ensure_my_account")
+        careOwnerId = api.rpc("ensure_my_account").getJSONObject("account").id("id")
+        val draftWarning = restoreCareDraft()
         val avatar = try { parseAvatar(api.rpc("my_avatar")) } catch (error: ApiFailure) { if (error.expired) throw error; state.avatar }
         val productsJson = api.rpc("my_products")
         val products = parseProducts(productsJson)
@@ -230,8 +292,8 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
             careSnapshot = state.careSnapshot.takeIf { activeUnit?.id == state.careUnitId },
             careNext = state.careNext.takeIf { activeUnit?.id == state.careUnitId },
             historyComparison = if (activeUnit?.id == state.comparisonUnitId) state.historyComparison else null,
-            screen = nextScreen, message = listOfNotNull(successMessage, gardenWarning).joinToString(" ").ifEmpty { null },
-            messageIsError = gardenWarning != null)
+            screen = nextScreen, message = listOfNotNull(successMessage, draftWarning, gardenWarning).joinToString(" ").ifEmpty { null },
+            messageIsError = draftWarning != null || gardenWarning != null)
         overviewCache.save(config.url + ":" + state.email, JSONObject().put("products", productsJson).put("units", unitsJson)
             .put("readings", readingsJson).put("care", careJson).put("garden", gardenJson).toString(), Instant.now())
         CareWidget.refresh(getApplication())
@@ -249,7 +311,6 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
                 historyLoaded = true,
                 careUnitId = firstUnit?.id,
                 careLoaded = true,
-                introPlaying = autoPlayIntro,
             )
         }
         catch (_: Exception) { state = state.copy(messageIsError = true, message = "Skenario latihan tidak dapat dibaca.") }
@@ -336,7 +397,7 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
     }
     /** Detail and auth routes require the typed open/sign-in methods that initialize their data. */
     fun navigate(screen: Screen) {
-        require(screen in listOf(Screen.Products,Screen.History,Screen.Account,Screen.Rewards,Screen.Proofs,Screen.Security,Screen.ManageProducts,Screen.Profile,Screen.DeleteAccount) || screen==Screen.Gallery && BuildConfig.DEBUG)
+        require(screen in listOf(Screen.Products,Screen.History,Screen.Account,Screen.Rewards,Screen.Proofs,Screen.Security,Screen.ManageProducts,Screen.Profile,Screen.DeleteAccount) || screen in listOf(Screen.Gallery, Screen.Intro) && BuildConfig.DEBUG)
         state=state.copy(screen=screen,message=null)
     }
     fun openUnit(unit: PlantUnit) {
@@ -354,14 +415,43 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         state=state.copy(units=state.units.map { if(it.id==unit.id) renamed else it },selectedUnit=if(state.selectedUnit?.id==unit.id) renamed else state.selectedUnit,message="Nama tanaman disimpan${if(state.demo) " selama latihan" else ""}.")
       }
     }
+    /** A live session, not just a remembered email (Hari ini loads the Sinar balance only then). */
+    val signedIn get() = api.session != null
     fun loadRewards() = run {
         if (state.demo) return@run
-        val rewards = parseRewards(api.rpc("reward_workspace"))
-        val cases = api.rewardCases()
-        val energy = api.energyEvidence()
-        state = state.copy(rewardBalance = rewards.balance, rewards = rewards, rewardCases = cases, energyEvidence = energy, rewardLoaded = true)
+        state = state.copy(casesSection = state.casesSection.copy(status = RewardLoad.Loading),
+            energySection = state.energySection.copy(status = RewardLoad.Loading))
+        val catalog = fetchOptional { parseRewards(api.rpc("reward_workspace")) }
+        val rewards = catalog.getOrNull()
+        state = state.copy(rewardBalance = rewards?.balance ?: state.rewardBalance,
+            rewards = rewards ?: state.rewards, rewardLoaded = catalog.isSuccess)
+        val cases = fetchOptional { api.rewardCases() }
+        state = state.copy(casesSection = state.casesSection.loaded(cases))
+        val energy = fetchOptional { api.energyEvidence() }
+        state = state.copy(energySection = state.energySection.loaded(energy))
+        val warning = listOfNotNull("Katalog hadiah belum dapat dimuat. Coba segarkan.".takeIf { catalog.isFailure },
+            state.rewardExtrasError).joinToString(" ").ifEmpty { null }
+        state = state.copy(message = warning, messageIsError = warning != null)
     }
     /** The photo is already cropped and encoded on the phone ([avatarBytes]); the server checks type and size again. */
+    fun loadEnergySummary(days: Int = 7, onLoaded: (EnergySummary) -> Unit) = run {
+        require(!state.demo && state.email.isNotBlank())
+        onLoaded(api.energySummary(days))
+    }
+    fun loadUnitProfiles(onLoaded: (List<PublishedUnitProfile>) -> Unit) = run {
+        require(!state.demo && state.email.isNotBlank())
+        onLoaded(api.publishedUnitProfiles())
+    }
+    fun createSensorUnit(productId: String, profileId: String, label: String, onCreated: (String) -> Unit) = run {
+        require(!state.demo && state.products.any { it.id == productId })
+        val id = api.createSensorUnit(productId, profileId, label)
+        onCreated(id)
+        load("Unit sensor dibuat.")
+    }
+    fun askMascot(unitId: String, question: String, onReply: (MascotReply) -> Unit) = run {
+        require(!state.demo && state.units.any { it.id == unitId })
+        onReply(api.askMascot(unitId,question))
+    }
     fun setAvatar(bytes: ByteArray, mime: String) = run {
         require(!state.demo) { "Masuk ke akun untuk mengubah profil." }
         api.rpc("set_my_avatar", JSONObject().put("p_mime", mime).put("p_data", java.util.Base64.getEncoder().encodeToString(bytes)))
@@ -388,6 +478,7 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
     /** Every session ends on the server when it accepts; this phone forgets its copy and shows when the purge is due. */
     fun requestDeletion() = run {
         val scheduled = parseDeletion(api.rpc("request_account_deletion").optJSONObject("deletion")) ?: throw IllegalArgumentException("Status penghapusan akun tidak valid.")
+        if (careOwnerId != null) careDrafts().clearForAccountDeletion()
         clearCareData(true)
         api.clear()
         state = state.copy(deletionScheduled = scheduled)
@@ -406,14 +497,14 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
     fun reserveReward(item: RewardItem, otp: String) = run {
         require(!state.demo && state.rewardLoaded && state.rewards?.catalog?.any { it.id==item.id && it.canReserve(state.rewards!!.balance) }==true) { "Muat ulang katalog dan saldo terlebih dahulu." }
         val status=api.reserveReward(item.id,otp)
-        state=state.copy(message=if(status=="reserved") "Stok dan poin direservasi. Poin didebit saat operator mencatat realisasi." else "Permintaan sebelumnya: ${redemptionLabels[status]}. Muat ulang untuk melihat status terbaru.",rewardLoaded=false)
+        state=state.copy(message=if(status=="reserved") "Stok dan Sinar direservasi. Sinar didebit saat operator mencatat realisasi." else "Permintaan sebelumnya: ${redemptionLabels[status]}. Muat ulang untuk melihat status terbaru.",rewardLoaded=false)
         val rewards=parseRewards(api.rpc("reward_workspace"))
         state=state.copy(rewards=rewards,rewardBalance=rewards.balance,rewardLoaded=true)
     }
     fun cancelReward(id: String) = run {
         require(!state.demo && state.rewardLoaded && state.rewards?.redemptions?.any { it.id==id && it.status=="reserved" }==true) { "Reservasi tidak tersedia." }
         api.cancelReward(id)
-        state=state.copy(message="Reservasi dibatalkan. Stok dan poin yang ditahan dilepas.",rewardLoaded=false)
+        state=state.copy(message="Reservasi dibatalkan. Stok dan Sinar yang ditahan dilepas.",rewardLoaded=false)
         val rewards=parseRewards(api.rpc("reward_workspace"))
         state=state.copy(rewards=rewards,rewardBalance=rewards.balance,rewardLoaded=true)
     }
@@ -633,7 +724,11 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun recordCare(unitId: String, kind: String, observedAt: Instant, amountMl: Double?, notes: String, onDone: () -> Unit = {}) {
+    fun recordCare(unitId: String, kind: String, observedAt: Instant, amountMl: Double?, notes: String, onDone: () -> Unit = {}) =
+        saveCare(unitId,kind,observedAt,amountMl,notes,null,onDone)
+
+    private fun saveCare(unitId: String, kind: String, observedAt: Instant, amountMl: Double?, notes: String,
+                         draft: CareDraft?, onDone: () -> Unit) {
         if (state.demo) {
             val synthetic = CareEntry(java.util.UUID.randomUUID().toString(), unitId, kind, observedAt, observedAt, amountMl, notes.trim())
             state = state.copy(careJournal = listOf(synthetic) + state.careJournal, careUnitId = unitId, careLoaded = true,
@@ -643,7 +738,19 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         }
         run {
             val hash = payloadHash(unitId, kind, observedAt, amountMl, notes.trim())
-            val entry = api.withIdempotentRequest("care-journal", unitId, hash) { reqId ->
+            val entry = if (draft != null) {
+                val store = careDrafts()
+                if (!store.begin(draft.requestId)) return@run
+                try {
+                    api.appendCareJournal(unitId,draft.requestId,kind,observedAt,amountMl,notes)
+                } catch (error: ApiFailure) {
+                    if (!error.expired && error.status == 200 && error.code in setOf("unit_unavailable","invalid_request","request_conflict")
+                        && store.remove(draft.requestId)) {
+                        clearPendingCare(draft.requestId)
+                    }
+                    throw error
+                }
+            } else api.withIdempotentRequest("care-journal", unitId, hash) { reqId ->
                 api.appendCareJournal(unitId, reqId, kind, observedAt, amountMl, notes)
             }
             val list = (listOf(entry) + state.careJournal.filter { it.unitId == unitId && it.id != entry.id })
@@ -655,22 +762,74 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    // ponytail: the pending note lives in memory only; if the process dies inside the 5-second undo window it is not sent.
     private var pendingJob: kotlinx.coroutines.Job? = null
-    /** Care recorded with one tap, sent after five seconds in which [undoCare] can take it back (the journal has no delete). */
+    private fun careDrafts() = CareDraftStore(getApplication<Application>().getSharedPreferences("pending-journal",0), config.url, requireNotNull(careOwnerId) { "Muat ulang akun sebelum mencatat perawatan." })
+
+    private var pendingRequestId: String? = null
+
+    private fun clearPendingCare(id: String?) {
+        if (pendingRequestId != id) return
+        pendingJob?.cancel()
+        pendingJob = null
+        pendingRequestId = null
+        state = state.copy(pendingCare = null, pendingCareSending = false)
+    }
+
+    private fun restoreCareDraft(): String? {
+        if (state.pendingCare != null || state.demo) return null
+        var warning: String? = null
+        try {
+            careDrafts().restore { warning = "Draf perawatan rusak. Salinan disimpan di HP dan catatan belum dikirim." }
+                ?.let { scheduleCare(it.care,it.sendAfter,it.sending,it.requestId) }
+        } catch (_: Exception) {
+            warning = "Draf perawatan di HP belum dapat dipulihkan. Coba segarkan."
+        }
+        return warning
+    }
+
+    private fun scheduleCare(care: PendingCare, deadline: Long, sending: Boolean = false, requestId: String? = null) {
+        pendingJob?.cancel()
+        pendingRequestId = requestId
+        state = state.copy(pendingCare = care, pendingCareSending = sending)
+        pendingJob = viewModelScope.launch {
+            kotlinx.coroutines.delay((deadline-System.currentTimeMillis()).coerceIn(0L,5000L))
+            pendingJob = null
+            commitPendingCare()
+        }
+    }
+
     fun recordCareWithUndo(unitId: String, kind: String, amountMl: Double?, observedAt: Instant = Instant.now()) {
         if (state.pendingCare != null) return
-        state = state.copy(pendingCare = PendingCare(unitId, kind, observedAt, amountMl), pendingCareSending = false)
-        pendingJob = viewModelScope.launch { kotlinx.coroutines.delay(5_000); pendingJob = null; commitPendingCare() }
+        if (!state.demo && kind == "watering" && amountMl == null) {
+            state.units.find { it.id == unitId }?.let(::openUnit)
+            state = state.copy(message = "Pilih takaran air di Detail pot atau catat lewat Aktivitas.")
+            return
+        }
+        val care = PendingCare(unitId,kind,observedAt,amountMl)
+        if (state.demo) { scheduleCare(care,System.currentTimeMillis()+5000); return }
+        try {
+            require(state.email.isNotBlank() && state.units.any { it.id == unitId })
+            careJournalBody(unitId,unitId,kind,observedAt,amountMl,"")
+            val draft = careDrafts().enqueue(care,System.currentTimeMillis())
+            scheduleCare(care,draft.sendAfter,requestId = draft.requestId)
+        } catch (error: Exception) {
+            state = state.copy(message = error.message ?: "Catatan belum tersimpan di HP.", messageIsError = true)
+        }
     }
-    fun undoCare() { if (state.pendingCareSending) return; pendingJob?.cancel(); pendingJob = null; state = state.copy(pendingCare = null) }
+    fun undoCare() {
+        if (state.pendingCareSending) return
+        val id = pendingRequestId
+        if (id != null && !careDrafts().remove(id, undo = true)) return
+        clearPendingCare(id)
+    }
     fun retryPendingCare() { if (!state.busy) commitPendingCare() }
     private fun commitPendingCare() {
-        pendingJob?.cancel(); pendingJob = null
         val pending = state.pendingCare ?: return
+        val store = if (state.demo) null else careDrafts()
+        val draft = if (store == null) null else store.read()?.takeIf { it.requestId == pendingRequestId } ?: return
         state = state.copy(pendingCareSending = true)
-        recordCare(pending.unitId, pending.kind, pending.at, pending.amountMl, "") {
-            state = state.copy(pendingCare = null, pendingCareSending = false)
+        saveCare(pending.unitId,pending.kind,pending.at,pending.amountMl,"",draft) {
+            if (draft == null || requireNotNull(store).remove(draft.requestId)) clearPendingCare(draft?.requestId)
         }
     }
 
@@ -889,8 +1048,10 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
         api.withIdempotentRequest("reward-appeal", key, hash) { reqId ->
             api.openRewardAppeal(reqId, statement, energyWindowId, redemptionId)
         }
-        val cases = api.rewardCases()
-        state = state.copy(rewardCases = cases, message = "Permohonan peninjauan reward dikirim.")
+        val cases = fetchOptional { api.rewardCases() }
+        state = state.copy(casesSection = state.casesSection.loaded(cases))
+        state = state.copy(message = listOfNotNull("Permohonan peninjauan reward dikirim.",state.rewardExtrasError).joinToString(" "),
+            messageIsError = state.rewardExtrasError != null)
         onDone()
     }
 
@@ -923,7 +1084,6 @@ class AgroViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun logout() = run {
-        undoCare()
         clearCareData(true)
         pendingCsv = null
         weatherJob?.cancel(); weatherGeneration++

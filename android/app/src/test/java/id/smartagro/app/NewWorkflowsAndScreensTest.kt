@@ -85,7 +85,7 @@ class NewWorkflowsAndScreensTest {
         setState { it.copy(deletionScheduled = AccountDeletion(Instant.now(), Instant.parse("2026-12-06T04:00:00Z"), listOf("SA-POT-0001"), emptyList())) }
         compose.onNodeWithText("Akun dijadwalkan dihapus").assertIsDisplayed()
         compose.onNodeWithText("Keluar").performClick()
-        compose.onNodeWithText("Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Tane").assertIsDisplayed()
     }
 
     @Test fun speciesCatalogSearchAndPhasesMatchContract() {
@@ -121,7 +121,7 @@ class NewWorkflowsAndScreensTest {
         )
         val summary0 = ObservationEngine.summarize("Anggrek bulan", samples.take(4), checks.take(1), listOf(30.0))
         assertEquals(0, summary0.evidence.level)
-        assertTrue(summary0.text.contains("Smart Agro belum punya acuan untuk Anggrek bulan"))
+        assertTrue(summary0.text.contains("Tane belum punya acuan untuk Anggrek bulan"))
 
         val summary1 = ObservationEngine.summarize("Anggrek bulan", samples, checks, listOf(30.0, 102.0)) { hours ->
             val local = anchor.plusSeconds((hours * 3600).toLong()).atOffset(java.time.ZoneOffset.ofHours(7)).toLocalTime()

@@ -4,6 +4,12 @@
         <item name="android:windowLightStatusBar">true</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:colorAccent">#2f5a3c</item>
-        <item name="android:windowBackground">#ecefe7</item>
+        <item name="android:windowBackground">@color/splash_canvas</item>
+    </style>
+    <!-- Launch: the canvas colour with the leaf, which Compose then flies to its place (Entrance.kt). -->
+    <style name="Theme.SmartAgro.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/splash_canvas</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/ic_splash_mark</item>
+        <item name="postSplashScreenTheme">@style/Theme.SmartAgro</item>
     </style>
 </resources>

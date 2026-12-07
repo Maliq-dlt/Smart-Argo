@@ -22,6 +22,10 @@ The notes below preserve attribution for earlier component adaptations and retir
 
 # Botanical assets
 
+## Android plant renders (2026-12-06)
+
+The eight stylized 3D plant renders in `android/app/src/main/res/drawable-nodpi/render_*.webp` (chili: seedling, leafy, flowering, fruiting; shallot: sprout, leafy, bulbing, ripening) were generated with OpenAI GPT Image from text prompts written for Tane (no reference images, no third-party artwork; the soft product-render look takes only the idea of Joe Mortell's Dribbble shot "Which size vase do you need?", nothing from it). They were scaled to one pot width, the pot part (below the rim) stretched to one height so every stage shares the same pot, placed on a shared baseline, kept with transparency and exported as WebP. Regenerated the same day with a stricter illustration prompt (few large smooth leaves, no texture), after the first set still read as photographs; replaces both earlier sets.
+
 Models and texture maps: [Poly Haven](https://polyhaven.com), [CC0](https://polyhaven.com/license). Rendered posters and thumbnails derive from these models. Assets reduced to one specimen and embedded WebP textures for this website.
 
 - [Planter Pot Clay](https://polyhaven.com/a/planter_pot_clay)
@@ -94,7 +98,7 @@ AgroMark (pot, leaves and roots) and matching favicon are original project SVG d
 [Activity Timeline](https://21st.dev/@olewandowski1/components/timeline-3), olewandowski1, demo 28340. Metadata through 21st_3; source retrieved through 21st_7 after 21st_4, 21st_5 and 21st_6 reported exhausted quota. Consecutive code requests were spaced by 2.5 seconds. Adapted its ordered activity/time rows to real planting, watering and fertilizer records next to chart markers. Native details/summary and the project's icons (Lucide at the time, Phosphor since 2026-11-12) replace avatars, badges, registry utilities and team demo data. No new dependencies or remote assets are used by the app. Source snapshot is in .tmp/dashboard-assistance/activity-timeline-source.tsx.
 ## Continuous narrative (2026-10-02)
 
-[Corn Revolution, RESN / Pioneer](https://cornrevolution.resn.global/#), supplied by the user. Playwright captured ten main scroll checkpoints and 45 intermediate transition screenshots after loading, at 1440 × 900. Observed structure: hero specimen, genetic foundation, selection, seedling, field testing, and result. Object continuity, progressive camera focus, concise contextual text, and restrained progress navigation inform the Smart Agro root story. Its single local SVG pot opens to reveal roots and probes; the camera zooms with page scroll. Existing 21st.dev Sticky Scroll Reveal and Progress Indicator are adapted, without another source fetch or dependency. No reference branding, proprietary text, models, textures, audio, scripts, or claimed farming results are reused.
+[Corn Revolution, RESN / Pioneer](https://cornrevolution.resn.global/#), supplied by the user. Playwright captured ten main scroll checkpoints and 45 intermediate transition screenshots after loading, at 1440 × 900. Observed structure: hero specimen, genetic foundation, selection, seedling, field testing, and result. Object continuity, progressive camera focus, concise contextual text, and restrained progress navigation inform the Tane root story. Its single local SVG pot opens to reveal roots and probes; the camera zooms with page scroll. Existing 21st.dev Sticky Scroll Reveal and Progress Indicator are adapted, without another source fetch or dependency. No reference branding, proprietary text, models, textures, audio, scripts, or claimed farming results are reused.
 
 
 ## First observation and action review (2026-10-03)

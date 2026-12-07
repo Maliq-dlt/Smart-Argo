@@ -1,0 +1,1108 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Tane Mobile → Web Design System
+ * Exact semantic palette from Android Theme.kt (Light Sage + Dark Radix Olive),
+ * HIG typography (Fraunces Soft + General Sans), zero bounce, zero blink.
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+:root {
+  --t-canvas: #ecefe7;
+  --t-cell: #fbfcf9;
+  --t-raised: #ffffff;
+  --t-ink: #18211b;
+  --t-secondary: #55615a;
+  --t-tertiary: #8a948c;
+  --t-separator: rgb(24 33 27 / 0.14);
+  --t-fill: rgb(24 33 27 / 0.08);
+  --t-pressed: rgb(24 33 27 / 0.06);
+  --t-tint: #2f5a3c;
+  --t-on-tint: #f6f7f2;
+  --t-on-tint-2: rgb(246 247 242 / 0.84);
+  --t-soft: #e3e8d8;
+  --t-on-soft: #1c2f12;
+  --t-warn: #b84a33;
+  --t-water: #2e6e84;
+  --t-sun: #b8860b;
+  --t-bar: rgb(251 252 249 / 0.78);
+  --t-bar-edge: rgb(255 255 255 / 0.65);
+  --t-shadow: rgb(24 33 27 / 0.18);
+  --t-dry-ink: #8a5a12;
+  --t-ok-ink: #5e4631;
+  --t-wet-ink: #2e6e84;
+  --t-band: rgb(47 90 60 / 0.13);
+  --t-pot: #c4866a;
+  --t-pot-rim: #a86c52;
+  --t-soil-dry: #dbc69e;
+  --t-soil-wet: #4e3b2c;
+  --t-leaf: #4d7a3e;
+  --t-leaf-2: #6e9a52;
+  --t-fruit: #c2412f;
+
+  --t-mark-hat: #2f5a3c;
+  --t-mark-face: #18211b;
+  --t-mark-eyes: #f3f5ee;
+  --t-mark-brim: #c3df95;
+
+  --t-ease-emph: cubic-bezier(0.05, 0.7, 0.1, 1);
+  --t-ease-calm: cubic-bezier(0.22, 1, 0.36, 1);
+  --t-ease-glide: cubic-bezier(0.45, 0, 0.2, 1);
+}
+
+:root[data-theme=dark] {
+  --t-canvas: #111210;
+  --t-cell: #1a1b19;
+  --t-raised: #222420;
+  --t-ink: #eceeec;
+  --t-secondary: #afb5ad;
+  --t-tertiary: #7a8177;
+  --t-separator: #383a36;
+  --t-fill: rgb(236 238 236 / 0.12);
+  --t-pressed: rgb(236 238 236 / 0.08);
+  --t-tint: #b4c4a4;
+  --t-on-tint: #151913;
+  --t-on-tint-2: rgb(21 25 19 / 0.82);
+  --t-soft: #2a2d27;
+  --t-on-soft: #dde3d4;
+  --t-warn: #d8907a;
+  --t-water: #8fb3c0;
+  --t-sun: #d6bc82;
+  --t-bar: rgb(26 27 25 / 0.78);
+  --t-bar-edge: rgb(255 255 255 / 0.12);
+  --t-shadow: rgb(0 0 0 / 0.48);
+  --t-dry-ink: #d6b07a;
+  --t-ok-ink: #c9a086;
+  --t-wet-ink: #8fb3c0;
+  --t-band: rgb(180 196 164 / 0.14);
+  --t-pot: #94695a;
+  --t-pot-rim: #775448;
+  --t-soil-dry: #a0907a;
+  --t-soil-wet: #382d25;
+  --t-leaf: #8fa582;
+  --t-leaf-2: #a9bc9c;
+  --t-fruit: #d27462;
+
+  --t-mark-hat: #b4c4a4;
+  --t-mark-face: #4a574e;
+  --t-mark-eyes: #f3f5ee;
+  --t-mark-brim: #e4f2c9;
+}
+
+/* Smooth theme crossfade (Appearance.kt: old view fades out over 420ms without flash) */
+:root[data-theme-fade=true]::view-transition-old(root) {
+  animation: tane-fade-out 420ms var(--t-ease-emph) forwards;
+  z-index: 2;
+}
+:root[data-theme-fade=true]::view-transition-new(root) {
+  animation: none;
+  z-index: 1;
+}
+@keyframes tane-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+
+/* BrandMark semantic fills */
+.tane-mark { display: inline-block; flex: none; user-select: none; }
+.tane-mark-hat { fill: var(--t-mark-hat); }
+.tane-mark-hat-stroke { stroke: var(--t-mark-hat); }
+.tane-mark-face { fill: var(--t-mark-face); }
+.tane-mark-eyes { fill: var(--t-mark-eyes); }
+.tane-mark-brim { stroke: var(--t-mark-brim); }
+
+/* Calm arrival: 14px rise + fade over 420ms, zero overshoot (Motion.kt arrive()) */
+@keyframes tane-arrive {
+  from { opacity: 0; transform: translate3d(0, 12px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+.tane-arrive {
+  animation: tane-arrive 420ms var(--t-ease-emph) both;
+}
+.tane-arrive-1 { animation-delay: 45ms; }
+.tane-arrive-2 { animation-delay: 90ms; }
+.tane-arrive-3 { animation-delay: 135ms; }
+.tane-arrive-4 { animation-delay: 180ms; }
+.tane-arrive-5 { animation-delay: 225ms; }
+
+/* ─── HIG Typography & Primitives ───────────────────────────────────────── */
+.tane-screen {
+  display: grid;
+  gap: 1.25rem;
+  color: var(--t-ink);
+  padding-bottom: 5.5rem;
+}
+.tane-large-title {
+  font-family: var(--font-display);
+  font-weight: 420;
+  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+  font-size: clamp(1.85rem, 3.2vw, 2.35rem);
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  color: var(--t-ink);
+}
+.tane-title1 {
+  font-family: var(--font-display);
+  font-weight: 420;
+  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+  font-size: clamp(1.5rem, 2.5vw, 1.85rem);
+  line-height: 1.18;
+  letter-spacing: -0.015em;
+  color: var(--t-ink);
+}
+.tane-title2 {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 1.375rem;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  color: var(--t-ink);
+}
+.tane-title3 {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 1.1875rem;
+  line-height: 1.28;
+  letter-spacing: -0.005em;
+  color: var(--t-ink);
+}
+.tane-headline {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.32;
+  color: var(--t-ink);
+}
+.tane-subhead {
+  font-family: var(--font-ui);
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  color: var(--t-secondary);
+}
+.tane-footnote {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  line-height: 1.42;
+  color: var(--t-secondary);
+}
+.tane-caption {
+  font-family: var(--font-ui);
+  font-weight: 500;
+  font-size: 0.75rem;
+  line-height: 1.35;
+  color: var(--t-secondary);
+}
+
+/* Header row matching Android TitledScreen */
+.tane-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.tane-header-left {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.tane-header-text { display: grid; gap: 0.15rem; min-width: 0; }
+.tane-header-right {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+/* Capsules (PracticeCapsule, SinarCapsule, ReadingChip) */
+.tane-capsule {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-height: 2.15rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  border: 0;
+  background: var(--t-soft);
+  color: var(--t-on-soft);
+  font: 600 0.8125rem/1.2 var(--font-ui);
+  transition: background 180ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
+}
+.tane-capsule:hover { background: color-mix(in srgb, var(--t-soft) 84%, var(--t-ink) 8%); }
+.tane-capsule:active { transform: scale(0.98); }
+.tane-capsule-sun svg { color: var(--t-sun); }
+
+.tane-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.38rem;
+  padding: 0.375rem 0.75rem;
+  border-radius: 999px;
+  background: var(--t-fill);
+  color: var(--t-ink);
+  font: 500 0.875rem/1.25 var(--font-ui);
+}
+
+/* Cards & Inset Grouped Lists (Kit.kt Group / Panel / Cell) */
+.tane-card {
+  position: relative;
+  background: var(--t-cell);
+  border-radius: 1.625rem;
+  border: 1px solid var(--t-separator);
+  padding: 1.25rem;
+  min-width: 0;
+  transition: border-color 220ms var(--t-ease-calm), background-color 220ms var(--t-ease-calm);
+}
+.tane-card-interactive {
+  cursor: pointer;
+}
+.tane-card-interactive:hover {
+  border-color: color-mix(in srgb, var(--t-tint) 36%, var(--t-separator));
+}
+.tane-card-interactive:active {
+  transform: scale(0.992);
+}
+
+.tane-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.625rem;
+  padding: 0 0.25rem;
+}
+
+.tane-group {
+  background: var(--t-cell);
+  border-radius: 1.375rem;
+  border: 1px solid var(--t-separator);
+  overflow: hidden;
+}
+.tane-group-footer {
+  margin-top: 0.5rem;
+  padding: 0 1rem;
+  font-size: 0.8125rem;
+  color: var(--t-secondary);
+}
+.tane-cell {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  min-height: 3.35rem;
+  padding: 0.72rem 1rem;
+  border: 0;
+  background: transparent;
+  color: var(--t-ink);
+  text-align: left;
+  font: 400 0.96rem/1.35 var(--font-ui);
+  transition: background-color 160ms var(--t-ease-calm);
+}
+.tane-cell + .tane-cell {
+  border-top: 1px solid var(--t-separator);
+}
+button.tane-cell:hover:not(:disabled),
+a.tane-cell:hover {
+  background: var(--t-pressed);
+}
+.tane-cell-destructive { color: var(--t-warn); }
+.tane-cell-body { flex: 1; min-width: 0; display: grid; gap: 0.1rem; }
+.tane-cell-title { font-weight: 500; }
+.tane-cell-sub { font-size: 0.84rem; color: var(--t-secondary); }
+.tane-cell-value {
+  font-size: 0.92rem;
+  color: var(--t-secondary);
+  white-space: nowrap;
+}
+.tane-glyph {
+  width: 1.95rem;
+  height: 1.95rem;
+  border-radius: 0.55rem;
+  display: grid;
+  place-items: center;
+  color: var(--t-on-tint);
+  flex: none;
+}
+
+/* Buttons matching Kit.kt PrimaryButton / TintedButton / PlainButton */
+.tane-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.85rem;
+  padding: 0 1.25rem;
+  border-radius: 999px;
+  border: 0;
+  font: 600 0.9375rem/1.2 var(--font-ui);
+  transition: background-color 180ms var(--t-ease-calm), opacity 180ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
+}
+.tane-btn:active:not(:disabled) { transform: scale(0.98); }
+.tane-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.tane-btn-primary { background: var(--t-tint); color: var(--t-on-tint); }
+.tane-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--t-tint) 88%, var(--t-ink) 12%); }
+.tane-btn-tinted { background: var(--t-soft); color: var(--t-on-soft); }
+.tane-btn-tinted:hover:not(:disabled) { background: color-mix(in srgb, var(--t-soft) 86%, var(--t-ink) 10%); }
+.tane-btn-google {
+  background: var(--t-raised);
+  color: var(--t-ink);
+  border: 1px solid var(--t-separator);
+}
+.tane-btn-google:hover:not(:disabled) { background: var(--t-cell); }
+.tane-btn-plain {
+  background: transparent;
+  color: var(--t-tint);
+  padding: 0 0.75rem;
+}
+.tane-btn-plain:hover:not(:disabled) { background: var(--t-fill); }
+.tane-btn-warn { background: var(--t-warn); color: #fff; }
+.tane-btn-full { width: 100%; }
+
+/* Segmented pill (iOS / Kit.kt Segmented) */
+.tane-segmented {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--t-fill);
+  gap: 2px;
+}
+.tane-seg-btn {
+  position: relative;
+  z-index: 1;
+  min-height: 2.35rem;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--t-secondary);
+  font: 500 0.875rem/1.2 var(--font-ui);
+  transition: color 200ms var(--t-ease-calm);
+}
+.tane-seg-btn[aria-pressed=true],
+.tane-seg-btn[aria-selected=true] {
+  color: var(--t-ink);
+  font-weight: 600;
+}
+.tane-seg-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  border-radius: 999px;
+  background: var(--t-raised);
+  box-shadow: 0 1px 4px var(--t-shadow);
+  transition: transform 280ms var(--t-ease-emph), width 280ms var(--t-ease-emph);
+}
+
+/* ─── Hari ini Bento Layout (1:1 Mobile + Desktop Bento) ────────────────── */
+.tane-bento-hero {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 980px) {
+  .tane-bento-hero {
+    grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr);
+    align-items: stretch;
+  }
+}
+
+.tane-focus-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  background: var(--t-cell);
+  border-radius: 1.75rem;
+  border: 1px solid var(--t-separator);
+  overflow: hidden;
+  padding: 1.25rem 1.35rem 1rem;
+  cursor: pointer;
+  transition: border-color 220ms var(--t-ease-calm), transform 180ms var(--t-ease-calm);
+}
+.tane-focus-card:hover {
+  border-color: color-mix(in srgb, var(--t-tint) 38%, var(--t-separator));
+}
+.tane-focus-card:active { transform: scale(0.994); }
+.tane-focus-top {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(8.5rem, 11.5rem);
+  gap: 0.5rem;
+  align-items: end;
+}
+.tane-focus-glow {
+  position: absolute;
+  right: -0.5rem;
+  bottom: -0.25rem;
+  width: 13.5rem;
+  height: 13.5rem;
+  border-radius: 50%;
+  background: radial-gradient(circle, color-mix(in srgb, var(--t-soft) 82%, transparent), transparent 70%);
+  pointer-events: none;
+}
+.tane-focus-left {
+  display: grid;
+  gap: 0.25rem;
+  align-content: start;
+  padding-bottom: 0.75rem;
+  z-index: 1;
+}
+.tane-focus-plant {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  aspect-ratio: 1080 / 1180;
+  max-height: 13.5rem;
+}
+.tane-rolling-pct {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.4rem;
+  margin-top: 0.65rem;
+}
+.tane-rolling-num {
+  font-family: var(--font-display);
+  font-weight: 420;
+  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+  font-size: clamp(2.85rem, 5vw, 3.65rem);
+  line-height: 1.02;
+  letter-spacing: -0.025em;
+  color: var(--t-ink);
+  font-variant-numeric: tabular-nums;
+}
+.tane-rolling-unit {
+  font-size: 1rem;
+  color: var(--t-secondary);
+}
+.tane-focus-sentence {
+  margin-top: 0.35rem;
+  font-size: 1.02rem;
+  line-height: 1.45;
+  color: var(--t-ink);
+}
+.tane-focus-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+.tane-focus-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  margin-top: 0.85rem;
+  padding-top: 0.25rem;
+}
+
+/* Companion desktop bento stack (web-only enrichment) */
+.tane-bento-side {
+  display: grid;
+  gap: 1rem;
+  grid-template-rows: auto 1fr;
+}
+.tane-kpi-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.65rem;
+}
+.tane-kpi-cell {
+  background: var(--t-canvas);
+  border-radius: 1rem;
+  padding: 0.75rem 0.85rem;
+  display: grid;
+  gap: 0.15rem;
+}
+.tane-kpi-val {
+  font-family: var(--font-display);
+  font-weight: 420;
+  font-size: 1.45rem;
+  line-height: 1.1;
+  color: var(--t-ink);
+  font-variant-numeric: tabular-nums;
+}
+.tane-kpi-label {
+  font-size: 0.75rem;
+  color: var(--t-secondary);
+}
+
+/* Pot Tiles Grid (2 cols mobile, 3-4 cols desktop) */
+.tane-pot-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem;
+}
+@media (min-width: 720px) {
+  .tane-pot-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (min-width: 1120px) {
+  .tane-pot-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.tane-pot-tile {
+  display: flex;
+  flex-direction: column;
+  background: var(--t-cell);
+  border-radius: 1.5rem;
+  border: 1px solid var(--t-separator);
+  overflow: hidden;
+  padding: 0;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 220ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
+}
+.tane-pot-tile:hover { border-color: color-mix(in srgb, var(--t-tint) 36%, var(--t-separator)); }
+.tane-pot-tile:active { transform: scale(0.985); }
+.tane-pot-tile-stage {
+  position: relative;
+  height: 9rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 0.6rem 0.6rem 0.1rem;
+  background: radial-gradient(circle at 50% 64%, color-mix(in srgb, var(--t-soft) 68%, transparent), transparent 66%);
+}
+.tane-pot-tile-meta {
+  padding: 0.45rem 0.9rem 0.9rem;
+  display: grid;
+  gap: 0.18rem;
+}
+.tane-pot-tile-name {
+  font-weight: 600;
+  font-size: 0.98rem;
+  color: var(--t-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tane-pot-tile-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.875rem;
+}
+
+/* Status measuring tones (exact Android Theme.kt measuring language) */
+.tane-tone-dry { color: var(--t-dry-ink); }
+.tane-tone-ok { color: var(--t-ok-ink); }
+.tane-tone-wet { color: var(--t-wet-ink); }
+.tane-tone-muted { color: var(--t-secondary); }
+
+/* ─── Detail Pot Screen (Apple Weather stage + Desktop 2-col) ───────────── */
+.tane-detail-layout {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 980px) {
+  .tane-detail-layout {
+    grid-template-columns: minmax(21rem, 0.92fr) minmax(0, 1.15fr);
+    align-items: start;
+  }
+  .tane-detail-sticky {
+    position: sticky;
+    top: 5.5rem;
+  }
+}
+.tane-sky-stage {
+  position: relative;
+  border-radius: 1.75rem;
+  overflow: hidden;
+  min-height: 17.5rem;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+}
+.tane-sky-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.tane-sky-topbar {
+  position: absolute;
+  top: 0.85rem;
+  left: 0.85rem;
+  right: 0.85rem;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.tane-glass-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 2.35rem;
+  padding: 0 0.9rem;
+  border-radius: 999px;
+  border: 1px solid var(--t-bar-edge);
+  background: var(--t-bar);
+  color: var(--t-tint);
+  font: 600 0.875rem/1 var(--font-ui);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  transition: opacity 160ms var(--t-ease-calm);
+}
+.tane-glass-btn:active { opacity: 0.65; }
+.tane-glass-icon {
+  width: 2.35rem;
+  padding: 0;
+  justify-content: center;
+}
+.tane-weather-pill {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.38rem 0.78rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.32);
+  color: #fff;
+  font: 500 0.84rem/1.2 var(--font-ui);
+  backdrop-filter: blur(8px);
+}
+.tane-detail-plant-wrap {
+  position: relative;
+  z-index: 2;
+  width: min(14.5rem, 68%);
+  aspect-ratio: 1080 / 1180;
+  margin-top: 2.2rem;
+  margin-bottom: 0.35rem;
+}
+
+.tane-action-card {
+  border-radius: 1.5rem;
+  padding: 1.2rem 1.25rem;
+  background: var(--t-cell);
+  border: 1px solid var(--t-separator);
+  color: var(--t-ink);
+  display: grid;
+  gap: 0.55rem;
+}
+.tane-action-card[data-active=true] {
+  background: var(--t-tint);
+  border-color: transparent;
+  color: var(--t-on-tint);
+}
+.tane-action-card[data-active=true] .tane-action-reason,
+.tane-action-card[data-active=true] .tane-action-note {
+  color: var(--t-on-tint-2);
+}
+.tane-action-card[data-active=true] .tane-action-cta {
+  background: var(--t-on-tint);
+  color: var(--t-tint);
+}
+.tane-action-card[data-active=true] .tane-action-link {
+  color: var(--t-on-tint);
+}
+
+/* ─── Aktivitas Bento Grids ─────────────────────────────────────────────── */
+.tane-charts-grid-2 {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 900px) {
+  .tane-charts-grid-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.tane-charts-grid-3 {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 820px) {
+  .tane-charts-grid-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.tane-summary-flex {
+  display: flex;
+  align-items: center;
+  gap: 1.15rem;
+  flex-wrap: wrap;
+}
+.tane-ring-legend {
+  flex: 1;
+  min-width: 13rem;
+  display: grid;
+  gap: 0.25rem;
+}
+.tane-ring-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.52rem 0.7rem;
+  border-radius: 0.875rem;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  color: var(--t-ink);
+  transition: background-color 180ms var(--t-ease-calm);
+}
+.tane-ring-row[aria-selected=true] { background: var(--t-fill); }
+.tane-ring-dot { width: 0.5625rem; height: 0.5625rem; border-radius: 50%; flex: none; }
+
+/* ─── Dompet Sinar ──────────────────────────────────────────────────────── */
+.tane-wallet-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 900px) {
+  .tane-wallet-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.tane-sun-bar {
+  height: 0.5rem;
+  border-radius: 999px;
+  background: var(--t-fill);
+  overflow: hidden;
+  margin-top: 0.65rem;
+}
+.tane-sun-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--t-sun);
+  transition: width 700ms var(--t-ease-emph);
+}
+
+/* ─── Welcome & Auth Flow (1:1 Mobile + Editorial Desktop Split) ────────── */
+.tane-auth-shell {
+  min-height: 100dvh;
+  background: var(--t-canvas);
+  color: var(--t-ink);
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+.tane-auth-stage-grid {
+  width: min(74rem, 100%);
+  margin: 0 auto;
+  padding: 1rem 1.25rem 2rem;
+  display: grid;
+  gap: 1.5rem;
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (max-width: 919px) {
+  .tane-welcome-hero {
+    order: 2;
+    min-height: 20rem;
+  }
+}
+@media (min-width: 920px) {
+  .tane-auth-stage-grid {
+    grid-template-columns: minmax(0, 1.08fr) minmax(24rem, 29rem);
+    padding: 1.25rem 2rem 3rem;
+    gap: 2rem;
+    align-items: start;
+  }
+}
+.tane-welcome-hero {
+  position: relative;
+  border-radius: 1.85rem;
+  background: var(--t-cell);
+  border: 1px solid var(--t-separator);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  min-height: 24rem;
+}
+@media (min-width: 920px) {
+  .tane-welcome-hero { min-height: 36rem; }
+}
+.tane-welcome-copy {
+  position: relative;
+  z-index: 2;
+  padding: 1.75rem 1.75rem 0.5rem;
+  display: grid;
+  gap: 0.65rem;
+}
+.tane-welcome-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-weight: 600;
+  font-size: 1.05rem;
+}
+.tane-welcome-garden-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 15rem;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.tane-welcome-pair {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 0.4rem;
+  padding-top: 1.5rem;
+}
+.tane-auth-panel {
+  position: relative;
+  background: var(--t-raised);
+  border: 1px solid var(--t-separator);
+  border-radius: 1.75rem;
+  padding: 1.5rem;
+  box-shadow: var(--shadow);
+  display: grid;
+  gap: 0.9rem;
+}
+.tane-nagi-bubble {
+  position: relative;
+  background: var(--t-cell);
+  border: 1px solid var(--t-separator);
+  border-radius: 1.25rem;
+  padding: 0.9rem 1.05rem;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+}
+.tane-nagi-bubble-tail {
+  position: relative;
+  background: var(--t-raised);
+  border: 1px solid var(--t-separator);
+  border-radius: 1.375rem;
+  padding: 1rem 1.15rem;
+  box-shadow: var(--shadow-sm);
+}
+
+/* ─── Introduction 5-Step Motion Stage ──────────────────────────────────── */
+.tane-intro-shell {
+  min-height: 100dvh;
+  background: var(--t-canvas);
+  color: var(--t-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 1rem 1.25rem 2rem;
+}
+.tane-intro-wrap {
+  width: min(46rem, 100%);
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+.tane-intro-stage {
+  position: relative;
+  flex: 1;
+  min-height: 19rem;
+  max-height: 29rem;
+  border-radius: 1.75rem;
+  overflow: hidden;
+  background: var(--t-canvas);
+  touch-action: pan-y;
+  user-select: none;
+  cursor: grab;
+}
+.tane-intro-stage:active { cursor: grabbing; }
+.tane-intro-dashes {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.tane-intro-dash {
+  height: 0.5rem;
+  border-radius: 999px;
+  transition: width 260ms var(--t-ease-emph), background-color 220ms var(--t-ease-calm);
+}
+
+/* ─── Floating Nagi + Speech Bubble + Chat Sheet ────────────────────────── */
+.tane-floating-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+}
+.tane-floating-nagi {
+  position: fixed;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  z-index: 46;
+}
+.tane-floating-nagi:active { cursor: grabbing; }
+.tane-speech-popup {
+  position: fixed;
+  z-index: 48;
+  max-width: min(17.5rem, calc(100vw - 1.5rem));
+  background: var(--t-raised);
+  color: var(--t-ink);
+  border: 1px solid var(--t-separator);
+  border-radius: 1.15rem;
+  padding: 0.72rem 0.95rem;
+  box-shadow: var(--shadow-pop);
+  font-size: 0.875rem;
+  line-height: 1.42;
+  pointer-events: auto;
+  animation: tane-arrive 260ms var(--t-ease-emph) both;
+}
+.tane-speech-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--t-separator);
+}
+.tane-chat-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  max-height: 22rem;
+  overflow-y: auto;
+  padding: 0.5rem 0.25rem;
+}
+.tane-chat-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.tane-chat-row[data-mine=true] { justify-content: flex-end; }
+.tane-chat-bubble {
+  max-width: 82%;
+  padding: 0.65rem 0.92rem;
+  border-radius: 1.25rem 1.25rem 1.25rem 0.4rem;
+  background: var(--t-cell);
+  border: 1px solid var(--t-separator);
+  color: var(--t-ink);
+  font-size: 0.9375rem;
+  line-height: 1.42;
+  animation: tane-arrive 260ms var(--t-ease-emph) both;
+}
+.tane-chat-row[data-mine=true] .tane-chat-bubble {
+  background: var(--t-tint);
+  border-color: transparent;
+  color: var(--t-on-tint);
+  border-radius: 1.25rem 1.25rem 0.4rem 1.25rem;
+}
+.tane-chat-chips {
+  display: flex;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+.tane-chat-chip {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.45rem 0.85rem;
+  background: var(--t-soft);
+  color: var(--t-on-soft);
+  font: 500 0.84rem/1.2 var(--font-ui);
+  transition: background-color 160ms var(--t-ease-calm);
+}
+.tane-chat-chip:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--t-soft) 84%, var(--t-ink) 10%);
+}
+.tane-chat-compose {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  background: var(--t-cell);
+  border: 1px solid var(--t-separator);
+  border-radius: 999px;
+  padding: 0.25rem 0.35rem 0.25rem 1rem;
+}
+.tane-chat-compose input {
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  min-height: 2.35rem !important;
+  padding: 0 !important;
+}
+.tane-chat-send {
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 50%;
+  border: 0;
+  display: grid;
+  place-items: center;
+  background: var(--t-tint);
+  color: var(--t-on-tint);
+  flex: none;
+}
+.tane-chat-send:disabled { background: var(--t-fill); color: var(--t-tertiary); }
+
+/* ─── Appearance Picker (3 mini-screens like iOS Settings) ──────────────── */
+.tane-appearance-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 1rem 0.85rem;
+}
+.tane-appearance-opt {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.5rem;
+  border: 0;
+  border-radius: 1rem;
+  background: transparent;
+  color: var(--t-ink);
+  transition: background-color 160ms var(--t-ease-calm);
+}
+.tane-appearance-opt:hover { background: var(--t-pressed); }
+.tane-appearance-radio {
+  width: 1.35rem;
+  height: 1.35rem;
+  border-radius: 50%;
+  border: 1.5px solid var(--t-tertiary);
+  display: grid;
+  place-items: center;
+  transition: background-color 220ms var(--t-ease-calm), border-color 220ms var(--t-ease-calm);
+}
+.tane-appearance-opt[aria-checked=true] .tane-appearance-radio {
+  background: var(--t-tint);
+  border-color: var(--t-tint);
+  color: var(--t-on-tint);
+}
+
+/* ─── Account 2-column layout on wide screens ───────────────────────────── */
+.tane-account-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: minmax(0, 1fr);
+}
+@media (min-width: 920px) {
+  .tane-account-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* ─── Reduced motion: instant, calm, zero transitions ───────────────────── */
+@media (prefers-reduced-motion: reduce) {
+  .tane-arrive,
+  .tane-speech-popup,
+  .tane-chat-bubble {
+    animation: none !important;
+  }
+  .tane-seg-thumb,
+  .tane-sun-bar > span,
+  .tane-intro-dash,
+  .tane-mark {
+    transition: none !important;
+  }
+}
+
+/* Narrow / 320px safety */
+@media (max-width: 440px) {
+  .tane-focus-top { grid-template-columns: minmax(0, 1fr) 7.75rem; }
+  .tane-kpi-strip { grid-template-columns: minmax(0, 1fr); }
+}

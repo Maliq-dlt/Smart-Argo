@@ -4,9 +4,20 @@ import android.content.Intent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateOf
 import android.os.Build
 import android.os.Bundle
+import android.os.SystemClock
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import kotlinx.coroutines.delay
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -14,13 +25,14 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -65,6 +77,8 @@ class MainActivity : ComponentActivity() {
     private val model: AgroViewModel by viewModels()
     private var incomingSerial by mutableStateOf<String?>(null)
     private var incomingLinkVersion by mutableIntStateOf(0)
+    private var handoff by mutableStateOf<LaunchHandoff?>(null)
+    private val mark = MarkTarget()
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -72,6 +86,7 @@ class MainActivity : ComponentActivity() {
         incomingLinkVersion++
     }
     override fun onCreate(savedInstanceState: Bundle?) {
+        val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         val legacyCodes = java.io.File(cacheDir, "shared/smart-agro-recovery-codes.txt")
         if (legacyCodes.exists()) {
@@ -81,8 +96,28 @@ class MainActivity : ComponentActivity() {
         }
         incomingSerial = savedInstanceState?.getString("product-link-serial") ?: productLinkSerial(intent.dataString)
         enableEdgeToEdge()
+        // Keep the splash until the local session chooses the first screen (Welcome or Hari ini), at most 600 ms.
+        val launched = SystemClock.uptimeMillis()
+        splash.setKeepOnScreenCondition { model.restoringSession && SystemClock.uptimeMillis() - launched < 600 }
+        // Signature move 1: Compose redraws the splash leaf at the same place, then flies it to the first screen.
+        // API 31+ moves the splash from the system's window into ours, and our window can show for a frame in between
+        // (measured in dark mode on API 35: the leaf vanished for one frame). Until the handoff, we draw the same leaf.
+        if (savedInstanceState == null && Build.VERSION.SDK_INT >= 31 && !reducedMotionEnabled(this)) mark.flying = true
+        if (savedInstanceState == null) splash.setOnExitAnimationListener { provider ->
+            val icon = provider.iconView
+            val w = icon.width.toFloat()
+            val h = icon.height.toFloat()
+            if (w <= 0f || reducedMotionEnabled(this)) {
+                provider.remove(); mark.flying = false; mark.curtainUp = true; return@setOnExitAnimationListener
+            }
+            val at = IntArray(2).also(icon::getLocationInWindow)
+            val f = splashMarkFraction
+            handoff = LaunchHandoff(Rect(at[0] + f.left * w, at[1] + f.top * h, at[0] + f.right * w, at[1] + f.bottom * h),
+                release = { provider.remove(); mark.curtainUp = true }, gone = { !provider.view.isAttachedToWindow })
+        } else mark.curtainUp = true
+        Appearance.load(this)
         // Held through sign-in (and rotation) until handled, then dropped so a later rotation does not reopen Produk.
-        setContent { SmartAgroApp(model, incomingSerial, incomingLinkVersion) { incomingSerial = null } }
+        setContent { SmartAgroApp(model, incomingSerial, incomingLinkVersion, mark, handoff, { handoff = null }) { incomingSerial = null } }
     }
     override fun onSaveInstanceState(outState: Bundle) {
         incomingSerial?.let { outState.putString("product-link-serial", it) }
@@ -98,13 +133,13 @@ internal fun productLinkSerial(raw: String?): String? = runCatching {
 
 /** How deep a screen sits, so a push slides in from the trailing edge and a pop slides back (iOS navigation stack). */
 private fun depth(screen: Screen) = when (screen) {
-    Screen.Login, Screen.DeletionPending -> 0
+    Screen.Login, Screen.Intro, Screen.DeletionPending -> 0
     Screen.Mfa, Screen.Products, Screen.History, Screen.Account -> 1
     else -> 2
 }
 
 private val tabs = listOf(
-    TabItem("Tanaman", PhosphorPaths.Plant, PhosphorPaths.PlantFill),
+    TabItem("Hari ini", PhosphorPaths.Plant, PhosphorPaths.PlantFill),
     TabItem("Aktivitas", PhosphorPaths.Notebook, PhosphorPaths.NotebookFill),
     TabItem("Akun", PhosphorPaths.UserCircle, PhosphorPaths.UserCircleFill),
 )
@@ -112,8 +147,21 @@ private val tabScreens = listOf(Screen.Products, Screen.History, Screen.Account)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
-private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incomingLinkVersion: Int, onLinkHandled: () -> Unit) {
+private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incomingLinkVersion: Int, markTarget: MarkTarget, handoff: LaunchHandoff?,
+                         onHandoffDone: () -> Unit, onLinkHandled: () -> Unit) {
     val state = model.state
+    // A signature move is on: at launch, and when a sign-in lands on Hari ini. Blocks composed meanwhile rise in.
+    val signedOutNow = state.screen in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
+    var entering by rememberSaveable { mutableStateOf(true) }
+    var wasSignedOut by remember { mutableStateOf(signedOutNow) }
+    LaunchedEffect(signedOutNow) {
+        if (wasSignedOut && !signedOutNow) entering = true
+        wasSignedOut = signedOutNow
+    }
+    LaunchedEffect(entering, markTarget.curtainUp) { if (entering && markTarget.curtainUp) { delay(1600); entering = false } }
+    // The tab bar's +: a short choice first, then the sheet or screen that does it.
+    var choosing by rememberSaveable { mutableStateOf(false) }
+    var addingSite by rememberSaveable { mutableStateOf(false) }
     var handledLink by remember { mutableStateOf<String?>(null) }
     var handledLinkVersion by remember { mutableIntStateOf(-1) }
     LaunchedEffect(incomingSerial, incomingLinkVersion, state.email, state.demo, state.screen) {
@@ -125,7 +173,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             onLinkHandled()
         }
     }
-    val dark = isSystemInDarkTheme()
+    val dark = Appearance.dark(isSystemInDarkTheme())
     val context = LocalContext.current
     // Screenshots, screen recording and Recents thumbnail are blocked whenever a one-time code,
     // TOTP secret, recovery codes, or sealed claim inputs are on screen.
@@ -143,8 +191,8 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     }
     val view = LocalView.current
     val overMedia = remember { androidx.compose.runtime.mutableStateOf(false) }
-    val darkHeroTop = state.introPlaying || (state.screen == Screen.Login && state.auth == AuthStep.Welcome) ||
-        (state.screen == Screen.Dashboard && overMedia.value)
+    val darkHeroTop = state.screen == Screen.Dashboard && overMedia.value
+    val reduced = remember(context) { reducedMotionEnabled(context) }
     SideEffect {
         (view.context as? android.app.Activity)?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
@@ -158,13 +206,58 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     AgroTheme(dark) {
         val shellHaze = remember { HazeState() }
         val screenState = key(state.email, state.demo) { rememberSaveableStateHolder() }
-        val showTabs = state.screen !in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending) && state.deletionScheduled == null && !state.introPlaying
+        // Where the current screen came from, kept outside state: it changes only when the screen does.
+        val route = remember { arrayOf(state.screen, state.screen) }
+        // Nagi flies from his seat on the screen he leaves to his seat on the next (12b): the Welcome stage, the
+        // introduction, his perch on the tab bar when he is shown there (FloatingNagi), else Hari ini's brand mark.
+        val flight = remember { NagiFlight(launching = markTarget.flying) }
+        var standIn by remember { mutableStateOf<LaunchHandoff?>(null) }
+        val plan = remember { arrayOfNulls<String>(2) }
+        fun seatOf(screen: Screen): String? = when {
+            screen == Screen.Login -> "login"
+            screen == Screen.Intro -> "intro"
+            screen in tabScreens && state.units.isNotEmpty() -> "perch"
+            screen == Screen.Products -> "brand"
+            else -> null
+        }
+        if (route[0] != state.screen) {
+            val from = seatOf(route[0])
+            val to = seatOf(state.screen)
+            route[1] = route[0]; route[0] = state.screen
+            // Counted while composing, so the arriving screen's cards, composed in this same pass, wait for him.
+            if (!reduced && from != null && to != null && from != to) { flight.plan++; plan[0] = from; plan[1] = to } else plan[0] = null
+        }
+        val density = LocalDensity.current.density
+        LaunchedEffect(state.screen) {
+            val from = plan[0] ?: return@LaunchedEffect
+            val to = plan[1] ?: return@LaunchedEffect
+            plan[0] = null
+            flight.fly(from, to, density)
+        }
+        val showTabs = state.screen !in listOf(Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending) && state.deletionScheduled == null
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val mascotSubject = remember { mutableStateOf<String?>(null) }
+        val nagiInterest = remember { NagiInterest() }
+        // How far the open screen scrolled in its last frame, so the floating Nagi can sway with it (FloatingNagi.kt).
+        val scrolled = remember { mutableFloatStateOf(0f) }
+        val scrollWatch = remember { object : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+            override fun onPostScroll(consumed: androidx.compose.ui.geometry.Offset, available: androidx.compose.ui.geometry.Offset,
+                                      source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
+                if (consumed.y != 0f) scrolled.floatValue = consumed.y
+                return androidx.compose.ui.geometry.Offset.Zero
+            }
+        } }
         CompositionLocalProvider(
+            LocalMascotSubject provides mascotSubject,
+            LocalNagiInterest provides nagiInterest,
             LocalRippleConfiguration provides null,
             LocalShellHaze provides shellHaze,
             LocalStatusOverMedia provides overMedia,
             LocalBottomClearance provides if (showTabs) navInset + 84.dp else navInset,
+            LocalReducedMotion provides reduced,
+            LocalEntrance provides entering,
+            LocalMarkTarget provides markTarget,
+            LocalNagiFlight provides flight,
         ) {
             BackHandler(
                 state.screen in listOf(
@@ -172,27 +265,36 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     Screen.Proofs, Screen.Garden, Screen.Security, Screen.ManageProducts, Screen.Gallery, Screen.Profile,
                 ) || state.screen == Screen.DeleteAccount && state.deletionScheduled == null || state.screen == Screen.Login && state.auth != AuthStep.Welcome,
             ) { model.back() }
-            Surface(Modifier.fillMaxSize(), color = palette.canvas, contentColor = palette.ink) {
-                Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxSize().hazeSource(shellHaze).imePadding()) {
+            Surface(Modifier.fillMaxSize().appearanceFade(reduced), color = palette.canvas, contentColor = palette.ink) {
+                // A finger anywhere while Nagi is in the air brings in at once what waits for him; the touch goes on.
+                Box(Modifier.fillMaxSize().pointerInput(flight) {
+                    awaitPointerEventScope { while (true) if (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.changedToDown() }) flight.hurry() }
+                }) {
+                    Box(Modifier.fillMaxSize().hazeSource(shellHaze).imePadding()
+                        .nestedScroll(scrollWatch)) {
                         SharedTransitionLayout {
                             AnimatedContent(targetState = state.screen, transitionSpec = {
                                 val zooming = setOf(initialState, targetState) == setOf(Screen.Products, Screen.Dashboard)
-                                val signedOut = setOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
+                                val signedOut = setOf(Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending)
                                 when {
+                                    reduced -> calm()
                                     zooming -> (EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished).apply {
                                         if (targetState == Screen.Products) targetContentZIndex = -1f
                                     }
-                                    (initialState in signedOut) != (targetState in signedOut) -> fadeIn(tween(240)) togetherWith fadeOut(tween(1, delayMillis = 240))
+                                    (initialState in signedOut) != (targetState in signedOut) -> calm(240)
                                     depth(targetState) != depth(initialState) -> stack(depth(targetState) > depth(initialState))
-                                    else -> fadeIn(tween(200)) togetherWith fadeOut(tween(1, delayMillis = 200))
+                                    else -> calm(200)
                                 }
-                            }, label = "Layar Smart Agro") { screen ->
+                            }, label = "Layar Tane") { screen ->
                                 screenState.SaveableStateProvider(screen.name) {
-                                    CompositionLocalProvider(LocalSharedScope provides this@SharedTransitionLayout, LocalNavScope provides this@AnimatedContent) {
+                                    // Only a move from one tab to another brings the new tab's cards in one after another.
+                                    val arrival = remember { if (screen == route[0] && route[1] != screen && route[1] in tabScreens && screen in tabScreens) Arrival() else null }
+                                    CompositionLocalProvider(LocalSharedScope provides this@SharedTransitionLayout, LocalNavScope provides this@AnimatedContent,
+                                        LocalArrival provides arrival) {
                                         when (screen) {
                                             Screen.Login -> AuthFlow(state, model, google)
                                             Screen.Mfa -> MfaPage(state, model)
+                                            Screen.Intro -> Introduction(state, model)
                                             Screen.Gallery -> ComponentGallery(model::back)
                                             Screen.Products -> PlantsHome(state, model)
                                             Screen.Dashboard -> PlantDetail(state, model)
@@ -209,6 +311,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                                                 model::restartRewardRequest,
                                                 onBack = model::back,
                                                 onAppeal = { stmt, winId, redId, done -> model.submitRewardAppeal(stmt, winId, redId, done) },
+                                                loadSummary = { days, loaded -> model.loadEnergySummary(days, loaded) },
                                             )
                                             Screen.Proofs -> ProofsScreen(state, model::loadProofs, onBack = model::back)
                                             Screen.Profile -> ProfileScreen(state, model)
@@ -220,25 +323,46 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                             }
                         }
                     }
-                    if (state.welcome && state.screen == Screen.Products && !state.demo && !state.introPlaying) WelcomeSheet(model::dismissWelcome)
                     // Scroll edge effect (HIG Liquid Glass): content fades under the floating tab bar instead of running into it.
-                    if (showTabs) Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(navInset + 96.dp).background(
-                        androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, palette.canvas.copy(alpha = .94f)))))
-                    if (showTabs) GlassTabBar(
+                    // After Welcome the bar fades in as the first tab screen arrives (150 ms late, 300 ms), never a frame before it.
+                    val tabsIn = if (reduced) EnterTransition.None else fadeIn(tween(300, 150, Motion.Emphasized))
+                    val tabsOut = if (reduced) ExitTransition.None else fadeOut(tween(150))
+                    AnimatedVisibility(showTabs, Modifier.align(Alignment.BottomCenter), enter = tabsIn, exit = tabsOut) {
+                        Box(Modifier.fillMaxWidth().height(navInset + 96.dp).background(
+                            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, palette.canvas.copy(alpha = .94f)))))
+                    }
+                    // Between the scrim and the bar in drawing order: not washed by the scrim, and on his perch his feet
+                    // are behind the bar's glass.
+                    FloatingNagi(state, mascotSubject.value, { scrolled.floatValue }, showTabs && state.units.isNotEmpty() &&
+                        state.screen in listOf(Screen.Products, Screen.History, Screen.Account, Screen.Dashboard, Screen.Garden))
+                    AnimatedVisibility(showTabs, Modifier.align(Alignment.BottomCenter), enter = tabsIn, exit = tabsOut) {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
+                    GlassTabBar(
                         tabs,
                         when (state.screen) {
                             Screen.History -> 1
                             Screen.Account, Screen.Rewards, Screen.Proofs, Screen.Security, Screen.ManageProducts, Screen.Gallery, Screen.Profile, Screen.DeleteAccount -> 2
-                            Screen.Products, Screen.Dashboard, Screen.Garden, Screen.Login, Screen.Mfa, Screen.DeletionPending -> 0
+                            Screen.Products, Screen.Dashboard, Screen.Garden, Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending -> 0
                         },
                         { model.navigate(tabScreens[it]) },
-                        Modifier.align(Alignment.BottomCenter),
+                        onAdd = if (state.demo || state.busy) null else ({ choosing = true }),
                     )
-                    LiquidGlassRevealOverlay(
-                        visible = state.introPlaying,
-                        subtitle = if (state.demo) "Menyiapkan mode latihan dan pot contoh…" else "Menyiapkan kebun dan bacaan sensor Anda…",
-                        onFinished = model::finishIntro,
-                    )
+                    }
+                    }
+                    if (choosing) AgroSheet("Tambah", { choosing = false }) {
+                        Group {
+                            Cell("Siapkan pot", subtitle = "Lokasi atau zona baru untuk tanaman", glyph = PhosphorPaths.Plant,
+                                onClick = { choosing = false; addingSite = true })
+                            Cell("Pasang perangkat", subtitle = "Hubungkan pot Tane dengan kode QR", glyph = PhosphorPaths.QrCode,
+                                onClick = { choosing = false; model.navigate(Screen.ManageProducts) })
+                        }
+                    }
+                    if (addingSite) AddSiteSheet(state, model) { addingSite = false }
+                    NagiFlier(flight)
+                    // The system's splash hands its leaf over (handoff); a start without one hands over the stand-in's leaf instead.
+                    val launch = handoff ?: standIn
+                    if (launch != null) LaunchMark(launch, markTarget, flight) { onHandoffDone(); standIn = null }
+                    else if (markTarget.flying) SplashStandIn(markTarget, flight) { standIn = it }
                 }
             }
             LaunchedEffect(state.email, state.demo, state.weatherSite, state.screen) {
@@ -250,7 +374,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             }
             LaunchedEffect(state.selectedUnit?.id, state.screen, state.historyRange, state.historyLoaded) {
                 if (state.screen in listOf(Screen.Dashboard, Screen.History) && state.selectedUnit != null && !state.historyLoaded && !state.demo && state.email.isNotBlank()) model.loadHistory()
-                if (state.screen in listOf(Screen.Account, Screen.Rewards) && !state.demo && state.email.isNotBlank() && !state.rewardLoaded) model.loadRewards()
+                if ((state.screen in listOf(Screen.Account, Screen.Rewards) || state.screen == Screen.Products && model.signedIn) && !state.demo && state.email.isNotBlank() && !state.rewardLoaded) model.loadRewards()
                 if (state.screen == Screen.Proofs && !state.demo && state.email.isNotBlank() && !state.proofsLoaded) model.loadProofs()
             }
         }

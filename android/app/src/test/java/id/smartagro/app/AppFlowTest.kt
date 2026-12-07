@@ -13,7 +13,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import org.junit.Assert.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import org.junit.Rule
@@ -23,6 +27,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+
+/** Hari ini greets by the hour; the large title is that greeting. */
+private fun hello() = greeting(java.time.LocalTime.now().hour)
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-mdpi")
@@ -41,19 +48,28 @@ class AppFlowTest {
         val view = compose.activity.window.decorView
         Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
     }
-    @Test fun moistureUsesAnIndexOutOf100() {
-        assertEquals("68/100", reading(Sensor.Moisture, 68.0))
-        assertEquals("100/100", reading(Sensor.Moisture, 100.0))
+    @Test fun deviceSetupShowsOneStepInPlainWords() {
+        compose.runOnUiThread { compose.activity.setContent { AgroTheme(false) { DeviceSetupSheet {} } } }
+        compose.onNodeWithText("Sambungkan alat").assertExists()
+        compose.onNodeWithContentDescription("Langkah 1 dari 4").assertExists()
+        compose.onNodeWithText("Ukur kering").assertDoesNotExist()
+        compose.onAllNodesWithText("ESP32", substring = true).assertCountEquals(0)
+    }
+
+    @Test fun moistureReadsAsAPercentage() {
+        assertEquals("68%", reading(Sensor.Moisture, 68.0))
+        assertEquals("100%", reading(Sensor.Moisture, 100.0))
         assertEquals("—", reading(Sensor.Moisture, null))
     }
 
-    @Test fun barsAverageTrustedReadingsByMeasurementTime() {
+    @Test fun sensorCurveBreaksAtInvalidReadingsAndRespectsTheTimeWindow() {
         val first = java.time.Instant.parse("2026-11-20T00:00:00Z")
         val m = Reading(Sensor.Moisture, "ok", 40.0, first)
         val readings = listOf(m, m.copy(value = 60.0, at = first.plusSeconds(1200)), m.copy(value = 99.0, quality = "error", at = first.plusSeconds(1300)),
             m.copy(value = 70.0, at = first.plusSeconds(5400)), m.copy(value = 10.0, at = first.plusSeconds(7200)), Reading(Sensor.Ph, "ok", 6.1, first))
-        // Four 30-minute slices of two hours: the error and the reading at the end of the window are left out.
-        assertEquals(listOf(50.0, null, null, 70.0), buckets(readings, Sensor.Moisture, first, first.plusSeconds(7200), 4))
+        val window = HistoryWindow(first, first.plusSeconds(7200))
+        val segments = plottedReadings(readings + m.copy(value = 82.0, at = first.plusSeconds(1100), synced = false), Sensor.Moisture, window)
+        assertEquals(listOf(listOf(40.0), listOf(60.0), listOf(70.0)), segments.map { run -> run.map { it.value } })
 
         val zone = java.time.ZoneOffset.UTC
         val day = java.time.LocalDate.of(2026, 11, 20)
@@ -145,8 +161,8 @@ class AppFlowTest {
                 }
             }
         }
-        compose.onNodeWithText("80 token = 1 Bibit tomat").assertExists()
-        compose.onNodeWithText("Saldo dan stok cukup untuk 2 unit. Sisa setelah reservasi 1 unit: 160 token.").assertExists()
+        compose.onNodeWithText("80 Sinar = 1 Bibit tomat").assertExists()
+        compose.onNodeWithText("Saldo dan stok cukup untuk 2 unit. Sisa setelah reservasi 1 unit: 160 Sinar.").assertExists()
         compose.onNodeWithText("Tukar Bibit tomat").performScrollTo().performClick()
         compose.onNodeWithText("Konfirmasi reservasi").performScrollTo().assertIsDisplayed()
         assertEquals(0,reservations)
@@ -157,8 +173,8 @@ class AppFlowTest {
         assertEquals(0,cancellations)
         compose.onNodeWithText("Ya, batalkan reservasi").performScrollTo().performClick()
         assertEquals(1,cancellations)
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lihat riwayat poin (1)"))
-        compose.onNodeWithText("Lihat riwayat poin (1)").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Lihat riwayat Sinar (1)"))
+        compose.onNodeWithText("Lihat riwayat Sinar (1)").performClick()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Energi terverifikasi"))
         compose.onNodeWithText("Energi terverifikasi").assertIsDisplayed()
         screenshot("07-native-rewards")
@@ -195,28 +211,28 @@ class AppFlowTest {
         assertEquals("Daun mulai menguning",submitted)
     }
     @Test fun loginDemoProductsDashboardHistoryAndBack() {
-        compose.onNodeWithText("Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Tane").assertIsDisplayed()
         // Appearance follows the system (HIG); the app has no light/dark switch of its own.
         compose.onNodeWithText("Mode gelap").assertDoesNotExist()
         screenshot("00-welcome")
         compose.onNodeWithText("Masuk dengan email").performScrollTo().performClick()
-        compose.onNodeWithText("Masuk ke Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
         compose.onNodeWithText("Email").performTextInput("grower@example.test")
         compose.onNodeWithText("Kata sandi").performTextInput("local-ui-check")
         screenshot("01-login-password")
-        compose.onNodeWithText("Coba mode latihan").performScrollTo().performClick()
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
-        // Ten practice plants on two practice products; the one practice marker explains itself.
-        compose.onNodeWithText("10 tanaman · 2 produk").assertIsDisplayed()
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
+        // Hari ini opens with the date; the one practice marker explains itself.
+        compose.onNodeWithText(DAY.format(java.time.LocalDate.now())).assertIsDisplayed()
         compose.onNodeWithText("Latihan").performClick()
         compose.onNodeWithText("Mode latihan").assertIsDisplayed()
         compose.onNodeWithContentDescription("Tutup").performClick()
         screenshot("02-products")
-        // The search narrows the grid; a tile opens the plant.
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cari nama, kode, atau produk"))
-        compose.onNodeWithText("Cari nama, kode, atau produk").performTextInput("T-CASE8")
-        compose.onNodeWithText("Cabai 55 cepat mengering").assertDoesNotExist()
-        compose.onNodeWithText("Kering terkonfirmasi").performClick()
+        // Hari ini has no search: the pots are listed by place, and a row opens its plant.
+        compose.onNodeWithText("Cari nama, kode, atau produk").assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cabai halaman"))
+        // The row can sit under the floating tab bar after the scroll; its own click action opens it either way.
+        compose.onNodeWithText("Cabai halaman").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Konfirmasi media kering, lalu siram bertahap dan catat volume").assertExists()
         screenshot("03-dashboard")
         // A dry pot offers one action: picking the amount records it, and Urungkan takes it back before it is sent.
@@ -229,7 +245,8 @@ class AppFlowTest {
         // Kondisi rows open that sensor's chart in place.
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Diagnostik sensor"))
         compose.onNodeWithText("Diagnostik sensor").performClick()
-        compose.onNodeWithText("Data skenario latihan").assertIsDisplayed()
+        compose.onNodeWithText("Data skenario latihan", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("Kering terkonfirmasi", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("Waktu ukur:", substring = true).onFirst().assertIsDisplayed()
         compose.onAllNodesWithText("Waktu terima: Tidak tersedia").onFirst().assertIsDisplayed()
         compose.onNodeWithContentDescription("Tutup").performClick()
@@ -239,28 +256,42 @@ class AppFlowTest {
         screenshot("03-trend-ph")
         compose.onNodeWithContentDescription("Tutup").performClick()
         compose.onNodeWithContentDescription("Ubah nama tanaman").performClick()
-        compose.onNodeWithContentDescription("Nama tanaman").performTextReplacement("Cabai teras")
+        compose.onNodeWithContentDescription("Nama tanaman").performTextReplacement("Cabai kebun")
         compose.onNodeWithText("Simpan nama tanaman").performScrollTo().performClick()
-        compose.onAllNodesWithText("Cabai teras").onFirst().assertExists()
+        compose.onAllNodesWithText("Cabai kebun").onFirst().assertExists()
         // Aktivitas keeps the plant that was open; its charts open the same chart sheet.
         compose.onNodeWithText("Aktivitas").performClick()
-        compose.onNodeWithText("Cabai teras · T-CASE8").assertIsDisplayed()
+        compose.onAllNodesWithText("Cabai kebun").onFirst().assertIsDisplayed()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Jurnal"))
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("pH tanah"))
-        compose.onNodeWithText("pH tanah").performClick()
+        // The Kondisi legend names the sensors too (as tabs); the chart card is the button.
+        val phCard = hasText("pH tanah") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(phCard)
+        compose.onNode(phCard).performClick()
         compose.onNodeWithContentDescription("Telusuri bacaan pH tanah").assertExists()
         screenshot("04-history")
         compose.onNodeWithContentDescription("Tutup").performClick()
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
-        compose.onNodeWithText("Mode latihan tanpa akun").assertIsDisplayed()
-        compose.onNodeWithText("Putar animasi masuk").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
+        compose.onNodeWithText("Dompet Sinar").assertIsDisplayed()
+        // Tampilan: picking Gelap switches the app's appearance; Otomatis puts it back (Appearance is app-wide state).
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Gelap"))
+        compose.onNodeWithText("Gelap").performClick()
+        compose.waitForIdle()
+        assertEquals(2, Appearance.choice)
+        compose.onNodeWithText("Otomatis").performClick()
+        compose.waitForIdle()
+        assertEquals(0, Appearance.choice)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Akhiri latihan"))
+        compose.onNodeWithText("Akhiri latihan").assertIsDisplayed()
         screenshot("05-account")
-        compose.onNodeWithText("Tanaman").performClick()
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
+        compose.onNodeWithText("Hari ini").performClick()
+        // Hari ini keeps its scroll, so the greeting is in the bar as well as in the large title.
+        compose.onAllNodesWithText(hello()).onFirst().assertExists()
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
-        compose.onNodeWithText("Akhiri latihan").performScrollTo().performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Akhiri latihan"))
+        compose.onNodeWithText("Akhiri latihan").performSemanticsAction(SemanticsActions.OnClick)
         screenshot("10-logout-return")
-        compose.onNodeWithText("Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Tane").assertIsDisplayed()
     }
     /** Account screens of a signed-in owner, for design review (the emulator tour can only show practice mode). */
     @Test fun accountScreensForReview() {
@@ -305,8 +336,8 @@ class AppFlowTest {
             state.value=AppState(screen=Screen.Products,busy=true,email="grower@example.test",catalogLoaded=true,
                 garden=Garden(listOf(GardenSite("site","Pot ruang tamu","pot","indoor")),listOf(plant),0))
         }
-        // The plants are the account's open plant cycles, not its sensor units (an account with a plant and no device has 1 plant).
-        compose.onNodeWithText("1 tanaman · 0 produk").assertIsDisplayed()
+        // The plants are the account's open plant cycles, not its sensor units: a site with a plant and no device still shows.
+        compose.onNodeWithText("Pot ruang tamu").assertIsDisplayed()
         compose.onNodeWithText("Anggrek ruang tamu").performScrollTo().performClick()
         compose.onNodeWithText("AB-12 \u00b7 Anggrek bulan").assertIsDisplayed()
         compose.onNodeWithText("Mengamati \u00b7 profil perawatan spesies ini belum dikurasi.").performScrollTo().assertIsDisplayed()
@@ -314,7 +345,33 @@ class AppFlowTest {
         compose.onNodeWithText("Lihat sensor perangkat").assertDoesNotExist()
         screenshot("11-native-garden-orchid")
         compose.onNodeWithContentDescription("Kembali ke Tanaman").performClick()
-        compose.onNodeWithText("Tanaman saya").assertIsDisplayed()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
+    }
+    private fun setState(transform: (AppState) -> AppState) = compose.runOnIdle {
+        val model=androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
+        val field=AgroViewModel::class.java.getDeclaredField("state\$delegate").apply { isAccessible=true }
+        @Suppress("UNCHECKED_CAST")
+        (field.get(model) as androidx.compose.runtime.MutableState<AppState>).let { it.value=transform(it.value) }
+    }
+    @Test fun todayWithoutPotsOrPlacesInvitesTheFirstPot() {
+        setState { AppState(screen=Screen.Products,email="grower@example.test",catalogLoaded=true) }
+        compose.onNodeWithText("Siapkan pot pertama").assertIsDisplayed()
+        compose.onNodeWithText("Pot saya").assertDoesNotExist()
+        // The tab bar's + offers the two ways to start; the choice leads on to the place sheet.
+        compose.onNodeWithContentDescription("Tambah").performClick()
+        compose.onNodeWithText("Pasang perangkat").assertIsDisplayed()
+        compose.onNodeWithText("Siapkan pot").performClick()
+        compose.onNodeWithText("Tambah pot atau kebun").assertIsDisplayed()
+    }
+    @Test fun focusCardWatersADryPotAndTakesItBack() {
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        compose.onNodeWithText(hello()).assertIsDisplayed()
+        // The focus card leads with the pot that needs water, in words, with the one action that fits.
+        compose.onAllNodesWithText("Perlu air").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("Sudah disiram").performClick()
+        compose.onNodeWithText("Siram dicatat").assertIsDisplayed()
+        compose.onNodeWithText("Urungkan").performClick()
+        compose.onNodeWithText("Sudah disiram").assertIsDisplayed()
     }
 
 }

@@ -2,7 +2,13 @@ package id.smartagro.app
 
 import android.content.Context
 import org.json.JSONArray
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.round
+import kotlin.math.sin
 
 private val epoch = Instant.parse("2026-11-15T00:00:00Z")
 private fun scenarios(context: Context) = context.assets.open("demo-scenarios.json").bufferedReader().use { JSONArray(it.readText()).objects(30) }
@@ -14,23 +20,84 @@ private fun samples(json: org.json.JSONObject): List<Reading> = json.array("samp
         Reading(sensor, if (!valid) "error" else if (value == null) "not_measured" else "ok", if (valid) value else null, at)
     }
 }
+/**
+ * How old each practice pot is, so the pots show different stages instead of ten copies of one plant. Fixed per pot:
+ * the same pot is the same age on every screen.
+ */
+internal fun practiceDay(unitId: String): Int {
+    val days = intArrayOf(38, 62, 20, 47, 9, 66, 30, 41, 52, 14)
+    return days[(unitId.substringAfter("case-").toIntOrNull() ?: 0).mod(days.size)]
+}
+
+/** A sky for each practice pot, so the pot's stage shows what weather does to it without a real site. */
+internal fun practiceWeather(unitId: String): String {
+    val skies = listOf("berawan", "cerah", "hujan", "cerah", "mendung", "berawan", "cerah", "hujan", "berawan", "cerah")
+    return skies[(unitId.substringAfter("case-").toIntOrNull() ?: 0).mod(skies.size)]
+}
+
+/**
+ * Natural pot names for the synthetic practice scenarios (section 15), keeping each scenario's diagnostic title separate
+ * so Nagi says "Cabai teras aman." instead of "Cabai 55 cepat mengering aman."
+ */
+private val PRACTICE_NAMES = listOf(
+    "Cabai teras", "Cabai jendela", "Cabai sudut", "Cabai balkon", "Cabai rak atas",
+    "Cabai pagar", "Cabai beranda", "Bawang rak", "Cabai halaman", "Cabai genteng",
+)
+internal fun practicePotName(index: Int, crop: String): String = PRACTICE_NAMES.getOrElse(index) { "$crop ${index + 1}" }
+
 fun readDemo(context: Context): AppState {
     val json = scenarios(context)
     val crops = json.map { it.getJSONObject("profile").text("crop") }.distinct()
     val products = crops.mapIndexed { i, _ -> Product("demo-$i", "LATIHAN-${i+1}", "single_pot") }
     val units = json.mapIndexed { i, item ->
         val crop = item.getJSONObject("profile").text("crop")
-        PlantUnit("case-$i", products[crops.indexOf(crop)].id, item.text("name"), crop)
+        PlantUnit("case-$i", products[crops.indexOf(crop)].id, practicePotName(i, crop), crop)
     }
     val overviews = json.mapIndexed { i, item ->
         val latest = samples(item).takeLast(3)
         Overview("case-$i", latest.first().at, emptyList(), latest, null)
     }
     val advice = json.mapIndexed { i, item -> val result = item.getJSONObject("result"); "case-$i" to (result.text("action") to result.text("reason", 2000)) }.toMap()
+    val titles = json.mapIndexed { i, item -> "case-$i" to item.text("name") }.toMap()
     return AppState(screen = Screen.Products, products = products, units = units, overviews = overviews,
-        catalogLoaded = true, demo = true, demoAdvice = advice, email = "Mode latihan tanpa akun")
+        catalogLoaded = true, demo = true, demoAdvice = advice, demoScenarios = titles, email = "Mode latihan tanpa akun")
 }
 fun demoHistory(context: Context, unitId: String): List<Reading> {
     val index = unitId.removePrefix("case-").toInt()
-    return samples(scenarios(context)[index]).sortedByDescending { it.at }
+    val case = samples(scenarios(context)[index])
+    return (practiceWeek(case, index) + case).sortedByDescending { it.at }
+}
+
+/**
+ * Seven practice days before a scenario's first sample, so the week charts have a week to show. Built backwards from that
+ * sample, so the line runs into the scenario without a step: going back in time the soil gets wetter (it dried since), and
+ * past a just-watered level it drops to the dry level it was watered from. Drying follows daylight (fast at 13.00, slow at
+ * night); temperature swings with the day; pH holds near the scenario's. Seeded, so a case always shows the same week.
+ * ponytail: a shape for practice charts, not a soil model; it is labelled practice data wherever it shows.
+ */
+internal fun practiceWeek(case: List<Reading>, seed: Int, zone: ZoneId = ZoneId.of("Asia/Jakarta")): List<Reading> {
+    val first = case.minOfOrNull { it.at } ?: return emptyList()
+    fun startOf(sensor: Sensor, fallback: Double) = case.filter { it.sensor == sensor && it.at == first }.firstNotNullOfOrNull { it.value } ?: fallback
+    val random = java.util.Random(seed * 7919L + 17)
+    var moisture = startOf(Sensor.Moisture, 55.0)
+    val temperature = startOf(Sensor.Temperature, 27.0)
+    val ph = startOf(Sensor.Ph, 6.4)
+    val step = Duration.ofMinutes(30)
+    val out = ArrayList<Reading>(3 * 7 * 48)
+    var at = first.minus(step)
+    while (!at.isBefore(first.minus(Duration.ofDays(7)))) {
+        val hour = at.atZone(zone).let { it.hour + it.minute / 60.0 }
+        val sun = max(0.0, sin((hour - 6.0) / 12.0 * PI))
+        moisture += (0.12 + 0.95 * sun) * (0.85 + 0.3 * random.nextDouble())
+        if (moisture > 86.0) moisture = 34.0 + 8.0 * random.nextDouble()
+        // The day's swing settles into the scenario's own temperature over its last two hours.
+        val hoursBefore = Duration.between(at, first).toMinutes() / 60.0
+        val daily = 26.0 + 4.5 * sin((hour - 8.0) / 24.0 * 2 * PI) + random.nextGaussian() * .3
+        val t = if (hoursBefore < 2) temperature + (daily - temperature) * hoursBefore / 2 else daily
+        out += Reading(Sensor.Moisture, "ok", round(moisture * 10) / 10, at)
+        out += Reading(Sensor.Temperature, "ok", round(t * 10) / 10, at)
+        out += Reading(Sensor.Ph, "ok", round((ph + random.nextGaussian() * .04) * 100) / 100, at)
+        at = at.minus(step)
+    }
+    return out
 }

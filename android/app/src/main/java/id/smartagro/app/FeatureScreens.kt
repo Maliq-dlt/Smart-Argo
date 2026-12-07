@@ -1,5 +1,8 @@
 package id.smartagro.app
 
+import java.time.LocalDate
+import java.time.ZoneOffset
+
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -85,9 +88,13 @@ internal fun RewardsScreen(
     recover: (String) -> Unit = {},
     onBack: (() -> Unit)? = null,
     onAppeal: ((String, String?, String?, () -> Unit) -> Unit)? = null,
+    loadSummary: ((Int, (EnergySummary) -> Unit) -> Unit)? = null,
 ) {
     val p = palette
     var section by rememberSaveable { mutableIntStateOf(0) }
+    // Section 14: the last 7 days of panel energy and the halving policy, for the wallet's top and its Energi charts.
+    var summary by remember { mutableStateOf<EnergySummary?>(null) }
+    LaunchedEffect(state.email, state.demo, state.rewards) { if (!state.demo && state.email.isNotBlank()) loadSummary?.invoke(7) { summary = it } }
     var selected by rememberSaveable { mutableStateOf<String?>(null) }
     var cancellation by rememberSaveable { mutableStateOf<String?>(null) }
     // Never save authenticator code in savedInstanceState.
@@ -100,9 +107,43 @@ internal fun RewardsScreen(
     LaunchedEffect(state.rewards) { selected = null; cancellation = null; otp = "" }
     val data = state.rewards
 
+    data?.catalog?.find { it.id == selected }?.let { item ->
+        val dismiss = { selected = null; otp = "" }
+        AgroSheet(item.title, dismiss) {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                state.message?.takeIf { state.messageIsError }?.let { Banner(it, error = true) }
+                Text("Reservasi menahan ${grouped(item.cost)} ${Sinar.NAME} dan satu stok. ${Sinar.NAME} didebit setelah operator mencatat realisasi.", style = T.subhead, color = p.secondary)
+                Spacer(Modifier.height(8.dp))
+                Group(Modifier.padding(horizontal = 0.dp)) {
+                    FieldRow(
+                        "Kode OTP",
+                        otp,
+                        { otp = it.filter { c -> c in '0'..'9' }.take(6) },
+                        "Kode autentikator jika diminta",
+                        secure = true,
+                        keyboard = KeyboardType.NumberPassword,
+                        ime = ImeAction.Done,
+                        enabled = !state.busy,
+                    )
+                }
+                PrimaryButton(
+                    "Konfirmasi reservasi",
+                    { val code = otp; dismiss(); reserve(item, code) },
+                    Modifier.padding(top = 10.dp).fillMaxWidth(),
+                    enabled = !state.busy && state.rewardLoaded && item.canReserve(data.balance),
+                    busy = state.busy,
+                )
+                if (state.messageIsError && state.message?.contains("Identitas reservasi") == true) {
+                    Text("Periksa penukaran di website. Jika sudah diproses, jangan kirim ulang.", style = T.footnote, color = p.warn, modifier = Modifier.padding(top = 6.dp))
+                    PlainButton("Saya sudah memeriksa; sisihkan identitas lokal yang rusak", { recover(item.id) }, enabled = !state.busy)
+                }
+                PlainButton("Batal pilih reward", { selected = null; otp = "" }, enabled = !state.busy)
+            }
+        }
+    }
+
     TitledScreen(
-        "Poin & penukaran",
-        subtitle = "Poin berasal dari bukti energi; bukan token kripto.",
+        "Dompet ${Sinar.NAME}",
         back = if (onBack != null) "Akun" else null,
         onBack = onBack,
         actions = {
@@ -114,15 +155,20 @@ internal fun RewardsScreen(
     ) {
         notices(state)
         if (state.demo) {
+            // An example, said so on the balance and below; practice earns nothing.
+            val (balance, example) = sampleWallet(LocalDate.now(ZoneOffset.UTC))
+            item(key = "wallet-hero") { WalletHero(balance, example, sample = true) }
+            item(key = "wallet-week") { EnergyWeek(example) }
+            example.policy?.let { policy -> item(key = "wallet-halving") { HalvingSteps(policy) } }
+            item(key = "wallet-plan") { OnChainPlan() }
             item(key = "demo-rewards") {
-                Panel {
-                    Text("Masuk ke akun untuk melihat katalog, energi, dan penukaran. Latihan tidak menghasilkan poin.", style = T.body, color = p.secondary)
-                }
+                Footnote("Contoh tampilan. Masuk ke akun agar panel Anda sendiri menghasilkan ${Sinar.NAME}; latihan tidak menghasilkan ${Sinar.NAME}.")
             }
         } else {
+            item(key = "wallet-hero") { WalletHero(data?.balance ?: state.rewardBalance, summary, sample = false) }
             item(key = "reward-tabs") {
                 Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Segmented(listOf("Hadiah", "Energi", "Banding"), section, { section = it })
+                    Segmented(listOf("Tukar", "Energi", "Banding"), section, { section = it })
                 }
             }
             when (section) {
@@ -135,15 +181,8 @@ internal fun RewardsScreen(
                             }
                         }
                     } else {
-                        item(key = "balance") {
-                            Panel {
-                                Text("${data.balance.available} poin tersedia", style = T.title1, color = p.ink)
-                                Text("Terkonfirmasi ${data.balance.confirmed} · Direservasi ${data.balance.reserved}", style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 4.dp))
-                                Text(data.policy?.let { "Kebijakan aktif: $it" } ?: "Program reward belum aktif.", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 6.dp))
-                            }
-                        }
                         item(key = "catalog-title") {
-                            SectionTitle("Katalog program")
+                            SectionTitle("Tukar ${Sinar.NAME}")
                             if (data.catalog.isEmpty()) Footnote("Belum ada item yang disediakan operator.")
                         }
                         items(data.catalog, key = { "item-${it.id}" }) { item ->
@@ -151,53 +190,24 @@ internal fun RewardsScreen(
                                 Text(item.title, style = T.headline, color = p.ink)
                                 val freeStock = item.stock - item.reserved
                                 val units = minOf(freeStock, data.balance.available / item.cost)
-                                Text("${item.cost} token = 1 ${item.title}", style = T.subhead, color = p.ink)
+                                Text("${grouped(item.cost)} ${Sinar.NAME} = 1 ${item.title}", style = T.subhead, color = p.ink)
                                 Text("Stok tersedia $freeStock", style = T.subhead, color = p.secondary)
                                 val quote = when {
                                     item.availability != "available" || freeStock == 0L -> "Belum dapat dipesan."
-                                    units == 0L -> "Perlu ${item.cost-data.balance.available} token lagi untuk 1 unit."
-                                    else -> "Saldo dan stok cukup untuk $units unit. Sisa setelah reservasi 1 unit: ${data.balance.available-item.cost} token."
+                                    units == 0L -> "Perlu ${grouped(item.cost - data.balance.available)} ${Sinar.NAME} lagi untuk 1 unit."
+                                    else -> "Saldo dan stok cukup untuk $units unit. Sisa setelah reservasi 1 unit: ${grouped(data.balance.available - item.cost)} ${Sinar.NAME}."
                                 }
                                 Text(quote, style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
                                 if (item.availability != "available") {
                                     Text(if (item.availability == "out_of_stock") "Stok habis" else "Belum tersedia", style = T.footnote, color = p.warn, modifier = Modifier.padding(top = 4.dp))
                                 }
                                 Spacer(Modifier.height(10.dp))
-                                if (selected == item.id) {
-                                    Text("Reservasi menahan ${item.cost} poin dan satu stok. Poin didebit setelah operator mencatat realisasi.", style = T.subhead, color = p.secondary)
-                                    Spacer(Modifier.height(8.dp))
-                                    Group(Modifier.padding(horizontal = 0.dp)) {
-                                        FieldRow(
-                                            "Kode OTP",
-                                            otp,
-                                            { otp = it.filter { c -> c in '0'..'9' }.take(6) },
-                                            "Kode autentikator jika diminta",
-                                            secure = true,
-                                            keyboard = KeyboardType.NumberPassword,
-                                            ime = ImeAction.Done,
-                                            enabled = !state.busy,
-                                        )
-                                    }
-                                    PrimaryButton(
-                                        "Konfirmasi reservasi",
-                                        { val code = otp; otp = ""; reserve(item, code) },
-                                        Modifier.padding(top = 10.dp).fillMaxWidth(),
-                                        enabled = !state.busy && state.rewardLoaded && item.canReserve(data.balance),
-                                        busy = state.busy,
-                                    )
-                                    if (state.messageIsError && state.message?.contains("Identitas reservasi") == true) {
-                                        Text("Periksa penukaran di website. Jika sudah diproses, jangan kirim ulang.", style = T.footnote, color = p.warn, modifier = Modifier.padding(top = 6.dp))
-                                        PlainButton("Saya sudah memeriksa; sisihkan identitas lokal yang rusak", { recover(item.id) }, enabled = !state.busy)
-                                    }
-                                    PlainButton("Batal pilih reward", { selected = null; otp = "" }, enabled = !state.busy)
-                                } else {
-                                    TintedButton(
-                                        "Tukar ${item.title}",
-                                        { selected = item.id; otp = "" },
-                                        Modifier.fillMaxWidth(),
-                                        enabled = !state.busy && state.rewardLoaded && item.canReserve(data.balance),
-                                    )
-                                }
+                                TintedButton(
+                                    "Tukar ${item.title}",
+                                    { selected = item.id; otp = "" },
+                                    Modifier.fillMaxWidth(),
+                                    enabled = !state.busy && state.rewardLoaded && item.canReserve(data.balance),
+                                )
                             }
                         }
                         item(key = "redemptions-title") {
@@ -208,12 +218,12 @@ internal fun RewardsScreen(
                             Panel(Modifier.padding(bottom = 10.dp).animateContentSize(Springs.smooth())) {
                                 Text(redemption.title, style = T.headline, color = p.ink)
                                 Text(redemptionLabels[redemption.status] ?: "Status baru; periksa penukaran di website.", style = T.subhead, color = p.tint)
-                                Text("${redemption.points} poin · ${time(redemption.at)}", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
+                                Text("${grouped(redemption.points)} ${Sinar.NAME} · ${time(redemption.at)}", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
                                 redemption.reference?.let { Text("Referensi realisasi: $it", style = T.footnote, color = p.secondary) }
                                 redemption.reason?.let { Text("Alasan kompensasi: $it", style = T.footnote, color = p.secondary) }
                                 if (redemption.status == "reserved") {
                                     if (cancellation == redemption.id) {
-                                        Text("Batalkan reservasi ini? Poin yang ditahan dan stok akan dilepas.", style = T.subhead, color = p.warn, modifier = Modifier.padding(top = 8.dp))
+                                        Text("Batalkan reservasi ini? ${Sinar.NAME} yang ditahan dan stok akan dilepas.", style = T.subhead, color = p.warn, modifier = Modifier.padding(top = 8.dp))
                                         Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             PrimaryButton("Ya, batalkan reservasi", { cancel(redemption.id) }, Modifier.fillMaxWidth(), destructive = true, enabled = !state.busy && state.rewardLoaded)
                                             PlainButton("Pertahankan reservasi", { cancellation = null }, enabled = !state.busy)
@@ -228,13 +238,13 @@ internal fun RewardsScreen(
                         }
                         item(key = "ledger-toggle") {
                             Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                PlainButton(if (ledger) "Tutup riwayat poin" else "Lihat riwayat poin (${data.ledger.size})", { ledger = !ledger })
+                                PlainButton(if (ledger) "Tutup riwayat ${Sinar.NAME}" else "Lihat riwayat ${Sinar.NAME} (${data.ledger.size})", { ledger = !ledger })
                             }
                         }
                         if (ledger) {
                             items(data.ledger, key = { "ledger-${it.id}" }) { entry ->
                                 Panel(Modifier.padding(bottom = 8.dp)) {
-                                    Text("${if (entry.points > 0) "+" else ""}${entry.points} poin", style = T.headline, color = p.ink)
+                                    Text("${if (entry.points > 0) "+" else ""}${grouped(entry.points)} ${Sinar.NAME}", style = T.headline, color = p.ink)
                                     Text(entry.note, style = T.body, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
                                     Text(time(entry.at), style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
                                 }
@@ -243,9 +253,23 @@ internal fun RewardsScreen(
                     }
                 }
                 1 -> {
+                    summary?.let { s ->
+                        item(key = "wallet-week") { EnergyWeek(s) }
+                        s.policy?.let { policy -> item(key = "wallet-halving") { HalvingSteps(policy) } }
+                    }
+                    item(key = "wallet-plan") { OnChainPlan() }
+                    val energyStatus = state.energySection.status
                     val ev = state.energyEvidence
+                    if (energyStatus == RewardLoad.Failed && ev != null) {
+                        item(key = "energy-stale") { Footnote("Bukti energi belum dapat diperbarui. Menampilkan data sebelumnya.") }
+                    }
                     if (ev == null) {
-                        item(key = "energy-loading") { Footnote("Memuat bukti energi dan meter perangkat…") }
+                        item(key = "energy-status") {
+                            if (energyStatus == RewardLoad.Failed) Panel {
+                                Text("Bukti energi belum dapat dimuat. Coba segarkan.", style = T.body, color = p.secondary)
+                                TintedButton("Coba muat bukti energi", reload, Modifier.padding(top = 12.dp).fillMaxWidth(), enabled = !state.busy)
+                            } else Footnote("Memuat bukti energi dan meter perangkat…")
+                        }
                     } else {
                         item(key = "meters-title") { SectionTitle("Meter terkalibrasi (${ev.meters.size})") }
                         if (ev.meters.isEmpty()) item(key = "meters-empty") { Footnote("Belum ada meter energi yang terdaftar pada akun.") }
@@ -267,7 +291,7 @@ internal fun RewardsScreen(
                             Panel(Modifier.padding(bottom = 8.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("${number(w.solarHarvestWh)} Wh panen · ${number(w.loadWh)} Wh beban", style = T.headline, color = p.ink)
-                                    Text("+${w.creditedPoints} poin", style = T.headline, color = p.tint)
+                                    Text("+${grouped(w.creditedPoints)} ${Sinar.NAME}", style = T.headline, color = p.tint)
                                 }
                                 Text("${time(w.startAt)} · ${w.rewardReason ?: "terverifikasi"}", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
                                 if (onAppeal != null) {
@@ -312,17 +336,31 @@ internal fun RewardsScreen(
                             )
                         }
                     }
-                    item(key = "cases-title") { SectionTitle("Kasus & anomali (${state.rewardCases.size})") }
-                    if (state.rewardCases.isEmpty()) item(key = "appeals-empty") { Footnote("Belum ada kasus peninjauan reward.") }
-                    else items(state.rewardCases, key = { it.id }) { c ->
-                        Panel(Modifier.padding(bottom = 8.dp)) {
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(if (c.kind == "appeal") "Banding" else "Anomali", style = T.headline, color = p.ink)
-                                Text(c.status, style = T.subhead, color = p.tint)
+                    val casesStatus = state.casesSection.status
+                    val cases = state.casesSection.data
+                    item(key = "cases-title") { SectionTitle("Kasus & anomali (${cases?.size ?: 0})") }
+                    if (casesStatus == RewardLoad.Failed && cases != null) {
+                        item(key = "cases-stale") { Footnote("Data banding belum dapat diperbarui. Menampilkan data sebelumnya.") }
+                    }
+                    when {
+                        cases == null && casesStatus == RewardLoad.Failed -> item(key = "appeals-failed") {
+                            Panel {
+                                Text("Data banding belum dapat dimuat. Coba segarkan.", style = T.body, color = p.secondary)
+                                TintedButton("Coba muat data banding", reload, Modifier.padding(top = 12.dp).fillMaxWidth(), enabled = !state.busy)
                             }
-                            c.statement?.let { Text(it, style = T.body, color = p.secondary, modifier = Modifier.padding(top = 4.dp)) }
-                            c.decisionReason?.let { Text("Keputusan: $it", style = T.footnote, color = p.ink, modifier = Modifier.padding(top = 4.dp)) }
-                            Text(time(c.createdAt), style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 4.dp))
+                        }
+                        cases == null -> item(key = "appeals-loading") { Footnote("Memuat kasus peninjauan reward…") }
+                        cases.isEmpty() -> item(key = "appeals-empty") { Footnote("Belum ada kasus peninjauan reward.") }
+                        else -> items(cases, key = { it.id }) { c ->
+                            Panel(Modifier.padding(bottom = 8.dp)) {
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(if (c.kind == "appeal") "Banding" else "Anomali", style = T.headline, color = p.ink)
+                                    Text(c.status, style = T.subhead, color = p.tint)
+                                }
+                                c.statement?.let { Text(it, style = T.body, color = p.secondary, modifier = Modifier.padding(top = 4.dp)) }
+                                c.decisionReason?.let { Text("Keputusan: $it", style = T.footnote, color = p.ink, modifier = Modifier.padding(top = 4.dp)) }
+                                Text(time(c.createdAt), style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 4.dp))
+                            }
                         }
                     }
                 }

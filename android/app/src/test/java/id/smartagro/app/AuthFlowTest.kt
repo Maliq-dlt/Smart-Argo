@@ -8,6 +8,7 @@ import java.time.LocalTime
 import org.robolectric.annotation.GraphicsMode
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.text.TextLayoutResult
@@ -33,43 +34,63 @@ class AuthFlowTest {
     private val secureFlag get() = compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
     private fun button(text: String) = compose.onNode(hasText(text) and hasClickAction())
 
-    @Test fun welcomeSkyFollowsLocalTime() {
-        val phases = mapOf(4 to TimePhase.Malam, 5 to TimePhase.Pagi, 10 to TimePhase.Siang,
-            16 to TimePhase.Sore, 19 to TimePhase.Malam)
-        phases.forEach { (hour, phase) -> assertEquals(phase, timePhaseFor(hour)) }
+    private fun mascot(mood: String) = SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, mood)
 
-        val morning = daylightSunPosition(LocalTime.of(7, 0))
-        val midday = daylightSunPosition(LocalTime.NOON)
-        val afternoon = daylightSunPosition(LocalTime.of(17, 0))
-        assertTrue(morning.x < midday.x && midday.x < afternoon.x)
-        assertTrue(midday.y < morning.y && midday.y < afternoon.y)
-    }
-
-    @Test fun welcomeShowsBrandAndSeparateAccessPathsWithoutMascot() {
-        compose.onNodeWithText("Smart Agro").assertIsDisplayed()
+    @Test fun welcomeShowsBrandAndTwoWaysIn() {
+        compose.onNodeWithText("Tane").assertIsDisplayed()
         compose.onNodeWithText("Masuk dengan email").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Buat akun").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Jelajahi mode latihan").performScrollTo().assertIsDisplayed()
-        // Welcome cover carries no mascot (brand-first rule).
+        // With a Google client the second way in is Google; without one it is a new email account.
+        val google = compose.onAllNodesWithText("Lanjut dengan Google").fetchSemanticsNodes().isNotEmpty()
+        compose.onNodeWithText(if (google) "Lanjut dengan Google" else "Buat akun").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Tenang").assertDoesNotExist()
         compose.onNodeWithText("Menjaga sandi").assertDoesNotExist()
         compose.onNodeWithText("Masuk dengan email").performScrollTo().performClick()
-        compose.onNodeWithText("Masuk ke Smart Agro").assertIsDisplayed()
-        compose.onNodeWithText("Tenang").assertIsDisplayed()
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
+        // The mascot rides the sheet; its mood is its state, not a caption.
+        compose.onNode(mascot("Tenang")).assertIsDisplayed()
         compose.onNodeWithContentDescription("Kembali ke Awal").performClick()
-        compose.onNodeWithText("Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Tane").assertIsDisplayed()
+    }
+
+    @Test fun ritsuWatersTheWelcomeSproutOnRequest() {
+        // The garden is decoration; Ritsu's watering is the one thing in it a screen reader can ask for.
+        val ritsu = compose.onNode(hasContentDescription("Ritsu") and hasClickAction())
+        ritsu.assert(SemanticsMatcher("diberi label menyiram") {
+            it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Minta Ritsu menyiram tunas"
+        })
+        ritsu.performClick()
+        compose.mainClock.advanceTimeBy(4_000)
+        compose.onNodeWithText("Masuk dengan email").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun aFailedSignInKeepsTheSheetAndWorriesTheMascot() {
+        compose.onNodeWithText("Masuk dengan email").performScrollTo().performClick()
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
+        // What a wrong password leaves behind: the same step with an error. The sheet stays up; nothing shakes.
+        state(AppState(auth = AuthStep.SignIn, authEmail = "grower@example.test", message = "Email atau kata sandi salah.", messageIsError = true))
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
+        compose.onNodeWithText("Email atau kata sandi salah.").assertIsDisplayed()
+        compose.onNode(mascot("Khawatir")).assertIsDisplayed()
+        // Welcome under the sheet is out of reach for TalkBack and for taps.
+        compose.onAllNodesWithText("Coba tanpa akun").assertCountEquals(1)
     }
 
     @Test fun signUpGrowsTheFormInPlaceAndChecksThePassword() {
         compose.onNodeWithText("Masuk dengan email").performScrollTo().performClick()
-        compose.onNodeWithText("Masuk ke Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
         compose.onNodeWithText("Nama").assertDoesNotExist()
         compose.onNode(hasText("Daftar") and isSelectable()).performClick()
-        compose.onNodeWithText("Buat akun Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Buat akun Tane").assertIsDisplayed()
+        // Nagi speaks from the sheet's edge and his note follows the field being filled.
+        compose.onNodeWithText("Halo, aku Nagi. Aku temani mengisi ini, satu per satu.").assertIsDisplayed()
+        compose.onNodeWithText("Nama").performClick()
+        compose.onNodeWithText("Nama ini aku pakai untuk menyapa. Nama panggilan juga boleh.").assertIsDisplayed()
         compose.onNodeWithText("Nama").performTextInput("Petani")
         compose.onNodeWithText("Email").performTextInput("grower@example.test")
         compose.onNodeWithText("Kata sandi").performTextInput("pendek")
-        compose.onNodeWithText("Menjaga sandi").assertIsDisplayed()
+        compose.onNode(mascot("Menjaga sandi")).assertExists()
+        compose.onNodeWithText("Aku tutup mata dulu. Pakai minimal 10 karakter, ya.").assertIsDisplayed()
         compose.onNodeWithText("Tambah 4 karakter lagi.").assertIsDisplayed()
         button("Buat akun").assertIsNotEnabled()
         compose.onNodeWithText("Kata sandi").performTextInput("-sekali")
@@ -90,12 +111,15 @@ class AuthFlowTest {
     @Test fun emailedCodeIsProtectedAndBackReturnsToTheForm() {
         state(AppState(auth = AuthStep.SignupCode, authEmail = "grower@example.test"))
         compose.onNodeWithText("Cek email Anda").assertIsDisplayed()
-        compose.onNodeWithText("Kami kirim kode 6 angka ke grower@example.test.").assertIsDisplayed()
+        compose.onNodeWithText("Aku kirim kode 6 angka ke grower@example.test.").assertIsDisplayed()
+        compose.onNode(mascot("Tenang")).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Kode verifikasi").performTextInput("123")
+        compose.onNode(mascot("Memperhatikan")).assertIsDisplayed()
         compose.onNodeWithContentDescription("Kode verifikasi").assertExists()
         compose.onNode(hasText("Kirim ulang", substring = true)).assertExists()
         assertTrue("an emailed code cannot be captured", secureFlag)
         compose.onNodeWithContentDescription("Kembali ke Daftar").performClick()
-        compose.onNodeWithText("Buat akun Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Buat akun Tane").assertIsDisplayed()
         compose.onNodeWithText("Email").assert(hasText("grower@example.test"))
         assertFalse(secureFlag)
     }
@@ -119,7 +143,7 @@ class AuthFlowTest {
         compose.onNodeWithContentDescription("Kembali ke Email").performClick()
         compose.onNodeWithText("Atur ulang kata sandi").assertIsDisplayed()
         compose.onNodeWithContentDescription("Kembali ke Masuk").performClick()
-        compose.onNodeWithText("Masuk ke Smart Agro").assertIsDisplayed()
+        compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
     }
 
     @Test fun lostAuthenticatorOffersAOneTimeRecoveryCode() {
@@ -134,14 +158,66 @@ class AuthFlowTest {
         compose.onNodeWithContentDescription("Kode autentikator").assertExists()
     }
 
-    @Test fun welcomeSheetShowsOnceAndIsRemembered() {
-        state(AppState(screen = Screen.Products, email = "grower@example.test", catalogLoaded = true, welcome = true))
-        compose.onNodeWithText("Smart Agro siap menemani pot Anda").assertIsDisplayed()
-        button("Mulai").performScrollTo().performClick()
-        compose.onNodeWithText("Smart Agro siap menemani pot Anda").assertDoesNotExist()
-        assertFalse(model.state.welcome)
-        // Robolectric keeps a separate SharedPreferences map on the Activity's Application wrapper; verify the Application the ViewModel actually reads.
-        assertTrue(model.getApplication<android.app.Application>().getSharedPreferences("smart-agro", 0).getBoolean("welcome-seen", false))
+    // Robolectric keeps a separate SharedPreferences map on the Activity's Application wrapper; use the one the ViewModel reads.
+    private val prefs get() = model.getApplication<android.app.Application>().getSharedPreferences("smart-agro", 0)
+
+    @Test fun aNewAccountMeetsNagiAndRitsuThenLandsOnToday() {
+        prefs.edit().putString("intro-for", "grower@example.test").apply()
+        state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "Petani Cabai", catalogLoaded = true))
+        compose.onNodeWithText("Halo, aku Nagi!").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Langkah 1 dari 5").assertExists()
+        // No tab bar and no "back" on the first step: the introduction is its own page.
+        compose.onNodeWithText("Kembali").assertDoesNotExist()
+        compose.onNodeWithText("Aktivitas").assertDoesNotExist()
+        button("Lanjut").performScrollTo().performClick()
+        compose.onNodeWithText("Aku Ritsu.").assertIsDisplayed()
+        button("Lanjut").performScrollTo().performClick()
+        compose.onNodeWithText("Aku panggil siapa?").assertIsDisplayed()
+        // The name comes from the account (Google's or the one typed on Daftar) and cannot be left empty.
+        compose.onNodeWithText("Nama").assert(hasText("Petani Cabai"))
+        compose.onNodeWithText("Nama").performTextReplacement("  ")
+        button("Lanjut").assertIsNotEnabled()
+        compose.onNodeWithText("Nama").performTextReplacement("Petani Cabai")
+        button("Kembali").performClick()
+        compose.onNodeWithText("Aku Ritsu.").assertIsDisplayed()
+        button("Lanjut").performScrollTo().performClick()
+        button("Lanjut").performScrollTo().performClick()
+        compose.onNodeWithText("Kalau tanah mulai kering, aku kabari.").assertIsDisplayed()
+        compose.mainClock.advanceTimeBy(4_000)   // Ritsu waters the sprout
+        button("Lanjut").performScrollTo().performClick()
+        compose.onNodeWithText("Siap, Petani!").assertIsDisplayed()
+        compose.onNodeWithText("Lewati").assertDoesNotExist()
+        button("Ke Hari ini").performScrollTo().performClick()
+        compose.runOnIdle { assertEquals(Screen.Products, model.state.screen) }
+        assertNull("finished once, never again", prefs.getString("intro-for", null))
+    }
+
+    @Test fun theIntroductionCanBeSkipped() {
+        prefs.edit().putString("intro-for", "grower@example.test").apply()
+        state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "Petani", catalogLoaded = true))
+        button("Lewati").performClick()
+        compose.runOnIdle { assertEquals(Screen.Products, model.state.screen) }
+        assertNull(prefs.getString("intro-for", null))
+    }
+
+    @Test fun aSwipeOnTheStageMovesBetweenStepsButNotPastAnEmptyName() {
+        prefs.edit().putString("intro-for", "grower@example.test").apply()
+        state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "", catalogLoaded = true))
+        val stage = compose.onNodeWithTag("intro-stage")
+        fun at(step: Int) = compose.onNodeWithContentDescription("Langkah $step dari 5").assertExists()
+        stage.performTouchInput { swipeLeft() }
+        at(2)
+        stage.performTouchInput { swipeRight() }
+        at(1)
+        stage.performTouchInput { swipeLeft() }
+        stage.performTouchInput { swipeLeft() }
+        at(3)
+        // No name yet: the stage only gives a little, then the camera slides back.
+        stage.performTouchInput { swipeLeft() }
+        at(3)
+        compose.onNodeWithText("Nama").performTextReplacement("Petani")
+        stage.performTouchInput { swipeLeft() }
+        at(4)
     }
 
     /** Review renders of the steps the emulator cannot reach without sending real email (debug talks to production). */
@@ -165,9 +241,57 @@ class AuthFlowTest {
         shot("$tag-3-2fa")
         state(AppState(auth = AuthStep.SignIn, authEmail = "grower@example.test", message = "Email ini sudah terdaftar. Silakan masuk."))
         shot("$tag-4-sudah-terdaftar")
-        state(AppState(screen = Screen.Products, email = "grower@example.test", catalogLoaded = true, welcome = true))
-        shot("$tag-5-sambutan")
+        state(AppState(auth = AuthStep.SignUp))
+        shot("$tag-5-daftar-nagi")
+        state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "Petani", catalogLoaded = true))
+        compose.mainClock.advanceTimeBy(2_000)
+        shot("$tag-6-perkenalan")
+        // 12a: the camera halfway to Ritsu, Ritsu reading the pot, the name sign, watering, ready.
+        compose.mainClock.autoAdvance = false
+        button("Lanjut").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(420)
+        shot("$tag-7a-kamera-tengah")
+        compose.mainClock.advanceTimeBy(1_700)
+        shot("$tag-7b-ritsu-membaca")
+        compose.mainClock.autoAdvance = true
+        button("Lanjut").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_600)
+        shot("$tag-8-papan-nama")
+        button("Lanjut").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(2_400)
+        shot("$tag-9-siram")
+        button("Lanjut").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(1_600)
+        shot("$tag-10-siap")
+        // 12b: a new account has no pots yet, so "Ke Hari ini" flies Nagi into Hari ini's brand mark, which he becomes.
+        compose.mainClock.autoAdvance = false
+        button("Ke Hari ini").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(380)
+        shot("$tag-11a-ke-logo")
+        compose.mainClock.advanceTimeBy(1_400)
+        shot("$tag-11b-logo")
+        // From Welcome into the practice garden: he flies to his perch on the tab bar and the cards come in under him.
+        compose.mainClock.autoAdvance = true
+        state(AppState(auth = AuthStep.Welcome))
+        compose.mainClock.advanceTimeBy(1_500)
+        compose.waitForIdle()
+        compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        listOf(160L, 300L, 300L, 1_200L).forEachIndexed { i, ms -> compose.mainClock.advanceTimeBy(ms); shot("$tag-12${'a' + i}-ke-tenggeran") }
+        compose.mainClock.autoAdvance = true
     }
+    // 12b: a start without the system's splash (as here) hands the stand-in leaf over after 1.5 s; it glides onto Nagi's
+    // caping on Welcome and becomes him, then Welcome's blocks come in.
+    private fun coldStart(tag: String) {
+        compose.mainClock.autoAdvance = false
+        listOf(1_400L, 300L, 200L, 200L, 300L, 1_000L).forEachIndexed { i, ms -> compose.mainClock.advanceTimeBy(ms); shot("$tag-buka-${'a' + i}") }
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().assertIsDisplayed()
+    }
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun coldStartLandsOnNagi() = coldStart("terang")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-mdpi")
+    @Test fun coldStartLandsOnNagiDark() = coldStart("gelap")
+
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun codePagesRenderLight() = codePages("terang")
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-mdpi")
     @Test fun codePagesRenderDark() = codePages("gelap")
@@ -189,10 +313,10 @@ class AuthFlowTest {
             val bounds = node.fetchSemanticsNode().boundsInRoot
             assertTrue("\"$text\" inside the screen: $bounds", bounds.left >= 0 && bounds.right <= 320)
         }
-        whole("Smart Agro")
+        whole("Tane")
         state(AppState(auth = AuthStep.SignIn))
-        whole("Masuk ke Smart Agro")
-        whole("Satu akun untuk pot, data sensor, dan poin Anda.")
+        whole("Masuk ke Tane")
+        whole("Satu akun untuk pot, data sensor, dan Sinar Anda.")
         state(AppState(auth = AuthStep.SignupCode, authEmail = "grower@example.test"))
         whole("Cek email Anda")
         val boxes = compose.onNodeWithContentDescription("Kode verifikasi").fetchSemanticsNode().boundsInRoot

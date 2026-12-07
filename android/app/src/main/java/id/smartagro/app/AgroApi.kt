@@ -149,7 +149,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
         val token = candidate.accessToken
         val id = factorId ?: request("/auth/v1/user", token=token, method="GET")
             .optJSONArray("factors")?.objects(30)?.firstOrNull { it.optString("factor_type")=="totp" && it.optString("status")=="verified" }?.id("id")
-            ?: throw ApiFailure("Aktifkan autentikator di Keamanan akun pada website sebelum menukar poin.")
+            ?: throw ApiFailure("Aktifkan autentikator di Keamanan akun pada website sebelum menukar Sinar.")
         val challenge = request("/auth/v1/factors/$id/challenge", token = token)
         val result = request("/auth/v1/factors/$id/verify", JSONObject().put("challenge_id", challenge.id("id")).put("code", code), token)
         check(if(pendingAtStart!=null) pending === pendingAtStart && session==null else pending==null && session === candidate) { "Proses masuk sudah berubah. Ulangi verifikasi." }
@@ -184,7 +184,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
         }
     }
     suspend fun rpc(name: String, body: JSONObject = JSONObject()): JSONObject {
-        require(name in setOf("ensure_my_account", "my_account_deletion", "request_account_deletion", "cancel_account_deletion", "my_avatar", "set_my_avatar", "clear_my_avatar", "my_products", "my_units", "my_unit_overview", "unit_measurements", "rename_my_unit", "archive_my_unit", "restore_my_unit", "place_my_device", "my_unit_history", "product_public_status", "reward_workspace", "reserve_my_reward", "cancel_my_redemption", "my_chain_proofs", "my_garden", "my_device_units", "unit_explanations", "add_my_site", "plant_in_my_slot", "switch_my_plant", "append_my_care_journal", "read_my_care_journal", "read_my_measurement_history", "compare_my_measurement_history", "security_workspace", "create_my_recovery_codes", "my_recovery_codes_status", "issue_activation_nonce", "create_transfer_offer", "cancel_transfer_offer", "accept_transfer", "open_ownership_recovery", "withdraw_ownership_recovery", "my_ownership_recoveries", "open_reward_appeal", "my_reward_cases", "energy_workspace", "set_slot_sharing", "share_my_cycle", "unshare_my_cycle", "community_knowledge", "my_overview", "my_alert_preferences", "set_my_alert_preferences", "my_watering_outlook", "my_unlogged_rises", "dismiss_my_rise", "my_unit_health", "set_my_slot_unit"))
+        require(name in setOf("ensure_my_account", "my_account_deletion", "request_account_deletion", "cancel_account_deletion", "my_avatar", "set_my_avatar", "clear_my_avatar", "my_products", "my_units", "my_unit_overview", "unit_measurements", "rename_my_unit", "archive_my_unit", "restore_my_unit", "place_my_device", "my_unit_history", "product_public_status", "reward_workspace", "reserve_my_reward", "cancel_my_redemption", "my_chain_proofs", "my_garden", "my_device_units", "unit_explanations", "add_my_site", "plant_in_my_slot", "switch_my_plant", "append_my_care_journal", "read_my_care_journal", "read_my_measurement_history", "compare_my_measurement_history", "security_workspace", "create_my_recovery_codes", "my_recovery_codes_status", "issue_activation_nonce", "create_transfer_offer", "cancel_transfer_offer", "accept_transfer", "open_ownership_recovery", "withdraw_ownership_recovery", "my_ownership_recoveries", "open_reward_appeal", "my_reward_cases", "energy_workspace", "set_slot_sharing", "share_my_cycle", "unshare_my_cycle", "community_knowledge", "my_overview", "my_alert_preferences", "set_my_alert_preferences", "my_watering_outlook", "my_unlogged_rises", "dismiss_my_rise", "my_unit_health", "set_my_slot_unit", "my_energy_summary", "published_profile_versions", "create_my_unit_once"))
         refresh()
         return request("/rest/v1/rpc/$name", body, session!!.accessToken)
     }
@@ -288,7 +288,7 @@ internal fun friendlyError(status: Int, json: JSONObject?): String {
         "invalid_image" to "Foto harus berupa gambar WebP, JPEG, atau PNG.",
         "avatar_too_large" to "Foto terlalu besar. Pilih foto lain.",
         "invalid_session" to "Sesi berakhir. Silakan masuk kembali.",
-        "mfa_required" to "Aktifkan 2FA di Keamanan akun pada website sebelum menukar poin.",
+        "mfa_required" to "Aktifkan 2FA di Keamanan akun pada website sebelum menukar Sinar.",
         "step_up_required" to "Masukkan kode autentikator terbaru, lalu konfirmasi kembali.",
         "security_hold" to "Ditahan 24 jam setelah kata sandi atau 2FA diubah, untuk melindungi akun dan produk Anda.",
         "limit_reached" to "Batas 10 reservasi dalam 24 jam sudah tercapai.",

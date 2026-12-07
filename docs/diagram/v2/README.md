@@ -1,4 +1,4 @@
-# Smart Agro — rancangan produk, revisi 2
+# Tane — rancangan produk, revisi 2
 
 Revisi 26 September 2026. Memasukkan klarifikasi pemilik proyek: dua varian produk, energi panel surya–baterai, identitas produk berbasis QR, blockchain, hadiah berkebun, AI dan maskot 2D, serta kontribusi pengetahuan terbuka.
 
@@ -79,6 +79,6 @@ Empat sumber PlantUML dirender dengan engine lokal; dua belas Mermaid lolos pars
 - [OWASP: Forgot Password](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html): prinsip token acak, sekali pakai, penyimpanan aman dan masa berlaku; diadaptasi untuk challenge aktivasi, bukan standar sertifikasi QR produk.
 - [OWASP: Cryptographic Storage](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html): minimisasi data, enkripsi dan pengelolaan kunci.
 - [PostgreSQL: Unique Indexes](https://www.postgresql.org/docs/current/indexes-unique.html): dasar batas unik untuk kepemilikan dan idempotensi.
-- [Texas Instruments BQ24650](https://www.ti.com/product/BQ24650): contoh kelas pengendali pengisian baterai dengan input surya dan MPPT; bukan keputusan memilih komponen ini untuk Smart Agro.
+- [Texas Instruments BQ24650](https://www.ti.com/product/BQ24650): contoh kelas pengendali pengisian baterai dengan input surya dan MPPT; bukan keputusan memilih komponen ini untuk Tane.
 
 Referensi web di atas dibaca pada 26 September 2026. Tidak ada klaim bahwa blockchain menjamin perangkat mustahil dikloning, data sensor benar, atau program hadiah pasti mengurangi emisi.

@@ -1,10 +1,10 @@
-# Uji bangku perangkat Smart Agro
+# Uji bangku perangkat Tane
 
 Panduan ini membuktikan bahwa satu ESP32 yang sudah dirakit benar-benar mengirim bacaan yang masuk akal ke aplikasi. Sejauh ini firmware baru terbukti bisa dikompilasi. Semua yang ada di bawah belum pernah diuji pada perangkat nyata.
 
 Kerjakan di meja dulu, belum di pot. Rakit sesuai tabel di [README](README.md#rakit-dan-kalibrasi-di-meja), lalu build, provisioning, dan upload sesuai [Build dan commissioning](README.md#build-dan-commissioning).
 
-**Alat:** multimeter, termometer biasa, segelas air, tanah kering, buffer pH 4,01 dan 6,86, router Wi-Fi 2,4 GHz, aplikasi Smart Agro (web live atau APK) dengan akun pemilik unit, kabel USB ke laptop.
+**Alat:** multimeter, termometer biasa, segelas air, tanah kering, buffer pH 4,01 dan 6,86, router Wi-Fi 2,4 GHz, aplikasi Tane (web live atau APK) dengan akun pemilik unit, kabel USB ke laptop.
 
 **Monitor serial:** 115200 baud. Kutipan pesan di bawah berasal langsung dari `smart_agro.ino`.
 

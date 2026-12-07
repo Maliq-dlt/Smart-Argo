@@ -5,7 +5,7 @@ Draf 23 November 2026 untuk paket `id.smartagro.app`. Pengelola perlu memeriksa 
 | Data/alur | Tujuan dan pilihan pengguna | Penerima atau penyimpanan |
 | --- | --- | --- |
 | Email, ID akun, identitas Google, nama tampilan, foto | Login dan profil. Nama/foto dapat diubah, foto opsional | Supabase Auth dan basis data, Google saat login Google |
-| Nomor perangkat/produk, kepemilikan, bacaan dan energi | Registrasi dan pemantauan alat | Backend Smart Agro di Supabase |
+| Nomor perangkat/produk, kepemilikan, bacaan dan energi | Registrasi dan pemantauan alat | Backend Tane (proyek Supabase `smart-agro`) |
 | Nama lokasi, koordinat kebun | Penataan kebun dan cuaca ketika lokasi diberikan | Server kebun, Open-Meteo menerima koordinat dibulatkan |
 | Jurnal, pertanyaan, siklus, data yang dibagikan | Riwayat, penjelasan dan berbagi atas tindakan pengguna | Backend, komunitas bila dibagikan, penyedia model bila diaktifkan |
 | Log akses dan peristiwa keamanan, sesi/MFA | Autentikasi, pencegahan penyalahgunaan, audit | Auth, log layanan, sesi terenkripsi di HP |

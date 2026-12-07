@@ -1,10 +1,18 @@
 package id.smartagro.app
 
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,11 +39,25 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.round
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -44,7 +66,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
@@ -62,6 +86,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 import java.time.LocalTime
 import kotlin.math.min
 
@@ -71,168 +98,200 @@ import kotlin.math.min
 private val EMAIL = Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")
 private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
 
-/** Welcome cover, email form, signup code and the two reset steps as one navigation stack; typed inputs survive revisiting. */
+/** What the open sign-in page asks of Nagi on the sheet: a face, and where his eyes point (-1 … 1) while something is typed. */
+private class MascotCue {
+    var face by mutableStateOf<Face?>(null)
+    var look by mutableStateOf<Float?>(null)
+}
+private val LocalMascotCue = staticCompositionLocalOf<MascotCue?> { null }
+
+/** The form field being filled, for what Nagi says about it. */
+internal enum class SignupField { None, Name, Email, Password, Confirm }
+
+/**
+ * Nagi on the Masuk/Daftar form: his face, and on Daftar what he says, from one place so the two always agree. The
+ * caping comes down for a password (lifted to peek while it is shown) before anything else; then a server error, a
+ * password that is short or does not match yet (once its field is left), a form ready to send, and a note per field.
+ */
+internal fun signupGuide(field: SignupField, shown: Boolean, error: Boolean, short: Boolean, mismatch: Boolean, ready: Boolean): Pair<Face, String> = when {
+    field == SignupField.Password || field == SignupField.Confirm -> when {
+        shown -> Face.Peek to "Aku tidak melihat, kok. Sembunyikan lagi kalau sudah."
+        field == SignupField.Confirm -> Face.Hidden to "Ketik sekali lagi, supaya tidak ada yang salah ketik."
+        else -> Face.Hidden to "Aku tutup mata dulu. Pakai minimal 10 karakter, ya."
+    }
+    error -> Face.Worried to "Ada yang belum beres. Lihat pesan di bawah, ya."
+    short -> Face.Worried to "Sandinya masih kurang panjang. Minimal 10 karakter."
+    mismatch -> Face.Worried to "Konfirmasi belum sama dengan sandi. Coba cek lagi."
+    ready -> Face.Happy to "Sudah lengkap! Tinggal tekan Buat akun."
+    field == SignupField.Name -> Face.Focus to "Nama ini aku pakai untuk menyapa. Nama panggilan juga boleh."
+    field == SignupField.Email -> Face.Focus to "Email dipakai untuk masuk, dan untuk memulihkan akun kalau lupa sandi."
+    else -> Face.Neutral to "Halo, aku Nagi. Aku temani mengisi ini, satu per satu."
+}
+private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+
+/**
+ * Signing in (signature move 2, first half). Welcome stays put; email sign-in, sign-up, the signup code and the two
+ * reset steps open in one sheet that rises over it while Welcome dims and its words fade. Nagi is one object over both,
+ * always peeking over an edge: Welcome's button panel, then the rising sheet once its edge reaches him; he rides that
+ * edge up, smaller, and keeps reacting to
+ * the form (eyes follow the email as it is typed, the caping comes down over his eyes for the password and lifts to
+ * peek when the password is shown, a worried face on an error, never a shake). Ritsu stays on Welcome. Dragging the sheet's top edge down carries it along;
+ * let go low enough and the sheet closes. Everything moves on the critically damped screen spring.
+ */
 @Composable internal fun AuthFlow(state: AppState, model: AgroViewModel, google: (() -> Unit)?) {
+    val p = palette
     val saved = rememberSaveableStateHolder()
-    val page = if (state.auth == AuthStep.SignUp) AuthStep.SignIn else state.auth
-    AnimatedContent(page, Modifier.fillMaxSize().background(palette.canvas), transitionSpec = { stack(targetState.ordinal > initialState.ordinal) },
-        label = "Langkah masuk") { step ->
-        saved.SaveableStateProvider(step.name) {
-            when (step) {
-                AuthStep.Welcome -> AuthWelcome(state, model, google)
-                AuthStep.SignIn, AuthStep.SignUp -> AuthForm(state, model, google)
-                AuthStep.SignupCode -> SignupCode(state, model)
-                AuthStep.ResetEmail -> ResetEmail(state, model)
-                AuthStep.ResetCode -> ResetCode(state, model)
+    val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+    val still = LocalReducedMotion.current
+    val open = state.auth != AuthStep.Welcome
+    val cue = remember { MascotCue() }
+    var cheer by remember { mutableIntStateOf(0) }
+    var happy by remember { mutableStateOf(false) }
+    LaunchedEffect(cheer) { if (cheer > 0) { happy = true; delay(1400); happy = false } }
+    // 0: Welcome alone; 1: the sheet is up. The page that was open stays in the sheet while it goes down.
+    val lift = remember { Animatable(if (open) 1f else 0f) }
+    LaunchedEffect(open) { if (still) lift.snapTo(if (open) 1f else 0f) else lift.animateTo(if (open) 1f else 0f, Motion.screen()) }
+    val sheetShown by remember { derivedStateOf { lift.value > .001f } }
+    val last = remember { arrayOf(AuthStep.SignIn) }
+    if (open) last[0] = if (state.auth == AuthStep.SignUp) AuthStep.SignIn else state.auth
+    var origin by remember { mutableStateOf(Offset.Zero) }
+    var welcomeSpot by remember { mutableStateOf<Rect?>(null) }
+    val beat = rememberWelcomeBeat(running = !open && !still)
+    // The launch mark lands on him (12b): peeking as the mark does, he lifts his caping a moment later.
+    val mark = LocalMarkTarget.current
+    var lifted by remember { mutableStateOf(mark?.flying != true) }
+    LaunchedEffect(Unit) { if (!lifted && mark != null) { snapshotFlow { mark.flying }.first { !it }; delay(650); lifted = true } }
+    val landing = !lifted
+    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).onGloballyPositioned { origin = it.positionInWindow() }) {
+        val width = constraints.maxWidth.toFloat()
+        val sheetTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 132.dp
+        val topPx = with(density) { sheetTop.toPx() }
+        val travel = constraints.maxHeight - topPx
+        val small = with(density) { Size(116.dp.toPx(), (116f / NAGI_RATIO).dp.toPx()) }
+        AuthWelcome(state, model, google, beat, fade = { lift.value }, onCheer = { cheer++ },
+            onMascotSpot = { welcomeSpot = it.translate(-origin) },
+            modifier = if (open) Modifier.clearAndSetSemantics { } else Modifier)
+        // Welcome dims under the sheet (an iOS page sheet), so the sheet's edge reads although both share the canvas color.
+        if (sheetShown) Box(Modifier.fillMaxSize().graphicsLayer { alpha = lift.value }.background(p.shadow))
+        if (open || sheetShown) Column(Modifier.fillMaxSize().padding(top = sheetTop)
+            .offset { IntOffset(0, ((1f - lift.value) * travel).roundToInt()) }
+            .consumeWindowInsets(WindowInsets.statusBars)
+            .shadow(18.dp, SheetShape, ambientColor = p.shadow, spotColor = p.shadow).clip(SheetShape).background(p.canvas)
+            // The sheet takes every touch on it, even on its empty parts, so none reaches Welcome's buttons underneath.
+            .pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent() } }) {
+            // The grabber: the sheet follows the finger down; a short or slow pull settles back up.
+            Box(Modifier.fillMaxWidth().height(26.dp).draggable(rememberDraggableState { dy ->
+                scope.launch { lift.snapTo((lift.value - dy / travel).coerceIn(0f, 1f)) }
+            }, Orientation.Vertical, enabled = !state.busy, onDragStopped = { velocity ->
+                if (lift.value < .78f || velocity > 1400f) model.authStep(AuthStep.Welcome) else lift.animateTo(1f, Motion.screen())
+            }), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(36.dp, 5.dp).clip(CircleShape).background(p.tertiary.copy(alpha = .45f)))
+            }
+            CompositionLocalProvider(LocalMascotCue provides cue) {
+                AnimatedContent(last[0], transitionSpec = { stack(targetState.ordinal > initialState.ordinal) }, label = "Langkah masuk") { step ->
+                    saved.SaveableStateProvider(step.name) {
+                        when (step) {
+                            AuthStep.Welcome, AuthStep.SignIn, AuthStep.SignUp -> AuthForm(state, model, google)
+                            AuthStep.SignupCode -> SignupCode(state, model)
+                            AuthStep.ResetEmail -> ResetEmail(state, model)
+                            AuthStep.ResetCode -> ResetCode(state, model)
+                        }
+                    }
+                }
             }
         }
+        // Where Nagi is, cut at NAGI_PEEK of his height by the edge in front of him: Welcome's button panel, then the rising
+        // sheet's edge once it passes that line. He stays as he is until the sheet reaches him, then shrinks to the sheet's
+        // size and moves to the middle while he rides it up.
+        fun frame(): Rect {
+            val home = welcomeSpot ?: Rect(Offset((width - small.width) / 2, topPx - small.height * NAGI_PEEK), small)
+            val homeEdge = home.top + home.height * NAGI_PEEK
+            val edge = topPx + (1f - lift.value) * travel
+            val k = ((homeEdge - edge) / (homeEdge - topPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val size = Size(home.width + (small.width - home.width) * k, home.height + (small.height - home.height) * k)
+            val left = home.left + ((width - size.width) / 2 - home.left) * k
+            return Rect(Offset(left, minOf(homeEdge, edge) - size.height * NAGI_PEEK), size)
+        }
+        Nagi(Modifier.offset { frame().topLeft.round() }.layout { measurable, _ ->
+            val f = frame()
+            val placeable = measurable.measure(Constraints.fixed(f.width.roundToInt(), f.height.roundToInt()))
+            layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+        }.nagiSeat("login").peeking(), interactive = true, look = if (open) cue.look else beat.noticed ?: beat.nagiLook,
+            face = if (open) cue.face ?: Face.Neutral else if (landing) Face.Peek else if (happy) Face.Happy else beat.nagiFace)
     }
 }
 
-/** Brand-first welcome cover: live local-time sky, layered terasering, Smart Agro mark, separate access actions, zero mascot. */
-@Composable private fun AuthWelcome(state: AppState, model: AgroViewModel, google: (() -> Unit)?) {
+/**
+ * Welcome (How We Feel pattern): the brand mark and a two-line serif title at the top, and the buttons on a raised panel
+ * where the thumb rests. Nagi peeks over that panel's edge, cut a little under his eyes as on the app icon, and Ritsu
+ * stands on the edge beside him. The launch mark lands on Nagi himself (the same cut); the rest rises in after it.
+ * No decorative icons: the pair carries the picture, and the only logo on a button is Google's own "G".
+ */
+@Composable private fun AuthWelcome(state: AppState, model: AgroViewModel, google: (() -> Unit)?, beat: WelcomeBeat, fade: () -> Float, onCheer: () -> Unit,
+                                     onMascotSpot: (Rect) -> Unit, modifier: Modifier = Modifier) {
     val p = palette
-    val localTime by produceState(LocalTime.now()) {
-        while (true) {
-            value = LocalTime.now()
-            delay(60_000L - value.second * 1_000L - value.nano / 1_000_000L)
-        }
-    }
-    val phase = timePhaseFor(localTime.hour)
     val configured = model.config.valid
-    Box(Modifier.fillMaxSize()) {
-        BotanicalSkyBackdrop(localTime, Modifier.fillMaxSize())
-        // Gentle readability veil so hero text stays crisp across all 4 local-time sky phases.
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0x380A1D16), Color(0x280A1D16), Color(0x880A1D16)),
-                    ),
-                ),
-        )
-        Column(
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(
-                Modifier.widthIn(max = 460.dp).fillMaxWidth().padding(top = 12.dp, bottom = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(Color(0x52091B14))
-                        .border(.75.dp, Color.White.copy(alpha = .24f), RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Icon(icon(phase.glyph), null, Modifier.size(16.dp), tint = Color(0xFFE7F5D8))
-                    Text(phase.greeting, style = T.footnote.copy(fontWeight = FontWeight.Medium), color = Color(0xFFF3F8F2))
+    val words = Modifier.graphicsLayer { alpha = 1f - fade() }
+    BoxWithConstraints(modifier.fillMaxSize().background(p.canvas)) {
+        val tall = maxHeight
+        // The screen height bounds the content *with* the system bars inside it; measured after the insets, the content grew
+        // by their height and "Coba tanpa akun" sat under the gesture handle (API 35, 2026-12-05).
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = tall)) {
+            Column(Modifier.statusBarsPadding().padding(horizontal = 24.dp).padding(top = 28.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    // The brand mark is a toy: a tap turns it and makes the mascot cheer, a drag pulls it and lets it glide home.
+                    BrandMark(Modifier.width(40.dp).reveal(0).leafPlay(onCheer))
+                    Text("Tane", Modifier.padding(start = 10.dp).reveal(0), style = T.headline, color = p.ink)
                 }
-                Spacer(Modifier.height(26.dp))
-                Box(
-                    Modifier
-                        .size(80.dp)
-                        .shadow(20.dp, RoundedCornerShape(22.dp), ambientColor = Color(0x80071A13), spotColor = Color(0x80071A13))
-                        .clip(RoundedCornerShape(22.dp))
-                        .border(1.dp, Color.White.copy(alpha = .28f), RoundedCornerShape(22.dp)),
-                ) {
-                    SmartAgroMark(Modifier.fillMaxSize())
-                }
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    "Smart Agro",
-                    Modifier.padding(horizontal = 12.dp).semantics { heading() },
-                    style = T.largeTitle.balanced(),
-                    color = Color(0xFFF7FBF6),
-                    textAlign = TextAlign.Center,
-                )
-                Text(
-                    "Pantau kelembapan, suhu, dan pH pot Anda dengan tenang.",
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp),
-                    style = T.subhead.balanced(),
-                    color = Color(0xFFE0ECE3),
-                    textAlign = TextAlign.Center,
-                )
+                Text("Tanaman sehat,\ntanpa menebak", Modifier.padding(top = 28.dp).reveal(0).then(words).semantics { heading() },
+                    style = T.largeTitle.balanced(), color = p.ink)
+                Text("Tane memberi tahu kapan pot perlu disiram.", Modifier.padding(top = 10.dp).reveal(1).then(words),
+                    style = T.body, color = p.secondary)
             }
-
-            Column(
-                Modifier
-                    .widthIn(max = 460.dp)
-                    .fillMaxWidth()
-                    .shadow(24.dp, RoundedCornerShape(30.dp), ambientColor = Color(0x55000000), spotColor = Color(0x55000000))
-                    .clip(RoundedCornerShape(30.dp))
-                    .background(p.cell)
-                    .border(.75.dp, p.separator, RoundedCornerShape(30.dp))
-                    .padding(horizontal = 18.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (!configured) {
-                    Banner(
-                        "Layanan akun belum tersedia pada versi aplikasi ini. Anda tetap bisa mencoba mode latihan.",
-                        Modifier.padding(bottom = 12.dp),
-                    )
+            // The free space between the words and the pair is the garden's sky (WelcomeGarden reaches up into it).
+            var sky by remember { mutableIntStateOf(0) }
+            Spacer(Modifier.weight(1f).heightIn(min = 32.dp).onSizeChanged { sky = it.height })
+            // AuthFlow draws Nagi over this spot, so the same Nagi can ride the sign-in sheet's edge. The spot is the part of
+            // him above the panel; he is reported whole, the rest hidden behind the panel. They stand in a small living
+            // garden; a soft light behind the pair lifts it off the hills in both appearances. Ritsu drops in once and stays,
+            // and waters the sprout beside him now and then (or when tapped).
+            val glow = if (p.dark) p.tint.copy(alpha = .14f) else p.raised   // dark: a faint green light, white would read grey
+            Box(Modifier.fillMaxWidth().then(words)) {
+                WelcomeGarden(beat, { sky.toFloat() }, Modifier.matchParentSize().reveal(1))
+                Row(Modifier.align(Alignment.BottomCenter).drawBehind {
+                    val center = Offset(size.width * .4f, size.height * .62f)
+                    val radius = size.width * .66f
+                    drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), center, radius), radius, center)
+                }, verticalAlignment = Alignment.Bottom) {
+                    Spacer(Modifier.width(212.dp).aspectRatio(NAGI_RATIO / NAGI_PEEK).onGloballyPositioned {
+                        val seen = it.boundsInWindow()
+                        onMascotSpot(Rect(seen.left, seen.top, seen.right, seen.top + seen.height / NAGI_PEEK))
+                    })
+                    Ritsu(Modifier.padding(start = 6.dp).width(58.dp).reveal(4, rise = (-56).dp), face = beat.ritsuFace, look = beat.ritsuLook,
+                        interactive = true, onTap = { beat.asks.trySend(Unit) }, tapLabel = "Minta Ritsu menyiram tunas")
+                    WaterSprout(beat, Modifier.padding(start = 2.dp).size(30.dp, 56.dp).reveal(4))
                 }
-                state.message?.let { msg ->
-                    Banner(msg, Modifier.padding(bottom = 12.dp), state.messageIsError)
+            }
+            // The panel fades in under Nagi as he lands, without rising, so his cut is on its edge from the first frame.
+            Column(Modifier.fillMaxWidth().reveal(0, rise = 0.dp).clip(SheetShape).background(p.raised).navigationBarsPadding()
+                .padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 12.dp)) {
+                Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).reveal(3).then(words)) {
+                    if (!configured) Banner("Akun belum tersedia di versi ini. Anda tetap bisa mencoba tanpa akun.", Modifier.padding(bottom = 12.dp))
+                    state.message?.let { Banner(it, Modifier.padding(bottom = 12.dp), state.messageIsError) }
+                    if (google != null) {
+                        BrandButton(if (state.busy) "Membuka Google…" else "Lanjut dengan Google", R.drawable.ic_google_g, google,
+                            Modifier.fillMaxWidth(), enabled = configured && !state.busy, busy = state.busy)
+                        TintedButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) },
+                            Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = !state.busy)
+                    } else {
+                        PrimaryButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) }, Modifier.fillMaxWidth(), enabled = !state.busy)
+                        TintedButton("Buat akun", { model.authStep(AuthStep.SignUp) }, Modifier.padding(top = 10.dp).fillMaxWidth(),
+                            enabled = !state.busy)
+                    }
+                    PlainButton("Coba tanpa akun", model::demo, Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
+                        enabled = !state.busy)
                 }
-                if (google != null) {
-                    PrimaryButton(
-                        if (state.busy) "Menghubungkan Google…" else "Lanjutkan dengan Google",
-                        google,
-                        Modifier.fillMaxWidth(),
-                        enabled = configured && !state.busy,
-                        busy = state.busy,
-                        path = PhosphorPaths.GoogleLogo,
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    TintedButton(
-                        "Masuk dengan email",
-                        { model.authStep(AuthStep.SignIn) },
-                        Modifier.fillMaxWidth(),
-                        enabled = !state.busy,
-                        path = PhosphorPaths.EnvelopeSimple,
-                    )
-                } else {
-                    PrimaryButton(
-                        "Masuk dengan email",
-                        { model.authStep(AuthStep.SignIn) },
-                        Modifier.fillMaxWidth(),
-                        enabled = !state.busy,
-                        path = PhosphorPaths.EnvelopeSimple,
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                TintedButton(
-                    "Buat akun",
-                    { model.authStep(AuthStep.SignUp) },
-                    Modifier.fillMaxWidth(),
-                    enabled = !state.busy,
-                    path = PhosphorPaths.PlusBold,
-                )
-                PlainButton(
-                    "Jelajahi mode latihan",
-                    model::demo,
-                    Modifier.padding(top = 6.dp),
-                    enabled = !state.busy,
-                    path = PhosphorPaths.Leaf,
-                )
-                Text(
-                    "Akun yang sama dengan website Smart Agro.",
-                    Modifier.padding(top = 4.dp, start = 12.dp, end = 12.dp),
-                    style = T.footnote.balanced(),
-                    color = p.secondary,
-                    textAlign = TextAlign.Center,
-                )
             }
         }
     }
@@ -249,26 +308,27 @@ private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
     var confirm by remember { mutableStateOf("") }
     var nameFocused by remember { mutableStateOf(false) }
     var emailFocused by remember { mutableStateOf(false) }
-    var secretFocused by remember { mutableStateOf(false) }
+    var passwordFocused by remember { mutableStateOf(false) }
+    var confirmFocused by remember { mutableStateOf(false) }
     val configured = model.config.valid
     val ready = configured && !state.busy && EMAIL.matches(email.trim()) &&
         if (signUp) name.isNotBlank() && password.length >= 10 && confirm == password else password.isNotEmpty()
-    val signUpPasswordIssue = signUp && ((password.isNotEmpty() && password.length < 10) || (confirm.isNotEmpty() && confirm != password))
-    val mascotMood = when {
-        secretFocused -> MascotMood.Shy
-        state.messageIsError && state.message != null -> MascotMood.Care
-        signUpPasswordIssue -> MascotMood.Care
-        ready -> MascotMood.Happy
-        emailFocused || nameFocused -> MascotMood.Reading
-        else -> MascotMood.Smile
+    var peeking by remember { mutableStateOf(false) }
+    val field = when {
+        passwordFocused -> SignupField.Password; confirmFocused -> SignupField.Confirm
+        nameFocused -> SignupField.Name; emailFocused -> SignupField.Email
+        else -> SignupField.None
     }
-    val mascotLabel = when {
-        secretFocused -> "Menjaga sandi"
-        state.messageIsError && state.message != null -> "Perlu diperiksa"
-        signUpPasswordIssue -> "Periksa sandi"
-        ready -> if (signUp) "Siap daftar" else "Siap masuk"
-        emailFocused || nameFocused -> "Mengamati"
-        else -> "Tenang"
+    // A mismatch counts once the confirmation is as long as the password, so Nagi does not frown at every letter typed.
+    val (face, line) = signupGuide(field, peeking, error = state.messageIsError && state.message != null,
+        short = signUp && password.isNotEmpty() && password.length < 10,
+        mismatch = signUp && confirm.length >= password.length && confirm.isNotEmpty() && confirm != password, ready = ready)
+    LocalMascotCue.current?.let { cue ->
+        SideEffect {
+            cue.face = face
+            cue.look = when { emailFocused -> min(1f, email.length / 32f) * 2f - 1f; nameFocused -> min(1f, name.length / 20f) * 2f - 1f; else -> null }
+        }
+        DisposableEffect(cue) { onDispose { cue.face = null; cue.look = null } }
     }
     val submit = {
         if (ready) {
@@ -283,23 +343,22 @@ private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Mascot(
-                    Modifier.padding(top = 4.dp).size(104.dp, 116.dp),
-                    mood = mascotMood,
-                    gaze = when {
-                        emailFocused -> min(1f, email.length / 32f)
-                        nameFocused -> min(1f, name.length / 20f)
-                        else -> .35f
-                    },
-                    interactive = true,
-                )
-                MascotPill(mascotMood, Modifier.padding(top = 2.dp), customLabel = mascotLabel)
-                AnimatedContent(signUp, transitionSpec = { fadeIn(tween(220)) togetherWith fadeOut(tween(220)) }, label = "Judul masuk") { up ->
-                    Text(if (up) "Buat akun Smart Agro" else "Masuk ke Smart Agro", Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp).semantics { heading() },
-                        style = T.title1.balanced(), color = p.ink, textAlign = TextAlign.Center)
+                // On Daftar the heading becomes Nagi speaking from the sheet's edge above it: his note changes with the field
+                // being filled. The words cross-fade; the bubble's height eases with them.
+                AnimatedContent(signUp, transitionSpec = { (fadeIn(tween(220, 60)) togetherWith fadeOut(tween(140))).using(SizeTransform(clip = false)) },
+                    label = "Kepala formulir") { speaking ->
+                    if (speaking) SpeechBubble(Modifier.padding(horizontal = 16.dp).fillMaxWidth()) {
+                        Text("Buat akun Tane", Modifier.semantics { heading() }, style = T.title1.balanced(), color = p.ink)
+                        AnimatedContent(line, transitionSpec = { fadeIn(tween(200, 40)) togetherWith fadeOut(tween(120)) }, label = "Kata Nagi") { said ->
+                            // One polite live region on the sheet: TalkBack reads Nagi's note when it changes.
+                            Text(said, Modifier.padding(top = 6.dp).semantics { liveRegion = LiveRegionMode.Polite }, style = T.subhead, color = p.secondary)
+                        }
+                    } else Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, bottom = 4.dp)) {
+                        Text("Masuk ke Tane", Modifier.semantics { heading() }, style = T.title1.balanced(), color = p.ink)
+                        Text("Satu akun untuk pot, data sensor, dan Sinar Anda.", Modifier.padding(top = 6.dp),
+                            style = T.subhead, color = p.secondary)
+                    }
                 }
-                Text("Satu akun untuk pot, data sensor, dan poin Anda.", Modifier.padding(start = 32.dp, end = 32.dp, top = 6.dp),
-                    style = T.subhead.balanced(), color = p.secondary, textAlign = TextAlign.Center)
                 Segmented(listOf("Masuk", "Daftar"), if (signUp) 1 else 0, { model.authStep(if (it == 1) AuthStep.SignUp else AuthStep.SignIn, email) },
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 14.dp))
                 Group {
@@ -311,28 +370,31 @@ private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
                         type = ContentType.Username + ContentType.EmailAddress, onFocus = { emailFocused = it }, enabled = !state.busy)
                     FieldRow("Kata sandi", password, { password = it.take(256) }, placeholder = if (signUp) "Minimal 10 karakter" else "Wajib diisi",
                         secure = true, type = if (signUp) ContentType.NewPassword else ContentType.Password, ime = if (signUp) ImeAction.Next else ImeAction.Done,
-                        onIme = if (signUp) null else submit, onFocus = { secretFocused = it }, enabled = !state.busy)
+                        onIme = if (signUp) null else submit, onFocus = { passwordFocused = it }, onShown = { peeking = it }, enabled = !state.busy)
                     Reveal(signUp) {
                         FieldRow("Konfirmasi", confirm, { confirm = it.take(256) }, placeholder = "Ketik ulang sandi", secure = true,
-                            type = ContentType.NewPassword, ime = ImeAction.Done, onIme = submit, onFocus = { secretFocused = it }, enabled = !state.busy)
+                            type = ContentType.NewPassword, ime = ImeAction.Done, onIme = submit, onFocus = { confirmFocused = it }, onShown = { peeking = it },
+                            enabled = !state.busy)
                     }
                 }
                 Reveal(signUp) { PasswordHint(password, confirm) }
                 if (!configured) Banner("Layanan akun belum tersedia pada versi aplikasi ini. Anda tetap bisa mencoba mode latihan.",
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
                 Message(state)
-                PrimaryButton(when { signUp && state.busy -> "Membuat akun…"; signUp -> "Buat akun"; state.busy -> "Memeriksa…"; else -> "Masuk" }, submit,
-                    Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(), enabled = ready || state.busy, busy = state.busy)
+                // Loading in place: the words change, the button keeps its size, no spinner.
+                PrimaryButton(when { signUp && state.busy -> "Membuat akun…"; signUp -> "Buat akun"; state.busy -> "Masuk…"; else -> "Masuk" }, submit,
+                    Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(), enabled = ready || state.busy, busy = state.busy,
+                    indicator = false)
                 Reveal(!signUp) {
                     PlainButton("Lupa kata sandi?", { model.authStep(AuthStep.ResetEmail, email) }, Modifier.padding(top = 4.dp), enabled = !state.busy)
                 }
                 if (google != null) {
                     OrDivider()
-                    TintedButton("Lanjut dengan Google", google, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), enabled = configured && !state.busy,
-                        path = PhosphorPaths.GoogleLogo)
+                    BrandButton("Lanjut dengan Google", R.drawable.ic_google_g, google, Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+                        enabled = configured && !state.busy)
                 }
-                PlainButton("Coba mode latihan", model::demo, Modifier.padding(top = 8.dp), enabled = !state.busy)
-                Text("Akun yang sama dengan website Smart Agro.", Modifier.padding(horizontal = 32.dp), style = T.footnote.balanced(), color = p.secondary,
+                PlainButton("Coba tanpa akun", model::demo, Modifier.padding(top = 8.dp), enabled = !state.busy)
+                Text("Akun yang sama dengan website Tane.", Modifier.padding(horizontal = 32.dp), style = T.footnote.balanced(), color = p.secondary,
                     textAlign = TextAlign.Center)
             }
         }
@@ -342,7 +404,20 @@ private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
 @Composable private fun SignupCode(state: AppState, model: AgroViewModel) {
     var code by remember { mutableStateOf("") }
     LaunchedEffect(state.message, state.messageIsError) { if (state.messageIsError) code = "" }
-    StepPage("Daftar", model::back, PhosphorPaths.EnvelopeSimple, "Cek email Anda", sentTo("Kami kirim kode 6 angka ke ", state.authEmail, "."), state.busy) {
+    // Nagi reads along as the digits come in, frets at a refused code, and is glad when all six are there.
+    LocalMascotCue.current?.let { cue ->
+        val face = when {
+            state.messageIsError && state.message != null -> Face.Worried
+            state.busy -> Face.Focus
+            code.length == 6 -> Face.Happy
+            code.isNotEmpty() -> Face.Focus
+            else -> Face.Neutral
+        }
+        SideEffect { cue.face = face; cue.look = if (code.isEmpty()) null else code.length / 6f * 2f - 1f }
+        DisposableEffect(cue) { onDispose { cue.face = null; cue.look = null } }
+    }
+    StepPage("Daftar", model::back, PhosphorPaths.EnvelopeSimple, "Cek email Anda", sentTo("Aku kirim kode 6 angka ke ", state.authEmail, "."), state.busy,
+        spoken = true) {
         CodeBoxes(code, { code = it; if (it.length == 6 && !state.busy) model.verifySignup(it) }, enabled = !state.busy)
         Message(state)
         PrimaryButton(if (state.busy) "Memeriksa…" else "Verifikasi", { model.verifySignup(code) }, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(),
@@ -433,33 +508,11 @@ private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
     }
 }
 
-/** Shown once after the first sign-in on this phone: three things the app does, like an iOS welcome sheet. */
-@Composable internal fun WelcomeSheet(onDone: () -> Unit) {
-    val p = palette
-    AgroSheet("Selamat datang", onDone) {
-        Text("Smart Agro siap menemani pot Anda", Modifier.fillMaxWidth().padding(start = 28.dp, end = 28.dp, top = 8.dp, bottom = 12.dp),
-            style = T.title2.balanced(), color = p.ink, textAlign = TextAlign.Center)
-        listOf(Triple(PhosphorPaths.Plant, "Tanaman sekilas", "Kelembapan, suhu, dan pH tiap pot, lengkap dengan langit dan cuaca setempat."),
-            Triple(PhosphorPaths.Sparkle, "Saran dengan alasan", "Kapan menyiram dan kenapa, dihitung dari data sensor pot Anda."),
-            Triple(PhosphorPaths.Medal, "Poin dari perawatan", "Kumpulkan poin dan tukar dengan hadiah di halaman Akun.")).forEach { (glyph, title, text) ->
-            Row(Modifier.fillMaxWidth().padding(horizontal = 28.dp, vertical = 12.dp).semantics(mergeDescendants = true) { },
-                horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                Icon(icon(glyph), null, Modifier.size(34.dp), tint = p.tint)
-                Column(Modifier.weight(1f)) {
-                    Text(title, style = T.headline, color = p.ink)
-                    Text(text, Modifier.padding(top = 2.dp), style = T.subhead, color = p.secondary)
-                }
-            }
-        }
-        PrimaryButton("Mulai", onDone, Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp).fillMaxWidth())
-    }
-}
-
 // ---------------------------------------------------------------- Parts
 
 /** A pushed step: back to [back], a symbol in a soft circle, a Fraunces title and a line of explanation. */
 @Composable private fun StepPage(back: String, onBack: () -> Unit, glyph: String, title: String, text: AnnotatedString?, busy: Boolean,
-                                 content: @Composable ColumnScope.() -> Unit) {
+                                 spoken: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val p = palette
     Column(Modifier.fillMaxSize().background(p.canvas)) {
         // The way back stays visible while a request runs; it just waits (no button that blinks away and back).
@@ -467,14 +520,23 @@ private val SPARE_CODE = Regex("[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}")
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Column(Modifier.widthIn(max = 480.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(Modifier.padding(top = 8.dp).size(64.dp).clip(CircleShape).background(p.soft), contentAlignment = Alignment.Center) {
+                // On the sign-in sheet Nagi already stands at the top; a symbol under him would say the same thing twice.
+                val onSheet = LocalMascotCue.current != null
+                if (!onSheet) Box(Modifier.padding(top = 8.dp).size(64.dp).clip(CircleShape).background(p.soft),
+                    contentAlignment = Alignment.Center) {
                     Icon(icon(glyph), null, Modifier.size(30.dp), tint = p.onSoft)
                 }
-                Text(title, Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp).semantics { heading() }, style = T.title1.balanced(), color = p.ink,
-                    textAlign = TextAlign.Center)
-                if (text != null) Text(text, Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 24.dp), style = T.subhead.balanced(),
-                    color = p.secondary, textAlign = TextAlign.Center)
-                else Spacer(Modifier.height(8.dp))
+                // A spoken step is Nagi talking from the sheet's edge, in his speech bubble.
+                if (spoken && onSheet) SpeechBubble(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 24.dp).fillMaxWidth()) {
+                    Text(title, Modifier.semantics { heading() }, style = T.title1.balanced(), color = p.ink)
+                    if (text != null) Text(text, Modifier.padding(top = 6.dp), style = T.subhead, color = p.secondary)
+                } else {
+                    Text(title, Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp).semantics { heading() }, style = T.title1.balanced(), color = p.ink,
+                        textAlign = TextAlign.Center)
+                    if (text != null) Text(text, Modifier.padding(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 24.dp), style = T.subhead.balanced(),
+                        color = p.secondary, textAlign = TextAlign.Center)
+                    else Spacer(Modifier.height(8.dp))
+                }
                 content()
             }
         }
@@ -516,7 +578,8 @@ private fun sentTo(before: String, email: String, after: String) =
  */
 @Composable internal fun FieldRow(label: String, value: String, onValue: (String) -> Unit, placeholder: String = "", secure: Boolean = false,
                                  keyboard: KeyboardType = KeyboardType.Text, ime: ImeAction = ImeAction.Next, onIme: (() -> Unit)? = null,
-                                 type: ContentType? = null, capitalize: Boolean = false, enabled: Boolean = true, singleLine: Boolean = true, onFocus: (Boolean) -> Unit = {}) {
+                                 type: ContentType? = null, capitalize: Boolean = false, enabled: Boolean = true, singleLine: Boolean = true, onFocus: (Boolean) -> Unit = {},
+                                 onShown: (Boolean) -> Unit = {}) {
     val p = palette
     val focus = LocalFocusManager.current
     var shown by remember { mutableStateOf(false) }
@@ -545,7 +608,7 @@ private fun sentTo(before: String, email: String, after: String) =
                     Box(Modifier.weight(1f)) { field() }
                 }
             })
-        if (secure) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { shown = !shown }
+        if (secure) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { shown = !shown; onShown(shown) }
             .semantics { contentDescription = if (shown) "Sembunyikan kata sandi" else "Tampilkan kata sandi" }, contentAlignment = Alignment.Center) {
             Icon(icon(if (shown) PhosphorPaths.EyeSlash else PhosphorPaths.Eye), null, Modifier.size(20.dp), tint = p.secondary)
         }

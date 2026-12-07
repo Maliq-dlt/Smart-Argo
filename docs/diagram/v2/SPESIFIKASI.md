@@ -1,4 +1,4 @@
-# Spesifikasi rancangan Smart Agro revisi 2
+# Spesifikasi rancangan Tane revisi 2
 
 Dokumen ini memisahkan kebutuhan pemilik proyek, usulan implementasi, dan batas kemampuan saat ini. Seluruh layanan produk fisik masih rancangan. Kode aplikasi tidak diubah oleh revisi diagram.
 

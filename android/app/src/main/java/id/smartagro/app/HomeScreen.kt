@@ -1,12 +1,16 @@
 package id.smartagro.app
 
-import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -14,119 +18,140 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import java.util.Locale
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
-private val COUNT = listOf("Tidak ada", "Satu", "Dua", "Tiga", "Empat", "Lima", "Enam", "Tujuh", "Delapan", "Sembilan")
-
-/** What a tile needs; computed once per plant so the list and the summary agree. */
-private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: Int?, val ref: Reference?, val health: Health) {
+private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: Int?, ref: Reference?, val health: Health) {
     val word = moistureWord(health.moisture, ref)
-    val needsLook = health.attention || word?.tone == Tone.Dry || word?.tone == Tone.Wet
 }
 
 /**
- * The Plants tab: one sentence on what needs a look, then a grid of small cut-away pots whose wet soil is the moisture
- * index. Plants that need a look come first. A tile opens the plant by growing into its stage.
+ * One pot on Hari ini (a sensor pot, or a garden plant without a device), with the words its focus card and its row share.
+ * A garden plant has no readings ([unitId] null), so it never asks for water by itself.
  */
+private class Pot(val id: String, val name: String, val siteId: String?, val attention: Attention, val wet: Boolean,
+                  val moisture: Double?, val at: Instant?, val species: Int, val day: Int?, val unitId: String?, val health: Health?,
+                  val open: () -> Unit) {
+    val words = if (unitId == null) "Tanpa sensor" else statusWords(attention, wet)
+}
+
+@Composable private fun toneOf(pot: Pot): Color = palette.let { p ->
+    when {
+        pot.unitId == null -> p.secondary
+        pot.attention == Attention.NeedsWater -> p.dryInk
+        pot.attention == Attention.Fine -> if (pot.wet) p.wetInk else p.okInk
+        else -> p.secondary
+    }
+}
+
+internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("id-ID"))
+
 @Composable internal fun PlantsHome(state: AppState, model: AgroViewModel) {
-    val p = palette
     val now = rememberNow()
-    var query by rememberSaveable { mutableStateOf("") }
-    var addingSite by rememberSaveable { mutableStateOf(false) }
     var plantingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
     var practice by rememberSaveable { mutableStateOf(false) }
-    val columns = if (LocalConfiguration.current.screenWidthDp / LocalDensity.current.fontScale < 300) 1 else 2
     val cycles = state.garden?.plants.orEmpty().filter { it.endedOn == null }
+    val sites = state.garden?.sites.orEmpty()
     val healths = state.units.associate { it.id to health(state, it, now) }
     val cards = state.units.map { u ->
         val cycle = cycles.firstOrNull { it.unitId == u.id }
         val species = cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(u.crop)
-        val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: 35.takeIf { state.demo }
+        val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: practiceDay(u.id).takeIf { state.demo }
         PlantCard(u, species, day, if (state.demo && species.curated) referenceFor(species.speciesId) else null, healths.getValue(u.id))
     }
-    val shown = cards.filter { c ->
-        listOf(c.unit.name, c.unit.crop, state.plantCode(c.unit), state.products.find { it.id == c.unit.productId }?.serial.orEmpty())
-            .any { it.contains(query.trim(), ignoreCase = true) }
-    }.sortedByDescending { it.needsLook }
-    val attention = cards.count { it.needsLook }
+    val pots = cards.map { c ->
+        val care = state.carePlants.firstOrNull { it.unitId == c.unit.id }?.let { careState(it, now) }
+        val ready = c.health.sensorStatuses[Sensor.Moisture] == SensorStatus.Ready
+        Pot(c.unit.id, c.unit.name, cycles.firstOrNull { it.unitId == c.unit.id }?.siteId, attentionOf(care, c.word, ready),
+            care == "above" || c.word?.tone == Tone.Wet, c.health.moisture, c.health.samples[Sensor.Moisture]?.at,
+            c.species.speciesId, c.day, c.unit.id, c.health) { model.openUnit(c.unit) }
+    } + cycles.filter { plant -> state.units.none { it.id == plant.unitId } }.map { plant ->
+        Pot("cycle-${plant.id}", plant.name, plant.siteId, Attention.Fine, false, null, null, plant.species,
+            ChronoUnit.DAYS.between(plant.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0), null, null) { model.openGarden(plant) }
+    }
+    val focus = pickFocus(pots, { it.attention }, state.selectedUnit?.id) { it.id }
+    // The focus pot's recent moisture, when its readings are loaded (it is the pot last opened); never a made-up line.
+    val trace = focus?.unitId?.takeIf { it == state.selectedUnit?.id }?.let { dayTrace(state.history) }
 
-    TitledScreen("Tanaman saya", accessory = if (state.demo) ({ PracticeCapsule({ practice = true }) }) else null, actions = {
-        if (!state.demo) BarButton(PhosphorPaths.PlusBold, "Tambah pot atau kebun", { addingSite = true }, enabled = !state.busy)
-        RefreshAction(state, model)
+    val loadingSince = model.overviewLoadingSince
+    val local = now.atZone(ZoneId.systemDefault())
+    // Hari ini opens with the day, not a section name; the brand mark is where the launch mark lands, and a toy after.
+    // No search and no folders here (spec 2026-12-05): the pots are few enough to read, grouped by where they stand.
+    TitledScreen(hello(local.hour, if (state.demo) "" else state.displayName), subtitle = DAY.format(local),
+        leading = { BrandMark(Modifier.width(34.dp).nagiSeat("brand", aroundMark = true).leafPlay()) },
+        // The wallet's quiet door (section 14): the Sinar balance beside the title once the program is on for the account.
+        accessory = if (state.demo) ({ PracticeCapsule({ practice = true }) })
+            else state.rewardBalance?.takeIf { it.active }?.let { b -> { SinarCapsule(b.available, { model.navigate(Screen.Rewards) }) } }, actions = {
+        if (loadingSince == null) RefreshAction(state, model)
     }) {
         notices(state)
         state.cachedAt?.let { at -> item(key = "offline-time") { Footnote("Offline · Terakhir diperbarui ${time(at)}") } }
-        if (!state.demo && state.carePlants.isNotEmpty()) item(key = "care-overview") {
-            SectionTitle("Perawatan tanaman")
-            Group {
-                state.carePlants.forEach { plant ->
-                    Cell(plant.name, subtitle = bandSourceLabel(plant.bandSource), value = careStateLabel(careState(plant, now)),
-                        chevron = plant.unitId != null, onClick = { state.units.find { it.id == plant.unitId }?.let(model::openUnit) })
+        // Loading: what was saved stays on screen with its own "Diukur … lalu"; only an empty screen says it is loading.
+        if (loadingSince != null) item(key = "overview-loading") {
+            if (pots.isEmpty()) Panel { Text("Memuat kondisi kebun…", style = T.headline, color = palette.ink) }
+            else Footnote("Memperbarui…")
+        }
+        if (focus != null) item(key = "focus") {
+            val pending = state.pendingCare?.takeIf { it.unitId == focus.unitId }
+            val measured = when {
+                pending != null -> "Siram dicatat"
+                focus.unitId == null -> "Belum ada sensor di pot ini"
+                state.demo -> "Data latihan"
+                focus.at == null -> "Menunggu kabar pertama"
+                else -> "Diukur " + ago(focus.at, now).replaceFirstChar { it.lowercase() }
+            }
+            val sentence = if (focus.unitId == null) "Catat siraman di jurnal tanaman."
+                else statusSentence(focus.attention, focus.wet, pots.all { it.attention == Attention.Fine }, focus.at?.let { time(it) })
+            // The floating Nagi talks about this pot while Hari ini is open.
+            LocalMascotSubject.current?.let { subject -> SideEffect { subject.value = focus.unitId } }
+            FocusCard(focus, sites.find { it.id == focus.siteId }?.name, sentence, measured, trace,
+                zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
+                when {
+                    pending != null -> PlainButton("Urungkan", model::undoCare, enabled = !state.pendingCareSending)
+                    focus.attention == Attention.NeedsWater && focus.unitId != null ->
+                        TintedButton("Sudah disiram", { model.recordCareWithUndo(focus.unitId, "watering", null) },
+                            enabled = !state.busy && state.pendingCare == null)
                 }
             }
         }
-        if (cards.isNotEmpty() || cycles.isNotEmpty()) item(key = "summary") {
-            Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 14.dp)) {
-                if (cards.isNotEmpty()) Text(when {
-                    attention > 0 -> "${COUNT.getOrNull(attention) ?: attention.toString()} tanaman perlu dilihat."
-                    cards.all { it.health.moisture == null } -> "Menunggu bacaan sensor."
-                    else -> "Tidak ada tanaman yang perlu dilihat."
-                }, style = T.title3, color = p.ink)
-                Text("${cycles.size.takeIf { state.garden != null } ?: state.units.size} tanaman · ${state.products.size} produk",
-                    style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
+        // The other pots, by where they stand; pots without a place are "Pot saya". The focus pot is not repeated, and a
+        // place with nothing left to list does not show.
+        val rest = pots.filter { it !== focus }
+        val groups = sites.map { site -> "site-${site.id}" to (site.name to rest.filter { it.siteId == site.id }) } +
+            ("mine" to ("Pot saya" to rest.filter { pot -> sites.none { it.id == pot.siteId } }))
+        groups.filter { (_, group) -> group.second.isNotEmpty() }.forEach { (key, group) ->
+            item(key = key) {
+                SectionTitle(group.first)
+                if (largeText()) Group(inset = 60.dp) { group.second.forEach { pot -> PotRow(pot) } }
+                else PotTiles(group.second)
             }
         }
-        if (cards.size > 6) item(key = "search") {
-            SearchField(query, { query = it.take(120) }, "Cari nama, kode, atau produk", Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp))
-        }
-        items(shown.chunked(columns), key = { row -> "units-" + row.joinToString { it.unit.id } }) { row ->
-            TileRow(columns == 2 && row.size < columns) {
-                row.forEach { c ->
-                    PlantTile(c.unit.name, state.plantCode(c.unit), c.species.speciesId, c.day, c.health.moisture, c.word, c.health.status, c.ref,
-                        Modifier.weight(1f), zoomKey = "unit-${c.unit.id}") { model.openUnit(c.unit) }
-                }
-            }
-        }
-        if (shown.isEmpty() && cards.isNotEmpty()) item(key = "no-match") { Footnote("Tidak ada tanaman yang cocok. Coba nama atau kode lain.") }
-
         state.garden?.let { garden ->
-            garden.sites.forEach { site ->
-                val plants = garden.plants.filter { it.siteId == site.id && it.endedOn == null }
-                item(key = "site-${site.id}") {
-                    SectionTitle(site.name) { Text(if (site.kind == "garden") "Kebun" else "Pot pribadi", style = T.subhead, color = p.secondary) }
-                }
-                items(plants.chunked(columns), key = { row -> "plants-" + row.joinToString { it.id } }) { row ->
-                    TileRow(columns == 2 && row.size < columns) {
-                        row.forEach { plant ->
-                            val h = plant.unitId?.let { healths[it] }
-                            val species = SpeciesCatalog.byCode(plant.species)
-                            val ref = species?.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
-                            PlantTile(plant.name, "${plant.tag} · ${plant.zone}", plant.species,
-                                ChronoUnit.DAYS.between(plant.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0), h?.moisture,
-                                if (h != null) moistureWord(h.moisture, ref) else null, h?.status ?: "Belum ada sensor", ref.takeIf { h != null },
-                                Modifier.weight(1f)) { model.openGarden(plant) }
-                        }
-                    }
-                }
-            }
             val openSlots = garden.slots.filter { slot -> garden.plants.none { it.slotId == slot.id && it.endedOn == null } }
             if (openSlots.isNotEmpty()) item(key = "empty-slots") {
                 SectionTitle("Zona siap ditanami")
                 Group {
                     openSlots.forEach { slot ->
                         val siteName = garden.sites.find { it.id == slot.siteId }?.name.orEmpty()
-                        Cell(slot.name, subtitle = "$siteName · Ketuk untuk mulai tanam", glyph = PhosphorPaths.PlusBold, glyphColor = p.tint,
+                        Cell(slot.name, subtitle = "$siteName · Ketuk untuk mulai tanam", glyph = PhosphorPaths.PlusBold, glyphColor = palette.tint,
                             enabled = !state.busy, onClick = { plantingSlotId = slot.id })
                     }
                 }
@@ -138,47 +163,194 @@ private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: 
             SectionTitle("Produk tanpa tanaman")
             Group { bare.forEach { product -> Cell("${product.label} · ${product.serial}", subtitle = "Belum ada tanaman", enabled = !state.busy, onClick = { model.select(product) }) } }
         }
-        if (state.products.isEmpty() && state.garden?.sites.isNullOrEmpty() && state.catalogLoaded && !state.busy) item(key = "empty") {
-            EmptyState("Belum ada produk terhubung", "Aktifkan pot Smart Agro atau tambah kebun manual untuk mulai.",
-                if (state.demo) "Akhiri latihan" else "Kelola produk & QR") { if (state.demo) model.logout() else model.navigate(Screen.ManageProducts) }
+        if (state.products.isEmpty() && sites.isEmpty() && state.catalogLoaded && !state.busy) item(key = "empty") {
+            EmptyState("Siapkan pot pertama", "Hubungkan pot Tane, atau catat tanaman di kebun tanpa sensor.",
+                if (state.demo) "Akhiri latihan" else "Hubungkan pot") { if (state.demo) model.logout() else model.navigate(Screen.ManageProducts) }
         }
     }
 
-    if (addingSite) AddSiteSheet(state, model) { addingSite = false }
     state.garden?.slots?.find { it.id == plantingSlotId }?.let { slot -> PlantSlotSheet(slot, state, model) { plantingSlotId = null } }
     if (practice) PracticeSheet({ practice = false; model.logout() }) { practice = false }
 }
 
-@Composable private fun TileRow(padEmptyHalf: Boolean, content: @Composable RowScope.() -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        content()
-        if (padEmptyHalf) Spacer(Modifier.weight(1f))
+/**
+ * The pot that needs a look first, on a small stage: its name, place and moisture on the left; the plant on the right, a
+ * render in a soft light that sways in a light breeze and leans when brushed sideways. Under it one plain sentence (which
+ * carries the state; no small status label above the name), its temperature and pH, its recent moisture as thin bars when
+ * the readings are loaded, and at most one action. A tap on the card opens the pot. Nagi floats over the tab bar instead
+ * of standing here (owner, 2026-12-06): on the card nothing told that he could be tapped.
+ */
+@Composable private fun FocusCard(pot: Pot, place: String?, sentence: String, measured: String, trace: DayTrace?, zoomKey: String?,
+                                  onOpen: () -> Unit, action: @Composable RowScope.() -> Unit) {
+    val p = palette
+    val shape = RoundedCornerShape(28.dp)
+    val compact = LocalDensity.current.fontScale > 1.35f || LocalConfiguration.current.screenWidthDp < 380
+    val render = renderFor(pot.species, pot.day)
+    val sway = rememberSway()
+    val plantWidth = if (compact) 132.dp else 168.dp
+    val glow = p.soft
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).arrive()
+        .then(if (zoomKey == null) Modifier else Modifier.zoom(zoomKey))
+        .clip(shape).background(p.cell).clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().drawBehind {
+            // A soft light behind the plant, so the photograph stands on the card as on a small stage.
+            val radius = plantWidth.toPx() * .8f
+            val c = Offset(size.width - 8.dp.toPx() - plantWidth.toPx() / 2, size.height - plantWidth.toPx() * .62f)
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .75f), glow.copy(alpha = 0f)), c, radius), radius, c)
+        }) {
+            Column(Modifier.padding(start = 20.dp, top = 18.dp, end = plantWidth + 12.dp, bottom = 16.dp)) {
+                Text(pot.name, Modifier.semantics { heading() }, style = T.title2, color = p.ink)
+                place?.let { Text(it, style = T.subhead, color = p.secondary) }
+                if (pot.unitId != null) RollingPercent(pot.moisture, Modifier.padding(top = 12.dp))
+            }
+            val plant = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).width(plantWidth).height(plantWidth * 1.18f)
+                .nagiInterest("pot-${pot.id}")
+            if (render != null) PlantStage(render, plant.brushes(sway, tap = false), sway, breeze = true,
+                dryness = referenceFor(pot.species)?.let { r -> pot.moisture?.let { m -> ((r.low + 10 - m) / 20).toFloat().coerceIn(0f, 1f) } } ?: 0f)
+            else PlantScene(plant, onion = pot.species == 2, speciesId = pot.species, day = pot.day, moisture = pot.moisture, cutaway = true)
+        }
+        Text(sentence, Modifier.padding(horizontal = 20.dp), style = T.body, color = p.ink)
+        val h = pot.health
+        if (h != null && (h.temperature != null || h.ph != null)) {
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(Modifier.padding(horizontal = 20.dp).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                h.temperature?.let { ReadingChip(PhosphorPaths.Thermometer, valueWithUnit(Sensor.Temperature, it), sensorColor(Sensor.Temperature), "Suhu tanah") }
+                h.ph?.let { ReadingChip(PhosphorPaths.Flask, valueWithUnit(Sensor.Ph, it), sensorColor(Sensor.Ph), "Keasaman tanah") }
+            }
+        }
+        trace?.let { DayBars(it, toneOf(pot), Modifier.padding(horizontal = 20.dp).padding(top = 14.dp)) }
+        if (largeText()) Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)) {
+            Text(measured, style = T.footnote, color = p.secondary)
+            Row(Modifier.padding(top = 6.dp), content = action)
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text(measured, Modifier.weight(1f), style = T.footnote, color = p.secondary)
+            action()
+        }
     }
 }
 
-/** A plant tile: the mini pot and its code, the name, the status word, and a compact moisture tape when there is a reference. */
-@Composable private fun PlantTile(name: String, tag: String, speciesId: Int, day: Int?, moisture: Double?, word: Word?, fallback: String,
-                                  ref: Reference?, modifier: Modifier, zoomKey: String? = null, onClick: () -> Unit) {
+/** One reading in a capsule: the sensor's glyph in its color, then the value. */
+@Composable private fun ReadingChip(glyph: String, text: String, color: Color, label: String) {
     val p = palette
-    val haptics = rememberHaptics()
-    val source = remember { MutableInteractionSource() }
-    val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .97f else 1f, Springs.snappy(), label = "Tekan ubin")
-    val status = word?.text ?: fallback
-    Column(modifier.graphicsLayer { scaleX = scale; scaleY = scale }.then(if (zoomKey != null) Modifier.zoom(zoomKey) else Modifier)
-        .clip(RoundedCornerShape(22.dp)).background(p.cell).clickable(source, null, role = Role.Button) { haptics.press(); onClick() }
-        .padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 14.dp)
-        .semantics(mergeDescendants = true) { stateDescription = moisture?.let { "${Sensor.Moisture.label} ${formatValue(Sensor.Moisture, it)} dari 100" } ?: "" }) {
-        Row(verticalAlignment = Alignment.Top) {
-            MiniPot(speciesId, day, moisture, Modifier.offset(x = (-8).dp, y = (-6).dp))
-            // The code takes what the pot leaves, so a one-column grid at large text keeps "T-CASE2" on one line.
-            Text(tag, style = T.caption.copy(fontWeight = FontWeight.SemiBold), color = p.secondary, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.End, modifier = Modifier.weight(1f).padding(start = 4.dp, top = 4.dp))
+    Row(Modifier.clip(CircleShape).background(p.fill).padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
+        .clearAndSetSemantics { contentDescription = "$label $text" }, verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon(glyph), null, Modifier.size(15.dp), tint = color)
+        Text(text, Modifier.padding(start = 6.dp), style = T.subhead, color = p.ink)
+    }
+}
+
+/** The pots of one place, two to a row. */
+@Composable private fun PotTiles(pots: List<Pot>) {
+    Column(Modifier.padding(horizontal = 16.dp).arrive(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        pots.chunked(2).forEach { pair ->
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                pair.forEach { PotTile(it, Modifier.weight(1f)) }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
+            }
         }
-        Text(name, style = T.headline, color = p.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(status, style = T.subhead.copy(fontWeight = FontWeight.Medium), color = word?.let { toneColor(it.tone) } ?: p.secondary,
-            modifier = Modifier.padding(top = 2.dp))
-        if (ref != null) MeasureTape(moisture, MoistureScale, ref.low..ref.wet, "Pita kelembapan, rentang acuan ${ref.low.toInt()} sampai ${ref.wet.toInt()}",
-            Modifier.padding(top = 10.dp), compact = true)
+    }
+}
+
+/**
+ * A pot as a tile: its photograph (still; only the focus plant moves) in a soft light, its name, and its state in a word
+ * and the moisture. A tap opens it.
+ */
+@Composable private fun PotTile(pot: Pot, modifier: Modifier = Modifier) {
+    val p = palette
+    val tone = toneOf(pot)
+    val render = renderFor(pot.species, pot.day)
+    val glow = p.soft
+    Column(modifier.nagiInterest("pot-${pot.id}").pressFeedback().clip(RoundedCornerShape(24.dp)).background(p.cell)
+        .clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = pot.open)) {
+        Box(Modifier.fillMaxWidth().height(132.dp).drawBehind {
+            val radius = size.minDimension * .62f
+            val c = Offset(size.width / 2, size.height * .62f)
+            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .6f), glow.copy(alpha = 0f)), c, radius), radius, c)
+        }, contentAlignment = Alignment.BottomCenter) {
+            if (render != null) PlantStage(render, Modifier.fillMaxSize().padding(top = 10.dp, bottom = 2.dp))
+            else PlantScene(Modifier.size(108.dp), onion = pot.species == 2, speciesId = pot.species, day = pot.day, moisture = pot.moisture, cutaway = true)
+        }
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {
+            Text(pot.name, style = T.headline, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(pot.words, Modifier.weight(1f), style = T.subhead, color = tone, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                pot.moisture?.let { Text("${it.roundToInt()}%", style = T.subhead, color = p.secondary) }
+            }
+        }
+    }
+}
+
+/**
+ * The moisture as "42%" in the serif, then "lembap". It rolls to each new reading on the screen spring (from zero when it
+ * arrives with the screen), never past it; TalkBack hears the value once, not every step.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable internal fun RollingPercent(value: Double?, modifier: Modifier = Modifier) {
+    val p = palette
+    // From zero when it arrives with the screen: on a signature move, or with Nagi's flight to Hari ini (12b).
+    val flight = LocalNagiFlight.current
+    val arriving = remember { flight != null && flight.landed < flight.plan }
+    val entering = LocalEntrance.current || arriving
+    val still = LocalReducedMotion.current
+    val shown = remember { Animatable(if (entering && !still) 0f else (value ?: 0.0).toFloat()) }
+    LaunchedEffect(value) {
+        val to = (value ?: return@LaunchedEffect).toFloat()
+        if (still) shown.snapTo(to) else { if (entering) delay(420); shown.animateTo(to, Motion.screen()) }
+    }
+    val spoken = value?.let { "${it.roundToInt()} persen lembap" } ?: "Belum ada bacaan lembap"
+    // FlowRow keeps "lembap" intact as one word on narrow focus cards instead of breaking mid-word ("lemb/ap", section 15).
+    FlowRow(modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(0.dp), itemVerticalAlignment = Alignment.Bottom) {
+        Text(if (value == null) "—" else "${shown.value.roundToInt()}%", style = T.largeTitle.copy(fontSize = capped(56), lineHeight = capped(60)),
+            color = p.ink, maxLines = 1, softWrap = false)
+        if (value != null) Text("lembap", Modifier.padding(bottom = 9.dp), style = T.callout, color = p.secondary, maxLines = 1, softWrap = false)
+    }
+}
+
+/** A pot in its place's list: a small moisture ring, the name, and one or two words in the tone of its state. */
+@Composable private fun PotRow(pot: Pot) {
+    val tone = toneOf(pot)
+    // At very large text the words go under the name, so the name keeps the row's width instead of breaking letter by letter.
+    val stacked = largeText()
+    Cell(pot.name, onClick = pot.open, subtitle = pot.words.takeIf { stacked },
+        leading = { MoistureRing(pot.moisture, size = 30.dp, stroke = 4.dp, color = tone) },
+        trailing = if (stacked) null else { { Text(pot.words, style = T.subhead, color = tone) } })
+}
+
+/**
+ * The focus card's recent moisture: thin bars on a shared baseline, the newest in the pot's tone and the rest softer,
+ * with "24 jam" (or "Sejak 07.00" when the readings span less) beside them. They grow once from the left on the screen's
+ * first show (600 ms), then simply follow the data. An empty slice keeps its place as a dot.
+ */
+@Composable private fun DayBars(trace: DayTrace, tone: Color, modifier: Modifier = Modifier) {
+    val p = palette
+    val still = LocalReducedMotion.current
+    val grow = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(Unit) { grow.animateTo(1f, tween(600, easing = Motion.Emphasized)) }
+    val values = trace.values
+    val known = values.filterNotNull()
+    val label = if (trace.fullDay) "24 jam" else "Sejak ${hhmm(trace.from)}"
+    val spoken = "Kelembapan ${label.lowercase()}: terendah ${known.min().roundToInt()}%, tertinggi ${known.max().roundToInt()}%"
+    Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.Bottom) {
+        Canvas(Modifier.weight(1f).height(34.dp)) {
+            val n = values.size
+            val gap = 3.dp.toPx()
+            val bar = ((size.width - gap * (n - 1)) / n).coerceAtMost(9.dp.toPx())
+            val step = if (n > 1) (size.width - bar) / (n - 1) else 0f
+            values.forEachIndexed { i, v ->
+                val x = i * step
+                // Left to right: each bar starts a little after the one before it and takes a fifth of the time to grow.
+                val f = ((grow.value * (n + 4) - i) / 4f).coerceIn(0f, 1f)
+                if (v == null) drawCircle(p.separator, 1.5.dp.toPx(), Offset(x + bar / 2, size.height - 1.5.dp.toPx()))
+                else {
+                    val h = (v / 100.0).toFloat().coerceIn(.08f, 1f) * size.height * f
+                    drawRoundRect(if (i == n - 1) tone else tone.copy(alpha = .38f), Offset(x, size.height - h), Size(bar, h),
+                        CornerRadius(bar / 2))
+                }
+            }
+        }
+        Text(label, Modifier.padding(start = 12.dp), style = T.footnote, color = p.secondary)
     }
 }

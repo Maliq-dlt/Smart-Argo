@@ -1,4 +1,4 @@
-# API perawatan Smart Agro untuk web dan Android
+# API perawatan Tane untuk web dan Android
 
 Setelah sesi aktif dan `ensure_my_account` berhasil, gunakan `POST /rest/v1/rpc/<nama>` dengan JSON, `apikey` publik dan token pengguna di `Authorization: Bearer …`. Periksa `ok` pada hasil RPC. Kode `unauthorized` berarti sesi sudah tidak berlaku, `account_required` berarti akun belum dibuat, dan `unit_unavailable` berarti unit tidak tersedia bagi pengguna. Semua waktu peristiwa memakai ISO 8601 dengan offset.
 

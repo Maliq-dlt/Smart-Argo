@@ -9,12 +9,14 @@ const sdk = process.env.ANDROID_SDK_ROOT ?? join(process.env.LOCALAPPDATA ?? '',
 const adbPath = join(sdk, 'platform-tools', process.platform === 'win32' ? 'adb.exe' : 'adb');
 const out = process.argv[2] ?? join(import.meta.dirname, '..', '.tmp', 'shots');
 mkdirSync(out, { recursive: true });
-const adb = (...args) => execFileSync(adbPath, args, { encoding: 'latin1', maxBuffer: 64 << 20 });
+// A hung uiautomator dump (seen on API 35) must not stall the tour: every call gives up after 30 s.
+const adb = (...args) => execFileSync(adbPath, args, { encoding: 'latin1', maxBuffer: 64 << 20, timeout: 30_000 });
+const dumped = () => { try { return adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml').includes('dumped'); } catch { return false; } };
 const sleep = ms => new Promise(done => setTimeout(done, ms));
 
 function nodes() {
   // A dump taken mid-animation can fail ("null root node") and leave the previous file behind; retry until it is fresh.
-  for (let i = 0; i < 8 && !adb('shell', 'uiautomator', 'dump', '/sdcard/ui.xml').includes('dumped'); i++) execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},400)']);
+  for (let i = 0; i < 8 && !dumped(); i++) execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},400)']);
   const xml = Buffer.from(adb('exec-out', 'cat', '/sdcard/ui.xml'), 'latin1').toString('utf8');
   return [...xml.matchAll(/<node [^>]*>/g)].map(([tag]) => {
     const attr = name => tag.match(new RegExp(` ${name}="([^"]*)"`))?.[1] ?? '';
@@ -24,7 +26,7 @@ function nodes() {
 }
 async function tap(label, { scrolls = 6 } = {}) {
   for (let i = 0; i <= scrolls; i++) {
-    const hit = nodes().find(n => (n.text === label || n.desc === label || n.text.startsWith(label)) && (n.y < 1900 || ['Aktivitas', 'Akun', 'Coba mode latihan', 'Jelajahi mode latihan', 'Masuk dengan email', 'Simpan'].includes(label)));
+    const hit = nodes().find(n => (n.text === label || n.desc === label || n.text.startsWith(label)) && (n.y < 1900 || ['Aktivitas', 'Akun', 'Coba tanpa akun', 'Masuk dengan email', 'Simpan'].includes(label)));
     if (hit) { adb('shell', 'input', 'tap', hit.x, hit.y); await sleep(1200); return; }
     adb('shell', 'input', 'swipe', '540', '1700', '540', '900', '400'); await sleep(700);
   }
@@ -39,6 +41,7 @@ const scroll = async () => { adb('shell', 'input', 'swipe', '540', '1800', '540'
 
 async function tour(tag) {
   adb('shell', 'am', 'force-stop', 'id.smartagro.app');
+  adb('shell', 'pm', 'clear', 'id.smartagro.app'); // Welcome again, and Tampilan back to Otomatis
   adb('shell', 'am', 'start', '-n', 'id.smartagro.app/.MainActivity'); await sleep(3500);
   // Signed-out pages only: nothing is submitted, because the debug build talks to the production backend.
   await shot(`${tag}-00-awal`);
@@ -47,8 +50,8 @@ async function tour(tag) {
   await tap('Masuk'); await tap('Lupa kata sandi?'); await shot(`${tag}-00c-lupa-sandi`);
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(1200);
   // A tap during the first frames can be lost, so retry until the plants screen is there.
-  for (let attempt = 0; attempt < 4 && !nodes().some(n => n.text === 'Tanaman saya'); attempt++) {
-    await tap('Coba mode latihan'); // scrolls the sign-in page when the button is below the fold
+  for (let attempt = 0; attempt < 4 && !nodes().some(n => /^Selamat (pagi|siang|sore|malam)$/.test(n.text)); attempt++) {
+    await tap('Coba tanpa akun'); // scrolls the Welcome panel when the button is below the fold
     await sleep(2800);
   }
   await shot(`${tag}-01-tanaman`);
@@ -63,10 +66,11 @@ async function tour(tag) {
   await scroll(); await shot(`${tag}-04-detail-akhir`);
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(1200);
   await tap('Aktivitas'); await shot(`${tag}-05-aktivitas`);
-  await tap('Indeks lembap'); await shot(`${tag}-05a-grafik`);
+  await tap('Kelembapan'); await shot(`${tag}-05a-grafik`);
   adb('shell', 'input', 'keyevent', 'KEYCODE_BACK'); await sleep(1200);
   await scroll(); await shot(`${tag}-06-aktivitas-jurnal`);
   await tap('Akun'); await shot(`${tag}-07-akun`);
+  await scroll(); await shot(`${tag}-07b-akun-bawah`);
 }
 
 const theme = mode => adb('shell', 'cmd', 'uimode', 'night', mode);

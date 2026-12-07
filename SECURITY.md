@@ -1,6 +1,6 @@
 # Security
 
-Smart Agro is a prototype and has not had an external security review. A hosted backend (Supabase) serves the public demo and the live app and holds real sign-ups, so the rules below apply to it.
+Tane is a prototype and has not had an external security review. A hosted backend (Supabase) serves the public demo and the live app and holds real sign-ups, so the rules below apply to it.
 
 Last checked against the code: 2026-11-16.
 

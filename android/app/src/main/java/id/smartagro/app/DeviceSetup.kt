@@ -13,7 +13,20 @@ import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -47,7 +60,7 @@ internal suspend fun setupPost(network: Network, path: String, values: Map<Strin
         if (path == "/api/calibration") connection.setRequestProperty("X-Smart-Agro-Setup", "1")
         connection.doOutput = true
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        check(connection.responseCode == 200) { "Perangkat menolak permintaan (${connection.responseCode}). Periksa probe dan ulangi." }
+        check(connection.responseCode == 200) { "Alat menolak permintaan (${connection.responseCode}). Periksa sensor dan ulangi." }
         val response = connection.inputStream.bufferedReader().use { it.readText() }
         if (path == "/save") {
             check(response.contains("Tersimpan")) { "Wi-Fi belum dikonfirmasi tersimpan." }
@@ -105,11 +118,11 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = wi
         }
         release()
         busy = true
-        message = "Setujui sambungan Wi-Fi perangkat pada dialog Android."
+        message = "Setujui sambungan ke alat di dialog Android."
         val listener = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(value: Network) { if (callback !== this) return; network = value; busy = false; step = 1; labelPassword = ""; message = null }
-            override fun onUnavailable() { if (callback !== this) return; busy = false; message = "Sambungan tidak tersedia atau dibatalkan. Aktifkan mode setup dan coba lagi." }
-            override fun onLost(value: Network) { if (callback !== this) return; if (network == value) { network = null; busy = false; if (step != 4) { step = 0; message = "Sambungan setup terputus. Sambungkan ulang dan ulangi kalibrasi." } } }
+            override fun onUnavailable() { if (callback !== this) return; busy = false; message = "Alat tidak ditemukan atau sambungan dibatalkan. Siapkan alat lagi, lalu coba sekali lagi." }
+            override fun onLost(value: Network) { if (callback !== this) return; if (network == value) { network = null; busy = false; if (step != 4) { step = 0; message = "Sambungan ke alat terputus. Sambungkan lagi dan ulangi pengukuran." } } }
         }
         callback = listener
         try {
@@ -117,11 +130,11 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = wi
             manager.requestNetwork(NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
                 .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).setNetworkSpecifier(specifier).build(),
                 listener, Handler(Looper.getMainLooper()), 45_000)
-        } catch (_: Exception) { release(); busy = false; message = "Tidak dapat meminta jaringan. Aktifkan Wi-Fi serta izin perangkat sekitar/lokasi." }
+        } catch (_: Exception) { release(); busy = false; message = "HP tidak bisa mencari alat. Nyalakan Wi-Fi dan izinkan Perangkat sekitar atau lokasi." }
     }
     val permission = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.NEARBY_WIFI_DEVICES else Manifest.permission.ACCESS_FINE_LOCATION
     val requestPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
-        if (granted[permission] == true) connect() else message = "Izin diperlukan untuk menyambung jaringan perangkat. Anda dapat memakai portal browser."
+        if (granted[permission] == true) connect() else message = "Tanpa izin itu HP tidak bisa tersambung ke alat. Halaman alat di browser tetap bisa dipakai."
     }
     fun submit(path: String, values: Map<String, String>, next: Int) {
         val pinned = network ?: return
@@ -130,54 +143,78 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = wi
         scope.launch {
             try {
                 val result = setupPost(pinned, path, values)
-                if (next == 3) check(result?.optBoolean("saved") == true) { "Pasangan kering/basah belum tersimpan. Ulangi titik basah." }
+                if (network != pinned) return@launch
+                if (next == 3) check(result?.optBoolean("saved") == true) { "Ukuran kering dan basah belum tersimpan. Ulangi ukur basah." }
                 step = next
                 if (next == 4) { pass = ""; release() }
-            } catch (_: java.io.IOException) { message = "Respons tidak diterima. Periksa jaringan; bila Wi-Fi sudah dikirim, cek bacaan cloud sebelum mengulang setup." }
+            } catch (_: java.io.IOException) { message = "Alat tidak menjawab. Bila Wi-Fi rumah sudah terkirim, tunggu bacaan pertama sebelum mengulang." }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (error: IllegalStateException) { message = error.message }
-            catch (_: Exception) { message = "Respons perangkat tidak valid. Ulangi langkah ini." }
+            catch (_: Exception) { message = "Jawaban alat tidak terbaca. Ulangi langkah ini." }
             finally { busy = false }
         }
     }
-    AgroSheet("Siapkan perangkat", onClose) {
-        Footnote("Tekan EN lalu tahan BOOT 2 detik. Setup ditutup setelah 10 menit tanpa aktivitas. Kalibrasi harus disimpan sebelum Wi-Fi rumah karena alat akan memulai ulang.")
+    AgroSheet("Siapkan alat", onClose) {
         if (Build.VERSION.SDK_INT < 29) {
-            Footnote("Android 8-9: buka pengaturan Wi-Fi, sambung ke SmartAgro pada label, lalu buka portal. Kalibrasi kering dan basah dahulu, baru simpan Wi-Fi rumah.")
-            PrimaryButton("Buka portal perangkat", { browser.openUri("http://192.168.4.1/") }, Modifier.padding(16.dp).fillMaxWidth())
-        } else when (step) {
-            0 -> {
-                Group {
-                    FieldRow("Jaringan alat", ap, { ap = it }, "SmartAgro-...")
-                    FieldRow("Sandi label", labelPassword, { labelPassword = it }, secure = true)
-                }
-                PrimaryButton(if (busy) "Menyambungkan..." else "Sambung ke alat", {
-                    if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) connect() else requestPermission.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(permission) else arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, permission))
-                }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy)
-            }
-            1, 2 -> {
-                Footnote(if (step == 1) "Tempatkan probe kelembapan di media kering acuan dan tunggu stabil. Titik kering belum menjadi kalibrasi lengkap sampai titik basah tersimpan."
-                    else "Tempatkan probe di kondisi basah acuan sesuai manual pemasok; tunggu stabil. Jangan rendam bagian elektronik.")
-                PrimaryButton(if (busy) "Merekam..." else if (step == 1) "Rekam kering" else "Rekam basah", {
-                    submit("/api/calibration", mapOf("point" to if (step == 1) "dry" else "wet"), step + 1)
-                }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy && network != null)
-                if (step == 1 && calibrated) {
-                    Footnote("Alat ini sudah terkalibrasi. Kalibrasi ulang membuat pola pot dipelajari lagi dari awal (7 hari).")
-                    PlainButton("Pakai kalibrasi tersimpan", { step = 3 }, enabled = !busy && network != null)
+            Footnote("Android 8-9: buka pengaturan Wi-Fi, sambung ke jaringan SmartAgro di label alat, lalu buka halaman alat. Ukur tanah kering dan basah dahulu, baru simpan Wi-Fi rumah.")
+            PrimaryButton("Buka halaman alat", { browser.openUri("http://192.168.4.1/") }, Modifier.padding(16.dp).fillMaxWidth())
+        } else {
+            // One step at a time: a short bar per step over one title; the step's few words and its one action below.
+            val p = palette
+            Row(Modifier.padding(horizontal = 20.dp, vertical = 6.dp).fillMaxWidth()
+                .semantics(mergeDescendants = true) { contentDescription = "Langkah ${step.coerceAtMost(3) + 1} dari 4" },
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(4) { i ->
+                    val fill by animateColorAsState(if (i <= step) p.tint else p.fill, tween(300), label = "langkah")
+                    Box(Modifier.weight(1f).height(4.dp).clip(CircleShape).background(fill))
                 }
             }
-            3 -> {
-                Footnote("Kalibrasi kelembapan tersimpan. Masukkan Wi-Fi rumah 2,4 GHz. Penyimpanan akan memulai ulang alat. pH memakai prosedur buffer khusus di portal, sesuai manual probe.")
-                Group {
-                    FieldRow("Wi-Fi rumah", ssid, { ssid = it })
-                    FieldRow("Sandi Wi-Fi", pass, { pass = it }, secure = true)
+            AnimatedContent(step, transitionSpec = { fadeIn(tween(240, 80)) togetherWith fadeOut(tween(140)) }, label = "langkah setup") { now ->
+                Column {
+                    Text(listOf("Sambungkan alat", "Ukur tanah kering", "Ukur tanah basah", "Wi-Fi rumah", "Alat siap")[now],
+                        Modifier.padding(horizontal = 20.dp, vertical = 8.dp).semantics { heading() }, style = T.title2, color = p.ink)
+                    when (now) {
+                        0 -> {
+                            Footnote("Tekan EN, lalu tahan BOOT 2 detik. " + if (Build.VERSION.SDK_INT >= 33)
+                                "Android akan meminta izin Perangkat sekitar agar HP tersambung langsung ke alat."
+                                else "Android akan meminta izin lokasi untuk menemukan alat. Lokasi HP tidak dipakai.")
+                            Group {
+                                FieldRow("Nama jaringan", ap, { ap = it }, "SmartAgro-...")
+                                FieldRow("Sandi di label", labelPassword, { labelPassword = it }, secure = true)
+                            }
+                            PrimaryButton(if (busy) "Menyambungkan…" else "Sambungkan", {
+                                if (ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED) connect() else requestPermission.launch(if (Build.VERSION.SDK_INT >= 33) arrayOf(permission) else arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION, permission))
+                            }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy, indicator = false)
+                        }
+                        1, 2 -> {
+                            Footnote(if (now == 1) "Tancapkan sensor ke tanah kering, lalu tunggu sampai angkanya tenang."
+                                else "Pindahkan sensor ke tanah basah sesuai panduan alat, lalu tunggu sampai tenang. Jangan rendam bagian elektroniknya.")
+                            PrimaryButton(if (busy) "Mengukur…" else if (now == 1) "Ukur kering" else "Ukur basah", {
+                                submit("/api/calibration", mapOf("point" to if (now == 1) "dry" else "wet"), now + 1)
+                            }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy && network != null, indicator = false)
+                            if (now == 1 && calibrated) {
+                                Footnote("Alat ini sudah pernah diukur. Mengukur ulang membuat Tane mempelajari pola pot dari awal (7 hari).")
+                                PlainButton("Pakai ukuran tersimpan", { step = 3 }, enabled = !busy && network != null)
+                            }
+                        }
+                        3 -> {
+                            Footnote("Wi-Fi rumah 2,4 GHz. Alat menyala ulang setelah menyimpan. pH diatur terpisah di halaman alat, sesuai panduan sensornya.")
+                            Group {
+                                FieldRow("Nama Wi-Fi", ssid, { ssid = it })
+                                FieldRow("Sandi Wi-Fi", pass, { pass = it }, secure = true)
+                            }
+                            PrimaryButton(if (busy) "Menyimpan…" else "Simpan dan nyalakan ulang", {
+                                val error = wifiFormError(ssid, pass)
+                                if (error != null) message = error else submit("/save", mapOf("ssid" to ssid, "pass" to pass), 4)
+                            }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy && network != null, indicator = false)
+                        }
+                        else -> {
+                            Footnote("Alat menyimpan Wi-Fi dan menyala ulang. Sambungkan HP kembali ke internet. Bacaan pertama menandakan alat sudah tersambung.")
+                            PrimaryButton("Selesai", onClose, Modifier.padding(16.dp).fillMaxWidth())
+                        }
+                    }
                 }
-                PrimaryButton(if (busy) "Menyimpan..." else "Simpan Wi-Fi dan mulai ulang", {
-                    val error = wifiFormError(ssid, pass)
-                    if (error != null) message = error else submit("/save", mapOf("ssid" to ssid, "pass" to pass), 4)
-                }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy && network != null)
             }
-            4 -> Footnote("Perangkat mengonfirmasi Wi-Fi tersimpan dan memulai ulang. Sambungkan HP kembali ke internet, lalu segarkan bacaan. Respons ini belum membuktikan koneksi router atau kiriman cloud berhasil.")
         }
         message?.let { Footnote(it) }
     }

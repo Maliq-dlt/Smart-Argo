@@ -25,8 +25,8 @@ android {
         applicationId = "id.smartagro.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.1.1"
+        versionCode = 4
+        versionName = "0.2.0"
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(publicSetting("GOOGLE_WEB_CLIENT_ID")))
         buildConfigField("String", "SUPABASE_URL", quoted(publicSetting("SUPABASE_URL")))
         buildConfigField("String", "SUPABASE_ANON_KEY", quoted(publicSetting("SUPABASE_ANON_KEY")))
@@ -48,6 +48,13 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
+        // Release code (R8, not debuggable) signed with the local debug key: the build to judge smoothness on an
+        // emulator or phone. Debug Compose runs several times slower. Never published.
+        create("benchmark") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
     buildFeatures { compose = true; buildConfig = true }
     compileOptions {
@@ -62,6 +69,7 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.04.01"))
     implementation("androidx.compose.material3:material3")
     implementation("dev.chrisbanes.haze:haze:1.6.10")
+    implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")
     // Credential Manager is required for Google's native, nonce-protected account picker.
@@ -121,7 +129,7 @@ val createDebugKey = tasks.register<Exec>("createDebugKey") {
         "-alias", "androiddebugkey", "-dname", "CN=Android Debug,O=Android,C=US",
         "-keyalg", "RSA", "-keysize", "2048", "-validity", "10000")
 }
-tasks.matching { it.name == "validateSigningDebug" }.configureEach { dependsOn(createDebugKey) }
+tasks.matching { it.name == "validateSigningDebug" || it.name == "validateSigningBenchmark" }.configureEach { dependsOn(createDebugKey) }
 
 // AGP assigns unit-test report paths after the main DSL; override after its task configuration.
 afterEvaluate {

@@ -115,7 +115,7 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
     val scope = rememberCoroutineScope()
     var photoActions by rememberSaveable { mutableStateOf(false) }
     var editingName by rememberSaveable { mutableStateOf(false) }
-    val name = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik Smart Agro" }
+    val name = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
     val upload = { uri: Uri -> scope.launch {
         try { model.setAvatar(withContext(Dispatchers.IO) { avatarBytes(context, uri) }, "image/webp") }
         catch (error: Exception) { model.reportDocumentError(error.message ?: "Foto tidak bisa disiapkan.") }
@@ -218,7 +218,7 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
                     SectionTitle("Tetap ada, tanpa data pribadi")
                     Group(inset = 60.dp) {
                         Cell("Bukti kepemilikan on-chain", subtitle = "Hanya hash; catatan chain tidak bisa dihapus", glyph = PhosphorPaths.ShieldCheck, chevron = false)
-                        Cell("Angka komunitas yang sudah digabung", subtitle = "Serta catatan poin dan pengajuan, tanpa nama", glyph = PhosphorPaths.UsersThree, chevron = false)
+                        Cell("Angka komunitas yang sudah digabung", subtitle = "Serta catatan Sinar dan pengajuan, tanpa nama", glyph = PhosphorPaths.UsersThree, chevron = false)
                     }
                     PrimaryButton("Lanjutkan", { step = 2 }, Modifier.padding(16.dp).fillMaxWidth())
                 }
@@ -232,8 +232,8 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
                 PrimaryButton(if (state.busy) "Memeriksa…" else "Verifikasi", {
                     model.reverifyForDeletion(password.takeUnless { mfa }, code.takeIf { mfa }) { step = 3 }; password = ""; code = ""
                 }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !state.busy && (if (mfa) code.length == 6 else password.length >= 8), busy = state.busy)
-                if (!mfa && google) TintedButton("Masuk ulang dengan Google", { model.reverifyGoogleForDeletion(context) { step = 3 } },
-                    Modifier.padding(horizontal = 16.dp).fillMaxWidth(), enabled = !state.busy, path = PhosphorPaths.GoogleLogo)
+                if (!mfa && google) BrandButton("Masuk ulang dengan Google", R.drawable.ic_google_g,
+                    { model.reverifyGoogleForDeletion(context) { step = 3 } }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), enabled = !state.busy)
             }
             else -> item(key = "confirm") {
                 Heading("Hapus akun ${state.displayName.ifBlank { state.email }}?",

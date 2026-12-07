@@ -1,16 +1,16 @@
-# Smart Agro
+# Tane
 
 ## Identity
 
-Smart Agro — Amati. Pahami. Rawat.
+Tane — Amati. Pahami. Rawat.
 
 ## Users
 
-Calon pengguna perangkat Smart Agro. Mereka perlu memahami nilai sistem dalam perawatan tanaman pot sebelum menjelajahi demonstrasi simulator. Target dan hasil ini dikonfirmasi pengguna pada 1 Oktober 2026.
+Calon pengguna perangkat Tane. Mereka perlu memahami nilai sistem dalam perawatan tanaman pot sebelum menjelajahi demonstrasi simulator. Target dan hasil ini dikonfirmasi pengguna pada 1 Oktober 2026.
 
 ## Product Purpose
 
-Landing page memperkenalkan Smart Agro melalui cerita kondisi satu pot, pengamatan riwayat, dan alasan keputusan perawatan. Simulator menjadi demonstrasi interaktif. Simulator berjalan lokal di browser. Backend lokal menyediakan akun, aktivasi kepemilikan, telemetri bertanda tangan, kurasi profil, penjelasan aturan, dan reward program. Perangkat fisik, kendali aktuator, validasi agronomi lapangan, layanan AI generatif, dan transaksi blockchain belum diverifikasi.
+Landing page memperkenalkan Tane melalui cerita kondisi satu pot, pengamatan riwayat, dan alasan keputusan perawatan. Simulator menjadi demonstrasi interaktif. Simulator berjalan lokal di browser. Backend lokal menyediakan akun, aktivasi kepemilikan, telemetri bertanda tangan, kurasi profil, penjelasan aturan, dan reward program. Perangkat fisik, kendali aktuator, validasi agronomi lapangan, layanan AI generatif, dan transaksi blockchain belum diverifikasi.
 
 ## Brand Personality
 

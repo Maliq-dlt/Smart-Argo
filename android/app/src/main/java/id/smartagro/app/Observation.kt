@@ -150,12 +150,12 @@ internal object ObservationEngine {
                 if (missWaterings > 0) "$missWaterings siraman terukur lagi" else null,
             )
             val tail = if (lacking.isNotEmpty()) " Masih perlu ${lacking.joinToString(", ")}." else ""
-            "Smart Agro belum punya acuan untuk $speciesName, jadi belum memberi saran siram. Ia merekam bacaan, siraman, dan pengecekan Anda: ${ev.days} hari, ${ev.readings} bacaan, ${ev.waterings} siraman terukur, ${ev.inspections} pengecekan.$tail"
+            "Tane belum punya acuan untuk $speciesName, jadi belum memberi saran siram. Ia merekam bacaan, siraman, dan pengecekan Anda: ${ev.days} hari, ${ev.readings} bacaan, ${ev.waterings} siraman terukur, ${ev.inspections} pengecekan.$tail"
         } else {
             val parts = listOfNotNull(
-                healthy?.let { "Pada saat Anda menilai tanaman sehat, indeks lembap media berkisar ${it.first}–${it.second}/100." },
-                drying?.let { "Media mengering sekitar ${ID_FORMAT.format(it)} poin per jam pada siang hari." },
-                rise?.let { "Satu siraman menaikkannya sekitar ${ID_FORMAT.format(it)} poin." },
+                healthy?.let { "Saat Anda menilai tanaman sehat, kelembapan media berkisar ${it.first}–${it.second}%." },
+                drying?.let { "Media mengering sekitar ${ID_FORMAT.format(it)}% per jam pada siang hari." },
+                rise?.let { "Satu siraman menaikkannya sekitar ${ID_FORMAT.format(it)}%." },
             )
             "${if (parts.isNotEmpty()) parts.joinToString(" ") else "Belum ada pola yang cukup jelas untuk dicatat."} Ini pola pot Anda, bukan standar tanaman."
         }

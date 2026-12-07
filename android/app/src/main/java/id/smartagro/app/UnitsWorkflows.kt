@@ -49,7 +49,7 @@ internal fun parseUnitHistory(json: JSONObject): List<UnitLifecycleEvent> {
 
 internal fun parseProductPublicStatus(json: JSONObject): ProductPublicStatus {
     require(json.opt("ok") == true) {
-        if (json.optString("code") == "not_registered") "Nomor seri tidak terdaftar di registri Smart Agro."
+        if (json.optString("code") == "not_registered") "Nomor seri tidak terdaftar di registri Tane."
         else "Status produk tidak dapat dibaca."
     }
     val variant = json.text("variant", 40)
