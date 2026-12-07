@@ -30,7 +30,7 @@ const plural = (n: number, one: string) => `${n} ${one}`
 export function learningTemplate(e: LearningEvidence): LearningText {
   if (e.level === 0) {
     const lacking = [e.missing.days > 0 && `${plural(e.missing.days, 'hari')} lagi`, e.missing.inspections > 0 && `${plural(e.missing.inspections, 'pengecekan')} lagi`, e.missing.waterings > 0 && `${plural(e.missing.waterings, 'siraman terukur')} lagi`].filter(Boolean)
-    return { source: 'rules', label: ORIGIN_LABEL, text: `Smart Agro belum punya acuan untuk ${e.speciesName}, jadi belum memberi saran siram. Ia merekam bacaan, siraman, dan pengecekan Anda: ${e.days} hari, ${e.readings} bacaan, ${e.waterings} siraman terukur, ${e.inspections} pengecekan.${lacking.length ? ` Masih perlu ${lacking.join(', ')}.` : ''}` }
+    return { source: 'rules', label: ORIGIN_LABEL, text: `Tane belum punya acuan untuk ${e.speciesName}, jadi belum memberi saran siram. Ia merekam bacaan, siraman, dan pengecekan Anda: ${e.days} hari, ${e.readings} bacaan, ${e.waterings} siraman terukur, ${e.inspections} pengecekan.${lacking.length ? ` Masih perlu ${lacking.join(', ')}.` : ''}` }
   }
   const parts = [
     e.healthy && `Pada saat Anda menilai tanaman sehat, kelembapan media berkisar ${e.healthy[0]} sampai ${e.healthy[1]}.`,

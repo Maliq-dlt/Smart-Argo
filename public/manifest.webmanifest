@@ -1,7 +1,7 @@
 {
   "id": "./",
-  "name": "Smart Agro",
-  "short_name": "Smart Agro",
+  "name": "Tane",
+  "short_name": "Tane",
   "description": "Pantau kelembapan, suhu, dan pH pot Anda, dengan alasan di balik setiap saran.",
   "lang": "id",
   "start_url": "./#statistik",

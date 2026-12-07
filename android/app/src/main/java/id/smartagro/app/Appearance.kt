@@ -3,6 +3,7 @@ package id.smartagro.app
 import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -24,11 +25,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,17 +50,25 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private val SmoothCrossfadeEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 
 /**
  * The appearance chosen in Akun › Tampilan: 0 follows the phone, 1 is light, 2 is dark. Kept in its own preferences so
- * signing out keeps it. On a switch, a picture of the screen as it was is faded out over the new one, as iOS does.
+ * signing out keeps it. On a switch, a picture of the screen as it was is faded out seamlessly over the new one,
+ * starting at alpha = 1 on the exact first frame of recomposition so light/dark never blinks.
  */
 object Appearance {
     var choice by mutableIntStateOf(0)
         private set
     internal var before by mutableStateOf<ImageBitmap?>(null)
+    /** 1f while the old snapshot still dominates (> 0.5f), dropping to 0f as the new theme settles. */
+    internal var overlayAlpha by mutableFloatStateOf(0f)
     internal var capture: (suspend () -> ImageBitmap)? = null
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
@@ -64,9 +76,14 @@ object Appearance {
 
     suspend fun choose(context: Context, value: Int) {
         if (value == choice) return
-        // No picture (a test host or a failed capture) only means the switch is instant.
-        before = runCatching { capture?.invoke() }.getOrNull()
-        choice = value
+        // Capture cleanly before mutating theme state, then publish snapshot + new choice in one atomic snapshot so
+        // Compose never renders a single unmasked frame of the new theme (zero light/dark blink).
+        val captured = runCatching { capture?.invoke() }.getOrNull()
+        Snapshot.withMutableSnapshot {
+            before = captured
+            overlayAlpha = if (captured != null) 1f else 0f
+            choice = value
+        }
         prefs(context).edit().putInt("choice", value).apply()
     }
 
@@ -74,25 +91,50 @@ object Appearance {
     fun dark(system: Boolean) = when (choice) { 1 -> false; 2 -> true; else -> system }
 }
 
-/** On the app's root: draws it into a layer (so [Appearance] can keep a picture of it) and fades that picture out after a switch. */
+/**
+ * On the app's root: draws it into a hardware layer (so [Appearance] can snapshot it cleanly) and dissolves that
+ * snapshot smoothly over the recomposed theme. Keying [Animatable] on [before] starts alpha at 1f on frame 0 before
+ * [LaunchedEffect] runs, preventing the 1-frame new-old-new flash.
+ */
 @Composable internal fun Modifier.appearanceFade(reduced: Boolean): Modifier {
     val shot = rememberGraphicsLayer()
-    val fade = remember { Animatable(0f) }
     DisposableEffect(shot) {
         Appearance.capture = { shot.toImageBitmap() }
         onDispose { Appearance.capture = null }
     }
     val before = Appearance.before
-    LaunchedEffect(before) {
-        if (before == null) return@LaunchedEffect
-        fade.snapTo(1f)
-        if (!reduced) fade.animateTo(0f, tween(450, easing = Motion.Emphasized))
-        Appearance.before = null
+    val fade = remember(before) { Animatable(if (before != null) 1f else 0f) }
+    LaunchedEffect(before, reduced) {
+        if (before == null) { Appearance.overlayAlpha = 0f; return@LaunchedEffect }
+        if (reduced) {
+            Appearance.overlayAlpha = 0f
+            if (Appearance.before === before) Appearance.before = null
+            return@LaunchedEffect
+        }
+        // Let the new theme finish its first full layout/draw behind the opaque snapshot before dissolving.
+        withFrameNanos { }
+        fade.animateTo(0f, tween(380, easing = SmoothCrossfadeEasing)) {
+            Appearance.overlayAlpha = value
+        }
+        Appearance.overlayAlpha = 0f
+        if (Appearance.before === before) Appearance.before = null
     }
     return drawWithContent {
         shot.record { this@drawWithContent.drawContent() }
         drawLayer(shot)
-        before?.let { drawImage(it, alpha = fade.value.coerceIn(0f, 1f)) }
+        before?.let { img ->
+            val a = fade.value.coerceIn(0f, 1f)
+            if (a > 0.001f) {
+                drawImage(
+                    image = img,
+                    srcOffset = IntOffset.Zero,
+                    srcSize = IntSize(img.width, img.height),
+                    dstOffset = IntOffset.Zero,
+                    dstSize = IntSize(size.width.roundToInt().coerceAtLeast(1), size.height.roundToInt().coerceAtLeast(1)),
+                    alpha = a,
+                )
+            }
+        }
     }
 }
 

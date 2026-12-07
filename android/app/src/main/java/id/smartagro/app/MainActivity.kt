@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.WindowCompat
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeSource
@@ -99,10 +100,9 @@ class MainActivity : ComponentActivity() {
         // Keep the splash until the local session chooses the first screen (Welcome or Hari ini), at most 600 ms.
         val launched = SystemClock.uptimeMillis()
         splash.setKeepOnScreenCondition { model.restoringSession && SystemClock.uptimeMillis() - launched < 600 }
-        // Signature move 1: Compose redraws the splash leaf at the same place, then flies it to the first screen.
-        // API 31+ moves the splash from the system's window into ours, and our window can show for a frame in between
-        // (measured in dark mode on API 35: the leaf vanished for one frame). Until the handoff, we draw the same leaf.
-        if (savedInstanceState == null && Build.VERSION.SDK_INT >= 31 && !reducedMotionEnabled(this)) mark.flying = true
+        // Signature move 1 (Opsi 1 — Tunas & Tirai): seamless zero-blink handoff from Android system splash into
+        // AppLaunchLoading, skipped immediately when reduced motion is on.
+        if (savedInstanceState == null && !reducedMotionEnabled(this)) mark.flying = true
         if (savedInstanceState == null) splash.setOnExitAnimationListener { provider ->
             val icon = provider.iconView
             val w = icon.width.toFloat()
@@ -150,15 +150,24 @@ private val tabScreens = listOf(Screen.Products, Screen.History, Screen.Account)
 private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incomingLinkVersion: Int, markTarget: MarkTarget, handoff: LaunchHandoff?,
                          onHandoffDone: () -> Unit, onLinkHandled: () -> Unit) {
     val state = model.state
-    // A signature move is on: at launch, and when a sign-in lands on Hari ini. Blocks composed meanwhile rise in.
+    val context = LocalContext.current
+    val reduced = remember(context) { reducedMotionEnabled(context) }
+    // A signature move is on: at launch (Opsi 1), and when a sign-in lands on Hari ini (Opsi 3 + 5-set mascot play).
     val signedOutNow = state.screen in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
     var entering by rememberSaveable { mutableStateOf(true) }
     var wasSignedOut by remember { mutableStateOf(signedOutNow) }
-    LaunchedEffect(signedOutNow) {
-        if (wasSignedOut && !signedOutNow) entering = true
+    var launchPending by rememberSaveable { mutableStateOf(markTarget.flying && !reduced) }
+    var loginPlaySet by remember { mutableStateOf<MascotPlaySet?>(null) }
+    LaunchedEffect(signedOutNow, reduced) {
+        if (wasSignedOut && !signedOutNow) {
+            entering = true
+            if (!reduced) loginPlaySet = MascotPlayRotation.next()
+        }
         wasSignedOut = signedOutNow
     }
-    LaunchedEffect(entering, markTarget.curtainUp) { if (entering && markTarget.curtainUp) { delay(1600); entering = false } }
+    LaunchedEffect(entering, markTarget.curtainUp, loginPlaySet) {
+        if (entering && markTarget.curtainUp && loginPlaySet == null) { delay(1600); entering = false }
+    }
     // The tab bar's +: a short choice first, then the sheet or screen that does it.
     var choosing by rememberSaveable { mutableStateOf(false) }
     var addingSite by rememberSaveable { mutableStateOf(false) }
@@ -174,7 +183,9 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         }
     }
     val dark = Appearance.dark(isSystemInDarkTheme())
-    val context = LocalContext.current
+    var settledDark by remember { mutableStateOf(dark) }
+    if (Appearance.before == null) settledDark = dark
+    val visualDark = if (Appearance.overlayAlpha > 0.45f) settledDark else dark
     // Screenshots, screen recording and Recents thumbnail are blocked whenever a one-time code,
     // TOTP secret, recovery codes, or sealed claim inputs are on screen.
     val codeOnScreen = state.screen == Screen.Mfa ||
@@ -192,13 +203,13 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     val view = LocalView.current
     val overMedia = remember { androidx.compose.runtime.mutableStateOf(false) }
     val darkHeroTop = state.screen == Screen.Dashboard && overMedia.value
-    val reduced = remember(context) { reducedMotionEnabled(context) }
     SideEffect {
         (view.context as? android.app.Activity)?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !dark && !darkHeroTop
-                isAppearanceLightNavigationBars = !dark
+                isAppearanceLightStatusBars = !visualDark && !darkHeroTop
+                isAppearanceLightNavigationBars = !visualDark
             }
+            window.decorView.setBackgroundColor((if (visualDark) DarkPalette.canvas else LightPalette.canvas).toArgb())
         }
     }
     // Google appears only when this build carries a client ID; otherwise the button could only fail.
@@ -208,13 +219,10 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         val screenState = key(state.email, state.demo) { rememberSaveableStateHolder() }
         // Where the current screen came from, kept outside state: it changes only when the screen does.
         val route = remember { arrayOf(state.screen, state.screen) }
-        // Nagi flies from his seat on the screen he leaves to his seat on the next (12b): the Welcome stage, the
-        // introduction, his perch on the tab bar when he is shown there (FloatingNagi), else Hari ini's brand mark.
-        val flight = remember { NagiFlight(launching = markTarget.flying) }
-        var standIn by remember { mutableStateOf<LaunchHandoff?>(null) }
+        // Nagi flies between intra-app seats (e.g. Intro -> Hari ini); Login -> Hari ini uses LoginGardenCurtain (Opsi 3).
+        val flight = remember { NagiFlight(launching = false) }
         val plan = remember { arrayOfNulls<String>(2) }
         fun seatOf(screen: Screen): String? = when {
-            screen == Screen.Login -> "login"
             screen == Screen.Intro -> "intro"
             screen in tabScreens && state.units.isNotEmpty() -> "perch"
             screen == Screen.Products -> "brand"
@@ -359,10 +367,17 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     }
                     if (addingSite) AddSiteSheet(state, model) { addingSite = false }
                     NagiFlier(flight)
-                    // The system's splash hands its leaf over (handoff); a start without one hands over the stand-in's leaf instead.
-                    val launch = handoff ?: standIn
-                    if (launch != null) LaunchMark(launch, markTarget, flight) { onHandoffDone(); standIn = null }
-                    else if (markTarget.flying) SplashStandIn(markTarget, flight) { standIn = it }
+                    // Signature move 2 (Opsi 3): Login -> Dashboard morning-fog curtain with 5-set mascot play & telemetry bars.
+                    loginPlaySet?.let { set ->
+                        LoginGardenCurtain(set, state) { loginPlaySet = null }
+                    }
+                    // Signature move 1 (Opsi 1): App Launch botanical loading curtain with seamless system splash handoff.
+                    if (launchPending || handoff != null) {
+                        AppLaunchLoading(handoff, markTarget, flight) {
+                            launchPending = false
+                            onHandoffDone()
+                        }
+                    }
                 }
             }
             LaunchedEffect(state.email, state.demo, state.weatherSite, state.screen) {

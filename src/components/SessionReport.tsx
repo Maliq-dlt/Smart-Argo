@@ -17,7 +17,7 @@ export default function SessionReport({ session }: { session: Session }) {
   const format = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString('id-ID', { maximumFractionDigits: 1 })
   const time = (hour: number) => clockDate(clock, hour) + ' ' + clockTime(clock, hour)
   return <article className="session-report" aria-label="Ringkasan sesi untuk dicetak">
-    <header><div><AgroMark /><span>smartagro · Simulasi lokal</span></div><h1>{session.name}</h1><p>{data.profile.crop} · {data.profile.media} · {data.profile.pot_id}</p><p>Waktu sesi: {time(data.now_h)} · {utcLabel(clock, data.now_h)}</p></header>
+    <header><div><AgroMark /><span>Tane · Simulasi lokal</span></div><h1>{session.name}</h1><p>{data.profile.crop} · {data.profile.media} · {data.profile.pot_id}</p><p>Waktu sesi: {time(data.now_h)} · {utcLabel(clock, data.now_h)}</p></header>
     <section><h2>Kondisi terakhir</h2><dl className="report-readings">
       <div><dt>Kelembapan</dt><dd>{last.valid ? format(last.moisture) + ' / 100' : 'Pembacaan gagal'}</dd></div>
       <div><dt>Suhu tanah</dt><dd>{last.valid ? format(last.temp_c) + ' °C' : 'Pembacaan gagal'}</dd></div>

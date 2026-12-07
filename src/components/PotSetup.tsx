@@ -1,7 +1,7 @@
 import { ArrowRight } from '@phosphor-icons/react'
 import { useState } from 'react'
 import AgroMark from './AgroMark'
-import Mascot from './Mascot'
+import { Nagi } from './tane/Mascots'
 import ThemeToggle from './ThemeToggle'
 import { useAccount } from './accountContext'
 import type { PotSetup as Pot } from '../lib/productAccountClient'
@@ -33,12 +33,12 @@ export default function PotSetup({ onSaved }: { onSaved: (pot: Pot) => void }) {
   }
 
   return <main id="main" tabIndex={-1} className="entry-gate" aria-label="Siapkan pot">
-    <header className="entry-top"><span className="entry-home"><AgroMark /><span>Smart Agro</span></span><ThemeToggle /></header>
+    <header className="entry-top"><span className="entry-home"><AgroMark /><span>Tane</span></span><ThemeToggle /></header>
     <div className="entry-card">
       {error && <p className="entry-notice" role="alert">{error}</p>}
       <div className="signin">
         <div className="signin-guard">
-          <Mascot className="guardian" face={done ? 'happy' : busy ? 'think' : 'smile'} look={{ x: .4, y: .5 }} bud={done} />
+          <Nagi className="guardian" width={120} face={done ? 'happy' : busy ? 'focus' : 'neutral'} look={0.35} lookY={0.3} interactive={false} draggable={false} label="Nagi menyambut pot pertama" />
           <p aria-hidden="true">{done ? 'Pot siap. Ayo mulai!' : `Halo${first ? `, ${first}` : ''}! Pot apa yang kita rawat?`}</p>
         </div>
         <form className="signin-body" onSubmit={event => { event.preventDefault(); void save() }}>
@@ -55,7 +55,7 @@ export default function PotSetup({ onSaved }: { onSaved: (pot: Pot) => void }) {
               </label>)}
             </fieldset>
             <fieldset className="pot-choice">
-              <legend>Perangkat Smart Agro</legend>
+              <legend>Perangkat Tane</legend>
               <label className="pot-option"><input type="radio" name="device" checked={!device} onChange={() => setDevice(false)} /><span><b>Belum ada</b><small>Mulai dengan simulasi</small></span></label>
               <label className="pot-option"><input type="radio" name="device" checked={device} onChange={() => setDevice(true)} /><span><b>Sudah ada</b><small>Aktifkan dengan nomor seri</small></span></label>
             </fieldset>

@@ -93,7 +93,7 @@ export default function Ask() {
       </div>
       <div className="v5-ask-actions">
         <a className="sa-btn sa-btn-dark" href={simulatorHref}>Buka simulator<ArrowRight aria-hidden="true" /></a>
-        <a className="sa-btn sa-btn-ghost" href="#statistik">Lihat dashboard</a>
+        <a className="sa-btn sa-btn-ghost" href="#statistik">Lihat Hari ini</a>
       </div>
     </div>
   </section>

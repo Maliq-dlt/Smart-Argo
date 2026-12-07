@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -94,10 +95,9 @@ const val RITSU_RATIO = 152f / 190f
             drawOval(ink.shadow, Offset(84f, 179f), Size(72f, 8f))
             withTransform({ translate(0f, pose.lift); scale(1f, pose.stretch, Offset(120f, 180f)) }) {
                 drawPath(NAGI_FACE, ink.face)
-                // Level and wholly under the brim: set higher, the brim cut their tops on a slant and he looked cross (6 Des).
-                // One unit lower than the round eyes were, so the taller ovals keep the same gap under the brim.
-                eye(104.5f, 139.5f, pose, dx, dy, false, ink.eye, ink.face)
-                eye(133.5f, 139.5f, pose, dx, dy, true, ink.eye, ink.face)
+                // Exact v2.html brand-sheet coordinates & capsule eyes (matches BrandMark / splash icon pixel for pixel).
+                eye(104.5f, 135.5f, pose, dx, dy, false, ink.eye, ink.face)
+                eye(133.5f, 133.5f, pose, dx, dy, true, ink.eye, ink.face)
                 withTransform({ translate(0f, pose.hat); rotate(pose.tilt, Offset(120f, 118f)) }) {
                     drawPath(HAT_LEFT, ink.hatA)
                     drawPath(HAT_RIGHT, ink.hatB)
@@ -237,15 +237,12 @@ private fun eyes(face: Face) = when (face) {
     Face.Worried -> Pose(h = 18f, dy = 1f, brow = 1f)
 }
 
-// The brand sheet's poses. Nagi's caping comes down over his eyes to hide them, and stays a little lower to peek. His open
-// eyes are soft upright ovals (w:h = 5:7), level, with no brow cut: under a brim, any corner on an eye (a slanted cut, a
-// squeezed pill) reads as a frown (Maliq, 6 Des), and perfect circles looked plain (7 Des, Grok Bot / OpenAI dots as the
-// reference). A face is told by the oval's size, where it looks and the caping instead.
-private fun nagiPose(face: Face) = eyes(face).let { val d = (it.w + 3f) * it.h / 19f; it.copy(w = d * .8f, h = d * 1.12f, brow = 0f) }.copy(
+// Exact brand-sheet poses (v2.html): crisp 11x19 vertical capsule eyes, curved happy smile arcs, and slanted sad/worried lids.
+private fun nagiPose(face: Face) = eyes(face).copy(
     lift = when (face) { Face.Happy -> -5f; Face.Sad -> 3f; Face.Surprised -> -2f; else -> 0f },
     tilt = when (face) { Face.Happy -> -7f; Face.Sad -> 8f; Face.Closed -> 4f; Face.Worried -> 5f; Face.Focus -> 3f; Face.Peek -> -5f; else -> 0f },
     stretch = when (face) { Face.Surprised -> 1.05f; Face.Sad -> .96f; else -> 1f },
-    hat = when (face) { Face.Hidden -> 28f; Face.Peek -> 8f; else -> 0f })   // Peek: the brim stops just above his eyes, never cuts them
+    hat = when (face) { Face.Hidden -> 28f; Face.Peek -> 6f; else -> 0f })
 
 private fun ritsuPose(face: Face) = eyes(face).copy(
     lift = when (face) { Face.Happy -> -6f; Face.Sad -> 4f; Face.Surprised -> -3f; else -> 0f },
@@ -266,24 +263,25 @@ private fun ritsuPose(face: Face) = eyes(face).copy(
     return { lerp(ends[0], ends[1], t.value) }
 }
 
-/** One eye: a pill that squeezes into a line as an arc curves out of it, and a slant of [face] color cut over it. */
+/** One eye (v2.html): vertical rounded capsule that eases into expressive happy/closed arcs and angled sad/worried eyelids. */
 private fun DrawScope.eye(cx: Float, cy: Float, p: Pose, dx: Float, dy: Float, right: Boolean, ink: Color, face: Color) {
     val x = cx + dx
+    val y = cy + dy
     if (p.open > .01f) {
         val h = lerp(4.5f, p.h, p.open)
-        // A true ellipse, never a pill: a pill's straight sides, squeezed in a blink or seen up close, read as a hard edge.
-        drawOval(ink.copy(alpha = minOf(1f, p.open * 2f)), Offset(x - p.w / 2f, cy + dy - h / 2f), Size(p.w, h))
+        val r = minOf(p.w, h) / 2f
+        drawRoundRect(ink.copy(alpha = minOf(1f, p.open * 2f)), Offset(x - p.w / 2f, y - h / 2f), Size(p.w, h), CornerRadius(r, r))
     }
     if (p.open < .99f) drawPath(Path().apply {
-        moveTo(x - 6f, cy + p.arcEnd); quadraticTo(x, cy + p.arcMid, x + 6f, cy + p.arcEnd)
+        moveTo(x - 6f, y + p.arcEnd); quadraticTo(x, y + p.arcMid, x + 6f, y + p.arcEnd)
     }, ink.copy(alpha = minOf(1f, (1f - p.open) * 2f)), style = Stroke(4.5f, cap = StrokeCap.Round))
     if (abs(p.brow) > .01f) {
-        // Sad: the cut falls toward the nose; worried: toward the temple. Its depth grows with the face.
         val out = if (right) 1f else -1f
         val side = if (p.brow < 0f) out else -out
+        val drop = if (p.brow < 0f) 14f else 13f
         val depth = abs(p.brow)
         drawPath(Path().apply {
-            moveTo(x + side * 9f, cy - 12f); lineTo(x - side * 4f, cy - 12f); lineTo(x + side * 9f, cy - 12f + 14f * depth); close()
+            moveTo(x + side * 9f, cy - 12f); lineTo(x - side * 4f, cy - 12f); lineTo(x + side * 9f, cy - 12f + drop * depth); close()
         }, face)
     }
 }

@@ -13,6 +13,8 @@ let gl: WebGL2RenderingContext | null = null, create: typeof import('./deviceMod
 // on each one blanks the canvas and can make the GPU drop the context, so a new size waits until it has settled.
 let pendingSize: { w: number; h: number } | null = null, sizeChangedAt = 0, appliedSize = ''
 const SETTLE_MS = 160
+// Adaptive DPR governor: tracks moving-average frame cost and trims DPR gently if a modest GPU exceeds 24 ms/frame.
+let lastTick = 0, emaMs = 16, slowStreak = 0, fastStreak = 0, qualityScale = 1
 let intersections: IntersectionObserver | null = null, sizes: ResizeObserver | null = null, themes: MutationObserver | null = null
 
 export const motionAllowed = () => matchMedia('(prefers-reduced-motion: no-preference)').matches
@@ -122,9 +124,31 @@ function applySize(w: number, h: number) {
 
 function loop() {
   if (raf || lost || !scene || !active || active.ratio <= 0) return
+  lastTick = 0
   const tick = (time: number) => {
     raf = 0
     if (lost || !scene || !active || active.ratio <= 0) return
+    if (lastTick > 0) {
+      const dt = time - lastTick
+      const settled = !pendingSize && performance.now() - sizeChangedAt > 1500
+      if (settled && dt > 4 && dt < 120) {
+        emaMs = emaMs * 0.9 + dt * 0.1
+        if (emaMs > 26 && qualityScale > 0.72) {
+          if (++slowStreak >= 36) {
+            qualityScale = Math.max(0.72, qualityScale - 0.14)
+            scene.setQualityScale?.(qualityScale)
+            slowStreak = 0; fastStreak = 0
+          }
+        } else if (emaMs < 15 && qualityScale < 1) {
+          if (++fastStreak >= 75) {
+            qualityScale = Math.min(1, qualityScale + 0.14)
+            scene.setQualityScale?.(qualityScale)
+            fastStreak = 0; slowStreak = 0
+          }
+        } else { slowStreak = 0; fastStreak = 0 }
+      }
+    }
+    lastTick = time
     // Resize and draw in the same frame, so the canvas is never shown cleared.
     if (pendingSize && performance.now() - sizeChangedAt > SETTLE_MS) { applySize(pendingSize.w, pendingSize.h); pendingSize = null }
     scene.render(time)
@@ -228,6 +252,7 @@ function teardown() {
   intersections?.disconnect(); sizes?.disconnect(); themes?.disconnect()
   intersections = sizes = themes = null
   scene?.dispose(); scene = null; canvas = null; loading = null; gl = null; create = null; lost = false; appliedSize = ''; pendingSize = null
+  lastTick = 0; emaMs = 16; slowStreak = 0; fastStreak = 0; qualityScale = 1
 }
 
 const update = (el: HTMLElement, change: Partial<Pick<Slot, 'mode' | 'highlight' | 'progress'>>) => {

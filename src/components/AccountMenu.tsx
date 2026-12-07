@@ -23,7 +23,7 @@ export default function AccountMenu() {
       </> : client && <PopoverClose asChild><a className="menu-item" href="#masuk"><SignIn aria-hidden="true" />Masuk</a></PopoverClose>}
       <PopoverClose asChild><a className="menu-item" href="/privasi.html"><ShieldCheck aria-hidden="true" />Kebijakan privasi</a></PopoverClose>
       {/* The capsule's logo leads home on wide screens; on a phone the capsule has no room for it, so the way home is here. */}
-      <PopoverClose asChild><a className="menu-item" href="#"><House aria-hidden="true" />Beranda Smart Agro</a></PopoverClose>
+      <PopoverClose asChild><a className="menu-item" href="#"><House aria-hidden="true" />Beranda Tane</a></PopoverClose>
     </PopoverContent>
   </Popover>
 }

@@ -30,7 +30,7 @@ export default function TerminalSimulator({ clock, data, decision, logs }: { clo
       <Tabs.Content value="serial" className="terminal-content">
         <div className="terminal-meta"><span>AGRO-NODE-01 / P1</span><span>{clockDate(clock, data.now_h)} {clockTime(clock, data.now_h)} · {utcLabel(clock, data.now_h)}</span></div>
         <div className="log-lines" tabIndex={0} role="region" aria-label="Log tindakan dan pembacaan">
-          <p className="boot-line">Smart Agro · simulator keputusan v1.4</p>
+          <p className="boot-line">Tane · simulator keputusan v1.4</p>
           <p className="boot-line">Sumber: makalah satu pot / Bab V</p>
           <p className="boot-line">Kapasitif · DS18B20 · pH + DMS</p>
           <p className="log-divider">────────────────────────────</p>

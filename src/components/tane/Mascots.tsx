@@ -68,16 +68,12 @@ function baseEyes(face: Face): Pose {
 
 function nagiPose(face: Face): Pose {
   const e = baseEyes(face)
-  const d = ((e.w + 3) * e.h) / 19
   return {
     ...e,
-    w: d * 0.8,
-    h: d * 1.12,
-    brow: 0,
     lift: face === 'happy' ? -5 : face === 'sad' ? 3 : face === 'surprised' ? -2 : 0,
     tilt: face === 'happy' ? -7 : face === 'sad' ? 8 : face === 'closed' ? 4 : face === 'worried' ? 5 : face === 'focus' ? 3 : face === 'peek' ? -5 : 0,
     stretch: face === 'surprised' ? 1.05 : face === 'sad' ? 0.96 : 1,
-    hat: face === 'hidden' ? 28 : face === 'peek' ? 8 : 0,
+    hat: face === 'hidden' ? 28 : face === 'peek' ? 6 : 0,
   }
 }
 
@@ -105,16 +101,27 @@ function renderEye(cx: number, cy: number, p: Pose, dx: number, dy: number, righ
   const x = cx + dx
   const y = cy + dy
   const openH = lerp(4.5, p.h, p.open)
+  const radius = Math.min(p.w, openH) / 2
   const side = (p.brow < 0 ? 1 : -1) * (right ? 1 : -1)
+  const drop = p.brow < 0 ? 14 : 13
   const depth = Math.abs(p.brow)
   return (
     <g>
       {p.open > 0.01 && (
-        <ellipse cx={x} cy={y} rx={p.w / 2} ry={openH / 2} fill={eyeColor} opacity={Math.min(1, p.open * 2)} />
+        <rect
+          x={x - p.w / 2}
+          y={y - openH / 2}
+          width={p.w}
+          height={openH}
+          rx={radius}
+          ry={radius}
+          fill={eyeColor}
+          opacity={Math.min(1, p.open * 2)}
+        />
       )}
       {p.open < 0.99 && (
         <path
-          d={`M${x - 6} ${cy + p.arcEnd} Q${x} ${cy + p.arcMid} ${x + 6} ${cy + p.arcEnd}`}
+          d={`M${x - 6} ${y + p.arcEnd} Q${x} ${y + p.arcMid} ${x + 6} ${y + p.arcEnd}`}
           fill="none"
           stroke={eyeColor}
           strokeWidth="4.5"
@@ -124,7 +131,7 @@ function renderEye(cx: number, cy: number, p: Pose, dx: number, dy: number, righ
       )}
       {depth > 0.01 && (
         <path
-          d={`M${x + side * 9} ${cy - 12} L${x - side * 4} ${cy - 12} L${x + side * 9} ${cy - 12 + 14 * depth} Z`}
+          d={`M${x + side * 9} ${cy - 12} L${x - side * 4} ${cy - 12} L${x + side * 9} ${cy - 12 + drop * depth} Z`}
           fill={faceColor}
         />
       )}
@@ -366,8 +373,8 @@ export function Nagi({
         {!peeking && <ellipse cx="120" cy="183" rx="36" ry="4" fill={ink.shadow} />}
         <g transform={`translate(0 ${pose.lift}) translate(120 180) scale(1 ${pose.stretch}) translate(-120 -180)`}>
           <path d={NAGI_FACE} fill={ink.face} />
-          {renderEye(104.5, 139.5, pose, dx, dy, false, ink.eye, ink.face)}
-          {renderEye(133.5, 139.5, pose, dx, dy, true, ink.eye, ink.face)}
+          {renderEye(104.5, 135.5, pose, dx, dy, false, ink.eye, ink.face)}
+          {renderEye(133.5, 133.5, pose, dx, dy, true, ink.eye, ink.face)}
           <g transform={`translate(0 ${pose.hat}) rotate(${pose.tilt} 120 118)`}>
             <path d={HAT_LEFT} fill={ink.hatA} />
             <path d={HAT_RIGHT} fill={ink.hatB} />

@@ -110,6 +110,7 @@ import ActivityScreen from './components/tane/ActivityScreen'
 import SinarWalletScreen from './components/tane/SinarWalletScreen'
 import AccountSettingsScreen from './components/tane/AccountSettingsScreen'
 import Introduction from './components/tane/Introduction'
+import BrandMark from './components/tane/BrandMark'
 import FloatingNagi from './components/tane/FloatingNagi'
 import AssistantSheet from './components/tane/AssistantSheet'
 
@@ -661,13 +662,14 @@ function Simulator() {
   const playbackNote = running ? '' : simulationStopReason(session) || pauseNote
   function toggleRunning() { setPauseNote(running ? 'Dijeda oleh pengguna.' : ''); setRunning(!running) }
 
-  /* Calm page transitions (View Transition without flash) */
+  /* Instant, blink-free page switches: keep ViewTransition ONLY for explicit shared-element morphs so tab switches
+   * never freeze, bounce, or double-fade the sticky NavCapsule header. */
   useEffect(() => {
     const root = document.documentElement
     let current: ViewTransition | null = null, latest = 0
     const swap = () => { setPage(pageFromHash()); setHash(location.hash); setCareEffect(null) }
     const go = (kind: 'page' | 'morph') => {
-      if (typeof document.startViewTransition !== 'function' || root.dataset.themeTransition !== undefined || root.dataset.themeFade !== undefined
+      if (kind !== 'morph' || typeof document.startViewTransition !== 'function' || root.dataset.themeTransition !== undefined || root.dataset.themeFade !== undefined
         || matchMedia('(prefers-reduced-motion: reduce)').matches) { swap(); return }
       root.dataset.pageTransition = kind
       const transition = document.startViewTransition(() => flushSync(swap))
@@ -685,6 +687,11 @@ function Simulator() {
     window.addEventListener('hashchange', navigate)
     return () => { window.removeEventListener('hashchange', navigate); delete root.dataset.morph; delete root.dataset.pageTransition }
   }, [])
+
+  useEffect(() => {
+    document.title = `${currentPage.title} · Tane`
+    return () => { document.title = 'Tane — Asisten Perawatan Tanaman' }
+  }, [currentPage.title])
 
   useLayoutEffect(() => {
     if (previousPage.current === page) return
@@ -915,18 +922,29 @@ function Simulator() {
   ]
 
   const plantToolbar = (
-    <div className="plant-toolbar">
-      <div className="session-pill">
+    <header className="tane-header tane-sim-header">
+      <div className="tane-header-left">
+        <BrandMark size={36} playful />
+        <div className="tane-header-text">
+          <h1 className="tane-large-title" style={{ margin: 0 }}>{currentPage.title}</h1>
+          <p className="tane-subhead" style={{ margin: 0 }}>
+            {session.name} · {!journey ? 'Eksperimen sensor' : sim.planted ? `Perjalanan tanam · Hari ke-${day}` : 'Bibit siap ditanam'}
+          </p>
+        </div>
+        <span className={`tane-capsule save-status ${saveState.error ? 'save-failed' : ''}`} role="status">
+          <i aria-hidden="true" />
+          {saveState.error ? 'Belum tersimpan' : saveState.book === book ? 'Tersimpan' : 'Menyimpan…'}
+        </span>
+      </div>
+
+      <div className="tane-header-right tane-sim-tools">
         <SlotPicker book={{ ...garden, activeSlotId: slotOfSession?.id ?? null }} describe={describeSlot} canSwitch={!!slotOfSession} canLoadDemo={garden.sites.length === 0 && features.demoGarden && !server} onSelect={openSlot} onAdd={() => setGardenDialog('add')} onSwitch={() => setGardenDialog('switch')} onDemo={loadDemo}>
           <PlantMood mood={!sim.planted ? 'ready' : mood} />
-          <span><strong>{session.name}</strong><small>Simulasi · {!journey ? 'Eksperimen' : sim.planted ? `Hari ke-${day}` : 'Belum ditanam'}</small></span>
+          <span><strong>{session.name}</strong><small>{!journey ? 'Eksperimen' : sim.planted ? `HST ${day}` : 'Belum ditanam'}</small></span>
         </SlotPicker>
-        <span className={`save-status ${saveState.error ? 'save-failed' : ''}`} role="status"><i aria-hidden="true" />{saveState.error ? 'Belum tersimpan' : saveState.book === book ? 'Tersimpan' : 'Menyimpan…'}</span>
-      </div>
-      <div className="topbar-tools">
         <ClockSettings clock={session.clock} hour={data.now_h} onChange={clock => { setRunning(false); setPauseNote('Zona waktu diubah.'); edit({ clock }) }} />
         <Popover>
-          <PopoverTrigger asChild><button type="button" className="icon-button" aria-label="Berkas" title="Berkas"><FolderSimple aria-hidden="true" /></button></PopoverTrigger>
+          <PopoverTrigger asChild><button type="button" className="tane-glass-btn tane-glass-icon" aria-label="Berkas" title="Berkas"><FolderSimple size={17} aria-hidden="true" /></button></PopoverTrigger>
           <PopoverContent className="session-actions-popover" align="end" aria-label="Menu sesi">
             <strong>{session.name}</strong>
             <PopoverClose asChild><button className="menu-item" onClick={() => importFile.current?.click()}><UploadSimple aria-hidden="true" />Impor</button></PopoverClose>
@@ -935,9 +953,9 @@ function Simulator() {
             <PopoverClose asChild><button className="menu-item" onClick={() => window.print()}><Printer aria-hidden="true" />Ringkasan cetak</button></PopoverClose>
           </PopoverContent>
         </Popover>
-        <button type="button" className="icon-button" aria-label="Panduan" title="Panduan" onClick={openGuide}><Question aria-hidden="true" /></button>
+        <button type="button" className="tane-glass-btn tane-glass-icon" aria-label="Panduan" title="Panduan" onClick={openGuide}><Question size={17} aria-hidden="true" /></button>
       </div>
-    </div>
+    </header>
   )
 
   const taneSelfTitled = ['statistics', 'plant', 'activity', 'wallet', 'profile', 'simulation'].includes(page)
@@ -953,7 +971,7 @@ function Simulator() {
 
         <div className="app-content">
           <main key={page} id="main" tabIndex={-1} className={`app-main page-${page}`}>
-            {page === 'simulation' ? <h1 className="sr-only">{currentPage.title}</h1> : !taneSelfTitled && <h1 className="page-heading">{currentPage.title}</h1>}
+            {!taneSelfTitled && <h1 className="page-heading">{currentPage.title}</h1>}
             {page === 'simulation' && plantToolbar}
             {lead && <p className="page-sub">{lead}</p>}
 

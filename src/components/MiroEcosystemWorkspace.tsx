@@ -166,7 +166,7 @@ export default function MiroEcosystemWorkspace({
   }
 
   return (
-    <div className="miro-ecosystem" aria-label="Ekosistem produk Smart Agro sesuai rancangan Miro">
+    <div className="miro-ecosystem" aria-label="Ekosistem produk Tane sesuai rancangan Miro">
       <p className="section-hint">{online ? 'Data akun Anda tampil paling atas di tiap tab. Sisanya simulasi rancangan Miro, bukan transaksi online.' : 'Simulasi lokal: seluruh peran, AI, reward, dan blockchain di bawah adalah demonstrasi, bukan akun atau transaksi online.'}</p>
       <section className="panel miro-statusbar" aria-label="Konteks akun dan ringkasan ekosistem">
         <div className="miro-account-bar">

@@ -79,11 +79,11 @@ export default function BrandMark({
         setPull({ x: 0, y: 0 })
       }}
     >
-      <path d={MARK_FACE} className="tane-mark-face" />
-      <path d={MARK_EYES} className="tane-mark-eyes" />
-      <path d={MARK_FILL} className="tane-mark-hat" />
-      <path d={MARK_STEM} className="tane-mark-hat-stroke" strokeWidth="2.6" strokeLinecap="round" />
-      <path d={MARK_BRIM} className="tane-mark-brim" strokeWidth="3" strokeLinecap="round" />
+      <path d={MARK_FACE} className="tane-mark-face" fill="var(--t-mark-face, #18211b)" />
+      <path d={MARK_EYES} className="tane-mark-eyes" fill="var(--t-mark-eyes, #f3f5ee)" />
+      <path d={MARK_FILL} className="tane-mark-hat" fill="var(--t-mark-hat, #2f5a3c)" />
+      <path d={MARK_STEM} className="tane-mark-hat-stroke" stroke="var(--t-mark-hat, #2f5a3c)" strokeWidth="2.6" strokeLinecap="round" />
+      <path d={MARK_BRIM} className="tane-mark-brim" stroke="var(--t-mark-brim, #c3df95)" strokeWidth="3" strokeLinecap="round" />
     </svg>
   )
 }

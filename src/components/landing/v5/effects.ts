@@ -85,7 +85,7 @@ export function pixelTrail(section: HTMLElement, canvas: HTMLCanvasElement, sour
     if (media && vw && vh) {
       const sr = section.getBoundingClientRect(), vr = media.getBoundingClientRect(), k = TILES / cell
       const s = Math.max(vr.width / vw, vr.height / vh), w = vw * s, h = vh * s
-      mctx.filter = 'contrast(1.1)'
+      mctx.filter = 'contrast(1.06) saturate(0.75)'
       mctx.drawImage(media, (vr.left - sr.left + (vr.width - w) / 2) * k, (vr.top - sr.top + (vr.height - h) / 2) * k, w * k, h * k)
       mctx.filter = 'none'
     }

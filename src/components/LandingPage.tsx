@@ -1,5 +1,6 @@
 import { simulatorHref } from '../lib/appMode'
-import { ArrowRight, Plant } from '@phosphor-icons/react'
+import { ArrowRight } from '@phosphor-icons/react'
+import BrandMark from './tane/BrandMark'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
 
 // Not framer-motion's hook: importing it would put framer-motion on the first page, which otherwise never uses it.
@@ -76,7 +77,7 @@ export default function LandingPage() {
   return <div ref={root} className="ag-landing sa v5">
     <a className="sa-skip" href="#masalah" onClick={jump('masalah')}>Lewati ke cerita</a>
     <header className={`sa-nav${scrolled ? ' is-scrolled' : ''}`}>
-      <a className="sa-logo" href="#landing-main" onClick={jump('landing-main')}><Plant aria-hidden="true" />smart agro</a>
+      <a className="sa-logo" href="#landing-main" onClick={jump('landing-main')}><BrandMark size={26} />Tane</a>
       <nav aria-label="Bagian halaman">
         <a href="#masalah" onClick={jump('masalah')}>Masalah</a><a href="#kenalan" onClick={jump('kenalan')}>Cara kerja</a><a href="#rawat" onClick={jump('rawat')}>Coba rawat</a><a href="#tanya" onClick={jump('tanya')}>Tanya mesin</a>
       </nav>
@@ -97,22 +98,22 @@ export default function LandingPage() {
     <MeadowRiseFooter
       key={theme}
       palette={theme === 'dark' ? darkMeadow : lightMeadow}
-      name="Smart Agro"
+      name="Tane"
       brandHref="#landing-main"
-      logo={<Plant aria-hidden="true" />}
+      logo={<BrandMark size={24} />}
       heading={'Rawat pot dengan *lebih tenang.*'}
       subheading="Semuanya berjalan di browsermu."
       cta={{ label: 'Coba simulator', href: simulatorHref }}
       tagline="Prototipe sensor tanah dan simulator perawatan."
       newsletter={false}
       columns={[
-        { title: 'Produk', links: [{ label: 'Simulator', href: simulatorHref }, { label: 'Dashboard', href: '#statistik' }, { label: 'Perangkat', href: '#perangkat' }, { label: 'Ekosistem', href: '#ekosistem' }] },
+        { title: 'Produk', links: [{ label: 'Simulator', href: simulatorHref }, { label: 'Hari ini', href: '#statistik' }, { label: 'Perangkat', href: '#perangkat' }, { label: 'Ekosistem', href: '#ekosistem' }] },
         { title: 'Halaman ini', links: [{ label: 'Masalah', href: '#masalah' }, { label: 'Cara kerja', href: '#kenalan' }, { label: 'Coba rawat', href: '#rawat' }, { label: 'Tanya mesin', href: '#tanya' }] },
         { title: 'Proyek', links: [{ label: 'Kode sumber', href: 'https://github.com/Maliq-dlt/Smart-Argo' }, { label: 'Kredit gambar', href: 'https://github.com/Maliq-dlt/Smart-Argo/blob/main/public/landing/CREDITS.md' }] },
       ]}
       socialTitle=""
       socials={[]}
-      copyright="Smart Agro · Render perangkat dan klip adegan dibuat dengan Google Veo sebagai konsep, bukan foto produk · Foto pot cabai: Tinjure20 (CC0) · Pola komponen: joyco, ajith66310, hyperiux, kedhareswer di 21st.dev."
+      copyright="Tane · Render perangkat dan klip adegan dibuat dengan Google Veo sebagai konsep, bukan foto produk · Foto pot cabai: Tinjure20 (CC0) · Pola komponen: joyco, ajith66310, hyperiux, kedhareswer di 21st.dev."
       legal={[]}
       fontFamily='"General Sans", "Segoe UI", system-ui, sans-serif'
       serifFamily='"Fraunces", Georgia, serif'

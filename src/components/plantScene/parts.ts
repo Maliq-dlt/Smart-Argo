@@ -1,4 +1,4 @@
-import { AGRO_MARK, clamp, f1, lerp, mulberry, set, squircle, svg, TAU, type Ribbon } from './kit.ts'
+import { clamp, f1, lerp, mulberry, set, squircle, svg, TAU, type Ribbon } from './kit.ts'
 
 /** What every part needs to draw one frame. */
 export interface FrameState {
@@ -89,7 +89,13 @@ export function buildDevice(ctx: Ctx, body: Element, glow: Element, o: { x: numb
   svg('path', { d: 'M-19 -68L19 -66.4L22.4 -62.8L-22 -64.2Z', fill: C.cell }, dev)
   for (let i = 1; i < 4; i++) { const t = i / 4; svg('path', { d: `M${f1(-19 + 38 * t)} ${f1(-68 + 1.6 * t)}L${f1(-22 + 44.4 * t)} ${f1(-64.2 + 1.4 * t)}`, stroke: C.cellLine, 'stroke-width': .9 }, dev) }
   svg('path', { d: 'M-20.5 -66.1L22 -64.6', stroke: C.cellLine, 'stroke-width': .9 }, dev)
-  svg('path', { d: AGRO_MARK, transform: 'translate(-9.2 -38.6) scale(.51)', fill: 'none', stroke: C.mark, 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, dev)
+  const mark = svg('g', { transform: 'translate(-11.4 -40.5) scale(.132)' }, dev)
+  svg('path', { d: 'M39.4 110.6C40.5 89 61 73.2 87.3 73.2c26.3 0 46.8 15.8 47.9 37.4.3 8.1-1 15.9-3.4 22.6H42.8c-2.4-6.7-3.7-14.5-3.4-22.6Z', fill: '#18211b' }, mark)
+  svg('rect', { x: 66.3, y: 107.15, width: 11, height: 19, rx: 5.5, fill: '#f3f5ee' }, mark)
+  svg('rect', { x: 95.3, y: 105.15, width: 11, height: 19, rx: 5.5, fill: '#f3f5ee' }, mark)
+  svg('path', { d: 'M1.30,105.18Q89.80,116.97 170.79,75.30L78.11,33.79ZM79.14,19.51C67.98,11.99 58.36,15.36 55.37,22.85C63.99,26.69 72.90,25.44 79.14,19.51ZM79.85,17.39C83.27,5.80 93.74,1.30 101.37,5.28C98.66,14.75 89.32,20.10 79.85,17.39Z', fill: C.mark }, mark)
+  svg('path', { d: 'M78.25,34.78C77.28,27.85 77.57,22.76 79.85,17.39', fill: 'none', stroke: C.mark, 'stroke-width': 3.2, 'stroke-linecap': 'round' }, mark)
+  svg('path', { d: 'M7.38,105.33Q89.66,115.98 165.13,78.11', fill: 'none', stroke: '#c3df95', 'stroke-width': 3.4, 'stroke-linecap': 'round' }, mark)
   /* The LED and the reading band stay outside the night filter, so they glow in the dark. */
   const ring = svg('circle', { cx: -13, cy: -45, r: 4.4, fill: 'none', stroke: '#79e0ae', 'stroke-width': 1.2, opacity: 0 }, lit)
   const lamp = svg('circle', { cx: -13, cy: -45, r: 4.4, fill: '#c9f4dc', stroke: '#3f9a70', 'stroke-width': 1.3 }, lit)

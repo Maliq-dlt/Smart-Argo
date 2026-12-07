@@ -68,7 +68,7 @@ export default function Hero({ onExplore }: { onExplore: () => void }) {
         <DeviceSlot slotRef={slot} mode="studio" studio />
       </div>
       <canvas ref={trail} className="v5-trail" aria-hidden="true" />
-      <p className="v5-wordmark" aria-hidden="true">Smart<br />Agro</p>
+      <p className="v5-wordmark" aria-hidden="true">Tane</p>
       <p className="v5-hero-corner v5-hero-tag">Render konsep perangkat</p>
       <div className="v5-hero-corner v5-hero-copy">
         <h1 id="v5-hero-title">Tahu kapan pot perlu air.</h1>

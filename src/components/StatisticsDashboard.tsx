@@ -8,7 +8,7 @@ import type { SessionClock } from '../lib/sessionClock'
 import type { LogEntry } from '../lib/sessionStore'
 import HistoryChart from './HistoryChart'
 import SpotlightCard from './ui/spotlight-card'
-import Mascot from './Mascot'
+import { Nagi } from './tane/Mascots'
 
 /** The dashboard's second half: the full sensor history and, folded away, the statistics behind it. */
 export default function StatisticsDashboard({ clock, data, decision, logs, awaitingPlant, manual, onPlant }: { awaitingPlant: boolean; manual: boolean; onPlant?: () => void; clock: SessionClock; data: PotCase; decision: Decision; logs: LogEntry[] }) {
@@ -34,7 +34,7 @@ export default function StatisticsDashboard({ clock, data, decision, logs, await
   let offset = 0
   // First visit: one thing to do, right here, with the mascot asking for it; then it waits with the first readings.
   if (data.samples.length < 2) return <section className="panel observation-empty" data-awaiting={awaitingPlant || undefined} aria-labelledby="observation-start-title">
-    <span className="empty-mark"><Mascot face={awaitingPlant ? 'curious' : 'joy'} look={{ x: .6, y: .2 }} bud={!awaitingPlant} /></span>
+    <span className="empty-mark"><Nagi width={82} face={awaitingPlant ? 'focus' : 'happy'} look={0.5} lookY={0.15} interactive={false} draggable={false} label="Nagi menunggu pengamatan" /></span>
     <div><h2 id="observation-start-title">{awaitingPlant ? 'Mulai dari bibit' : 'Pengamatan baru dimulai'}</h2>
       <p>{awaitingPlant ? 'Tanam bibitnya, lalu waktu berjalan sendiri dan media mulai diamati.' : manual ? <>Tambahkan sampel berikutnya di <a href="#simulasi">Ruang tanam</a> untuk melihat perubahan.</> :'Waktu berjalan. Grafik muncul setelah sampel berikutnya tercatat.'}</p></div>
     {awaitingPlant && onPlant && <button type="button" className="button primary observation-plant" onClick={onPlant}><Plant weight="fill" aria-hidden="true" />Tanam bibit</button>}

@@ -22,7 +22,7 @@ export default function ProductRewards({client,onSessionExpired}:{client:Pick<Pr
  async function reserve(item:string,request:string){const body={p_item_id:item,p_request_id:request};try{await client.rpc('reserve_my_reward',body)}catch(err){if((err as {code?:string}).code!=='step_up_required')throw err;await client.verifyMfa(otp);setOtp('');await client.rpc('reserve_my_reward',body)}}
  const operator=data?.roles.includes('operator')??false
  return <section className="panel miro-card" aria-labelledby="reward-heading" style={{overflowWrap:'anywhere'}}><header className="panel-heading"><h3 id="reward-heading">Poin & penukaran program</h3></header><div className="miro-card-body" aria-busy={pending}>
-  <p>Setiap poin adalah satu token energi Smart Agro yang dapat ditukar di katalog program. Server menghitung energi dari meter terdaftar. Token ini belum memiliki harga pasar.</p>
+  <p>Setiap poin adalah satu Sinar Tane yang dapat ditukar di katalog program. Server menghitung energi dari meter terdaftar. Token ini belum memiliki harga pasar.</p>
   {message&&<p role={error?'alert':'status'}>{message}</p>}{pending&&<p role="status">Memuat program reward…</p>}
   <button className="button" disabled={pending} onClick={()=>void run(async()=>'Data program dimuat ulang.')}>Muat ulang reward</button>
   {data&&<>

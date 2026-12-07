@@ -29,10 +29,10 @@ export function labelsFor(mode: DeviceMode): LabelId[] {
 }
 
 const aria: Record<DeviceMode, string> = {
-  studio: 'Perangkat Smart Agro berdiri di atas dua probe baja dan berputar perlahan',
-  label: 'Perangkat Smart Agro dengan penanda panel surya, LED baca, dan probe zona akar',
+  studio: 'Perangkat Tane berdiri di atas dua probe baja dan berputar perlahan',
+  label: 'Perangkat Tane dengan penanda panel surya, LED baca, dan probe zona akar',
   tembus: 'Cangkang perangkat dibuat tembus pandang, memperlihatkan papan ESP32 dan baterai di dalamnya',
-  tanah: 'Perangkat Smart Agro tertancap di tanah, probe membaca zona akar',
-  angka: 'Perangkat Smart Agro di tanah, bagiannya disorot sesuai angka yang dibaca',
+  tanah: 'Perangkat Tane tertancap di tanah, probe membaca zona akar',
+  angka: 'Perangkat Tane di tanah, bagiannya disorot sesuai angka yang dibaca',
 }
 export const ariaFor = (mode: DeviceMode) => aria[mode]

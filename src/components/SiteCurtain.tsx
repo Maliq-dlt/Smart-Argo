@@ -89,15 +89,19 @@ const SiteCurtain = forwardRef<CurtainHandle, { boot: boolean; onCancel: () => v
   return <div ref={root} className="curtain" data-state={boot ? 'covered' : 'open'}>
     <div className="curtain-blocks" aria-hidden="true">{Array.from({ length: COLS * ROWS }, (_, i) => <i key={i} />)}</div>
     <div className="curtain-body" role="status" aria-live="polite">
-      <svg className="curtain-sprout" viewBox="0 0 120 120" aria-hidden="true">
-        <path className="curtain-line curtain-ground" d="M18 104C40 98 80 98 102 104" />
+      <svg className="curtain-sprout" viewBox="0 0 171 134" aria-hidden="true">
+        <path className="curtain-leaf" d="M39.4 110.6C40.5 89 61 73.2 87.3 73.2c26.3 0 46.8 15.8 47.9 37.4.3 8.1-1 15.9-3.4 22.6H42.8c-2.4-6.7-3.7-14.5-3.4-22.6Z" fill="#18211b" stroke="none" />
+        <rect className="curtain-leaf" x="66.3" y="107.15" width="11" height="19" rx="5.5" fill="#f3f5ee" stroke="none" />
+        <rect className="curtain-leaf" x="95.3" y="105.15" width="11" height="19" rx="5.5" fill="#f3f5ee" stroke="none" />
         <g className="curtain-crown">
-          <path className="curtain-line" d="M60 102C59 86 62 70 60 52" />
-          <path className="curtain-line curtain-leaf" d="M60 66C46 68 30 60 26 42C42 40 56 48 60 66Z" />
-          <path className="curtain-line curtain-leaf" d="M60 56C62 38 76 26 96 26C96 46 82 58 60 56Z" />
+          <path className="curtain-leaf" d="M1.3 105.2Q89.8 117 170.8 75.3L78.1 33.8Z" fill="#b4c4a4" stroke="none" />
+          <path className="curtain-line" d="M7.4 105.3Q89.7 116 165.1 78.1" stroke="#e4f2c9" strokeWidth="3.2" />
+          <path className="curtain-line" d="M78.25 34.78C77.28 27.85 77.57 22.76 79.85 17.39" stroke="#b4c4a4" strokeWidth="3" />
+          <path className="curtain-line curtain-leaf" d="M79.14 19.51C67.98 11.99 58.36 15.36 55.37 22.85C63.99 26.69 72.9 25.44 79.14 19.51Z" fill="#b4c4a4" stroke="#e4f2c9" strokeWidth="1.6" />
+          <path className="curtain-line curtain-leaf" d="M79.85 17.39C83.27 5.8 93.74 1.3 101.37 5.28C98.66 14.75 89.32 20.1 79.85 17.39Z" fill="#c3df95" stroke="#e4f2c9" strokeWidth="1.6" />
         </g>
       </svg>
-      <p className="curtain-word">Smart Agro</p>
+      <p className="curtain-word">Tane</p>
       <p className="curtain-label">{label}</p>
       <span className="curtain-bar" aria-hidden="true"><i /></span>
       {cancellable && <button type="button" className="curtain-cancel" onClick={onCancel}>Batal</button>}

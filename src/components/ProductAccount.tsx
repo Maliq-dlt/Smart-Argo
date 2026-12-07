@@ -41,7 +41,7 @@ export default function ProductAccount() {
         const next = parsePublicStatus(await client.publicStatus(value.trim()))
         setStatus(next); setIssuer(await verifyIssuerManifest(next))
       } catch (err) {
-        if ((err as { code?: string }).code === 'not_registered') throw new Error(`Nomor seri ${value.trim().toUpperCase()} tidak ada di registri Smart Agro.`)
+        if ((err as { code?: string }).code === 'not_registered') throw new Error(`Nomor seri ${value.trim().toUpperCase()} tidak ada di registri Tane.`)
         throw err
       }
       if (warning) { setError(true); setMessage(warning) }

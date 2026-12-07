@@ -103,7 +103,7 @@ export function Product() {
         <div className="v5-device-box"><DeviceSlot mode={mode} /></div>
         <h2 id="v5-product-title" className="v5-ph v5-ph-0 v5-at-tl" data-split>Bagaimana kalau pot bisa memberi tahu sendiri?</h2>
         <div className="v5-ph v5-ph-1 v5-at-tr">
-          <h2 data-split>Kenalkan Smart Agro.</h2>
+          <h2 data-split>Kenalkan Tane.</h2>
           <p>Sensor kecil bertenaga surya untuk satu pot.</p>
         </div>
         <ol className="v5-ph v5-ph-2 v5-flow">

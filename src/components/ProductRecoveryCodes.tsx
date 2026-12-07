@@ -31,7 +31,7 @@ export default function ProductRecoveryCodes({ client }: { client: Pick<ProductA
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([`Kode pemulihan Smart Agro (sekali pakai)\r\n${new Date().toLocaleString('id-ID')}\r\n\r\n${codes.join('\r\n')}\r\n`], { type: 'text/plain' }))
+    const url = URL.createObjectURL(new Blob([`Kode pemulihan Tane (sekali pakai)\r\n${new Date().toLocaleString('id-ID')}\r\n\r\n${codes.join('\r\n')}\r\n`], { type: 'text/plain' }))
     const link = document.createElement('a'); link.href = url; link.download = 'smart-agro-kode-pemulihan.txt'; link.click()
     setTimeout(() => URL.revokeObjectURL(url), 1000)
   }

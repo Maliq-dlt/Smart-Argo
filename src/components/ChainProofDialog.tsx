@@ -85,7 +85,7 @@ export default function ChainProofDialog({ open, onOpenChange, record }: { open:
     if (!files.record || !files.proof) return
     setBusy(true); setResult(null); setNote(null)
     try {
-      if (files.record.size > 2_000_000 || files.proof.size > 16384) throw new Error('Berkas terlalu besar untuk catatan atau bukti Smart Agro.')
+      if (files.record.size > 2_000_000 || files.proof.size > 16384) throw new Error('Berkas terlalu besar untuk catatan atau bukti Tane.')
       const parsed = parseProof(JSON.parse(await files.proof.text()))
       const bytes = new Uint8Array(await files.record.arrayBuffer())
       setResult(await verifyProof(bytes, parsed, httpRpc(networkById(parsed.chain_id)!.rpc)))

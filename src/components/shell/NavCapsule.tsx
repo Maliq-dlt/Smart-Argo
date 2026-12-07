@@ -34,17 +34,17 @@ export default function NavCapsule({
             aria-current={active === id ? 'page' : undefined}
             onClick={() => { if (active === id) window.scrollTo({ top: 0, behavior: 'instant' }) }}
           >
-            {/* A tween, not a spring: zero overshoot, zero bounce. */}
+            {/* Smooth critically-damped tween lens: zero overshoot, zero bounce. */}
             {active === id && (
               <motion.span
                 className="nav-lens"
                 layoutId="nav-lens"
-                transition={{ type: 'tween', duration: 0.3, ease: [0.05, 0.7, 0.1, 1] }}
+                transition={{ type: 'tween', duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 aria-hidden="true"
               />
             )}
             <Icon weight={active === id ? 'fill' : 'regular'} aria-hidden="true" />
-            <span className="nav-label">{label}</span>
+            <span className="nav-label" data-text={label}>{label}</span>
           </a>
         ))}
       </div>
