@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -137,6 +138,8 @@ internal object MascotPlayRotation {
     handoff: LaunchHandoff?,
     target: MarkTarget,
     flight: NagiFlight,
+    splashDark: Boolean = palette.dark,
+    isRestoring: () -> Boolean = { false },
     onDone: () -> Unit,
 ) {
     val p = palette
@@ -146,9 +149,10 @@ internal object MascotPlayRotation {
     val stemMeasure = remember { PathMeasure().apply { setPath(LM_STEM, false) } }
     val brimSeg = remember { Path() }
     val stemSeg = remember { Path() }
-    val fromSplash = handoff != null
+    val solidStart = handoff != null || Build.VERSION.SDK_INT >= 31
     val density = LocalDensity.current
     val currentHandoff by rememberUpdatedState(handoff)
+    val currentRestoring by rememberUpdatedState(isRestoring)
     val currentOnDone by rememberUpdatedState(onDone)
 
     // Dedicated handoff releaser: whenever Android 12+ delivers the system SplashScreenView, draw two pixel-locked
@@ -166,12 +170,12 @@ internal object MascotPlayRotation {
     LaunchedEffect(Unit) {
         target.flying = true
         try {
-            // Wait up to 750 ms on API 31+ for OnExitAnimationListener so cold session restore (<= 600 ms) hands off
-            // seamlessly without ever cancelling this coroutine when handoff transitions null -> LaunchHandoff.
-            val settled = currentHandoff ?: if (Build.VERSION.SDK_INT >= 31) {
-                withTimeoutOrNull(750) {
+            // Wait briefly (<= 220 ms) on API 31+ for OnExitAnimationListener; exit immediately as soon as either
+            // handoff arrives OR the fallback path already set target.curtainUp = true.
+            val settled = currentHandoff ?: if (Build.VERSION.SDK_INT >= 31 && !target.curtainUp) {
+                withTimeoutOrNull(220) {
                     var h = currentHandoff
-                    while (h == null) {
+                    while (h == null && !target.curtainUp) {
                         withFrameNanos { }
                         h = currentHandoff
                     }
@@ -180,18 +184,23 @@ internal object MascotPlayRotation {
             } else null
 
             if (settled != null) {
-                withTimeoutOrNull(500) { while (!settled.gone()) withFrameNanos { } }
+                withTimeoutOrNull(250) { while (!settled.gone()) withFrameNanos { } }
                 withFrameNanos { }
             } else {
                 target.curtainUp = true
             }
-            // Phase 1 (1050 ms): botanical draw/wake + eye blink + gentle lift + wordmark & progress bar
-            clock.animateTo(1f, tween(1050, easing = LinearEasing))
+            // Phase 1 (980 ms): botanical wake + eye blink + gentle lift + wordmark & progress bar
+            clock.animateTo(1f, tween(980, easing = LinearEasing))
+            // Wait briefly if local session restore is still finishing (typically < 5 ms), capped at 500 ms so the
+            // curtain always opens onto the right first screen without ever blocking Android's OnPreDrawListener.
+            if (currentRestoring()) {
+                withTimeoutOrNull(500) { while (currentRestoring()) withFrameNanos { } }
+            }
             target.flying = false
             flight.heading = null
             flight.landed = flight.plan
-            // Phase 2 (500 ms): rounded-curtain smooth lift revealing the first screen cleanly underneath
-            lift.animateTo(1f, tween(500, easing = CurtainEase))
+            // Phase 2 (460 ms): rounded-curtain smooth lift revealing the first screen cleanly underneath
+            lift.animateTo(1f, tween(460, easing = CurtainEase))
         } finally {
             currentHandoff?.release()
             target.flying = false
@@ -203,8 +212,24 @@ internal object MascotPlayRotation {
     }
 
     val l = lift.value
+    val t = clock.value
     val corner = (36f * l).dp
-    val (hatColor, faceColor, eyeColor, brimColor) = if (p.dark) MARK_DARK else MARK_LIGHT
+    // If the cold-start system splash differed from the chosen app theme (API 26-30 or one-time upgrade launch),
+    // start on the exact splash palette and smoothly morph into the app palette so there is zero hard dark/light flash.
+    val themeBlend = if (splashDark == p.dark) 1f else AppleEase.transform(clamp01((t - 0.04f) / 0.38f))
+    val startPalette = if (splashDark) DarkPalette else LightPalette
+    val canvasColor = lerp(startPalette.canvas, p.canvas, themeBlend)
+    val startMark = if (splashDark) MARK_DARK else MARK_LIGHT
+    val endMark = if (p.dark) MARK_DARK else MARK_LIGHT
+    val hatColor = lerp(startMark[0], endMark[0], themeBlend)
+    val faceColor = lerp(startMark[1], endMark[1], themeBlend)
+    val eyeColor = lerp(startMark[2], endMark[2], themeBlend)
+    val brimColor = lerp(startMark[3], endMark[3], themeBlend)
+    val inkColor = lerp(startPalette.ink, p.ink, themeBlend)
+    val secondaryColor = lerp(startPalette.secondary, p.secondary, themeBlend)
+    val fillColor = lerp(startPalette.fill, p.fill, themeBlend)
+    val tintColor = lerp(startPalette.tint, p.tint, themeBlend)
+    val leaf2Color = lerp(startPalette.leaf2, p.leaf2, themeBlend)
 
     BoxWithConstraints(
         Modifier
@@ -215,10 +240,9 @@ internal object MascotPlayRotation {
                 clip = l > 0.001f
                 shape = RoundedCornerShape(bottomStart = corner, bottomEnd = corner)
             }
-            .background(p.canvas),
+            .background(canvasColor),
         contentAlignment = Alignment.Center,
     ) {
-        val t = clock.value
         val riseShare = AppleEase.transform(clamp01((t - 0.14f) / 0.36f))
         val targetMarkW = with(density) { 112.dp.toPx() }
         val splashW = handoff?.from?.width ?: with(density) { (192.dp * splashMarkFraction.width).toPx() }
@@ -239,18 +263,18 @@ internal object MascotPlayRotation {
                 },
         ) {
             val s = size.width / MARK_W
-            val brimProgress = if (fromSplash) 1f else AppleEase.transform(clamp01(t / 0.34f))
-            val hatProgress = if (fromSplash) 1f else AppleEase.transform(clamp01((t - 0.06f) / 0.34f))
-            val stemProgress = if (fromSplash) 1f else AppleEase.transform(clamp01((t - 0.20f) / 0.24f))
-            val leafLScale = if (fromSplash) {
+            val brimProgress = if (solidStart) 1f else AppleEase.transform(clamp01(t / 0.34f))
+            val hatProgress = if (solidStart) 1f else AppleEase.transform(clamp01((t - 0.06f) / 0.34f))
+            val stemProgress = if (solidStart) 1f else AppleEase.transform(clamp01((t - 0.20f) / 0.24f))
+            val leafLScale = if (solidStart) {
                 1f + 0.08f * sin(PI * clamp01(t / 0.34f)).toFloat()
             } else easePop(clamp01((t - 0.30f) / 0.26f))
-            val leafRScale = if (fromSplash) {
+            val leafRScale = if (solidStart) {
                 1f + 0.08f * sin(PI * clamp01((t - 0.06f) / 0.34f)).toFloat()
             } else easePop(clamp01((t - 0.38f) / 0.26f))
             val sproutTilt = sin(PI * clamp01(t / 0.42f)).toFloat() * -10f
-            val faceAlpha = if (fromSplash) 1f else AppleEase.transform(clamp01((t - 0.26f) / 0.28f))
-            val faceDrop = if (fromSplash) 0f else mix(-12f, 0f, faceAlpha)
+            val faceAlpha = if (solidStart) 1f else AppleEase.transform(clamp01((t - 0.26f) / 0.28f))
+            val faceDrop = if (solidStart) 0f else mix(-12f, 0f, faceAlpha)
             val blinkPhase = clamp01((t - 0.38f) / 0.16f)
             val eyeScaleY = if (blinkPhase > 0f && blinkPhase < 1f) 1f - 0.88f * sin(PI * blinkPhase).toFloat() else 1f
             val sheenSweep = clamp01((t - 0.04f) / 0.46f)
@@ -281,7 +305,7 @@ internal object MascotPlayRotation {
                             withTransform({
                                 scale(leafLScale, leafLScale, Offset(79f, 19.5f))
                                 rotate(mix(24f, 0f, clamp01(leafLScale)), Offset(79f, 19.5f))
-                            }) { drawPath(LM_LEAF_L, p.leaf2) }
+                            }) { drawPath(LM_LEAF_L, leaf2Color) }
                         }
                         if (leafRScale > 0.01f) {
                             withTransform({
@@ -317,7 +341,7 @@ internal object MascotPlayRotation {
                 Text(
                     "Tane",
                     style = T.largeTitle.copy(fontSize = 32.sp, lineHeight = 38.sp),
-                    color = p.ink,
+                    color = inkColor,
                     modifier = Modifier.graphicsLayer {
                         alpha = wt
                         translationY = (1f - wt) * 28.dp.toPx()
@@ -332,7 +356,7 @@ internal object MascotPlayRotation {
                 Text(
                     "Menyiapkan kebunmu…",
                     style = T.subhead,
-                    color = p.secondary,
+                    color = secondaryColor,
                     modifier = Modifier.graphicsLayer {
                         alpha = st
                         translationY = (1f - st) * 16.dp.toPx()
@@ -350,7 +374,7 @@ internal object MascotPlayRotation {
                     .height(3.dp)
                     .graphicsLayer { alpha = barAlpha }
                     .clip(RoundedCornerShape(99.dp))
-                    .background(p.fill),
+                    .background(fillColor),
             ) {
                 Box(
                     Modifier
@@ -359,7 +383,7 @@ internal object MascotPlayRotation {
                             transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0.5f)
                             scaleX = barFill.coerceAtLeast(0.02f)
                         }
-                        .background(p.tint),
+                        .background(tintColor),
                 )
             }
         }

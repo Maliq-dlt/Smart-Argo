@@ -1,6 +1,7 @@
 package id.smartagro.app
 
 import android.content.Intent
+import android.content.res.Configuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -13,7 +14,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateOf
 import android.os.Build
 import android.os.Bundle
-import android.os.SystemClock
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
@@ -98,11 +98,13 @@ class MainActivity : ComponentActivity() {
         }
         incomingSerial = savedInstanceState?.getString("product-link-serial") ?: productLinkSerial(intent.dataString)
         enableEdgeToEdge()
-        // Keep the splash until the local session chooses the first screen (Welcome or Hari ini), at most 600 ms.
-        val launched = SystemClock.uptimeMillis()
-        splash.setKeepOnScreenCondition { model.restoringSession && SystemClock.uptimeMillis() - launched < 600 }
-        // Signature move 1 (Opsi 1 — Tunas & Tirai): seamless zero-blink handoff from Android system splash into
-        // AppLaunchLoading, skipped immediately when reduced motion is on.
+        // Snapshot what theme Android's system splash actually painted BEFORE syncing UiModeManager, so even on a
+        // first upgrade launch (or API 26-30) AppLaunchLoading smoothly morphs instead of snapping dark -> light.
+        val splashWasDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        Appearance.load(this)
+        // Do NOT block Android's OnPreDrawListener with setKeepOnScreenCondition: AppLaunchLoading already covers the
+        // full screen and waits smoothly for !model.restoringSession before lifting its curtain, eliminating any async
+        // pre-draw splash deadlock on first launch.
         if (savedInstanceState == null && !reducedMotionEnabled(this)) mark.flying = true
         if (savedInstanceState == null) splash.setOnExitAnimationListener { provider ->
             var removed = false
@@ -121,19 +123,18 @@ class MainActivity : ComponentActivity() {
             }
             val at = IntArray(2).also(icon::getLocationInWindow)
             val f = splashMarkFraction
-            // Hard failsafe: Android's system SplashScreenView must never stay stranded over the app window.
-            provider.view.postDelayed({ removeOnce() }, 2000L)
+            // Tight failsafe: Android's system SplashScreenView can never linger more than 350 ms over the app.
+            provider.view.postDelayed({ removeOnce() }, 350L)
             handoff = LaunchHandoff(
                 Rect(at[0] + f.left * w, at[1] + f.top * h, at[0] + f.right * w, at[1] + f.bottom * h),
                 release = removeOnce,
                 gone = { removed || !provider.view.isAttachedToWindow },
             )
         } else { launchFinished = true; mark.curtainUp = true }
-        Appearance.load(this)
         // Held through sign-in (and rotation) until handled, then dropped so a later rotation does not reopen Produk.
         setContent {
             SmartAgroApp(
-                model, incomingSerial, incomingLinkVersion, mark, handoff,
+                model, incomingSerial, incomingLinkVersion, mark, handoff, splashWasDark,
                 onHandoffDone = { launchFinished = true; handoff?.release(); handoff = null },
                 onLinkHandled = { incomingSerial = null },
             )
@@ -172,7 +173,7 @@ private val tabScreens = listOf(Screen.Products, Screen.History, Screen.Account)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incomingLinkVersion: Int, markTarget: MarkTarget, handoff: LaunchHandoff?,
-                         onHandoffDone: () -> Unit, onLinkHandled: () -> Unit) {
+                         splashWasDark: Boolean, onHandoffDone: () -> Unit, onLinkHandled: () -> Unit) {
     val state = model.state
     val context = LocalContext.current
     val reduced = remember(context) { reducedMotionEnabled(context) }
@@ -180,7 +181,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     val signedOutNow = state.screen in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
     var entering by rememberSaveable { mutableStateOf(true) }
     var wasSignedOut by remember { mutableStateOf(signedOutNow) }
-    var launchPending by rememberSaveable { mutableStateOf(markTarget.flying && !reduced) }
+    var launchPending by remember { mutableStateOf(markTarget.flying && !reduced) }
     var loginPlaySet by remember { mutableStateOf<MascotPlaySet?>(null) }
     LaunchedEffect(signedOutNow, reduced) {
         if (wasSignedOut && !signedOutNow) {
@@ -397,7 +398,13 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     }
                     // Signature move 1 (Opsi 1): App Launch botanical loading curtain with seamless system splash handoff.
                     if (launchPending || handoff != null) {
-                        AppLaunchLoading(handoff, markTarget, flight) {
+                        AppLaunchLoading(
+                            handoff = handoff,
+                            target = markTarget,
+                            flight = flight,
+                            splashDark = splashWasDark,
+                            isRestoring = { model.restoringSession },
+                        ) {
                             launchPending = false
                             onHandoffDone()
                         }

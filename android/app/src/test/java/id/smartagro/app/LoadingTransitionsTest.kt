@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -53,7 +54,7 @@ class LoadingTransitionsTest {
             compose.activity.setContent {
                 AgroTheme(false) {
                     if (show) {
-                        AppLaunchLoading(handoff, target, flight) {
+                        AppLaunchLoading(handoff, target, flight, splashDark = true, isRestoring = { false }) {
                             releasedBeforeDone = releaseCount > 0
                             doneCount++
                             show = false
@@ -77,7 +78,7 @@ class LoadingTransitionsTest {
             )
         }
 
-        // Let two pixel-locked frames + Opsi 1 launch + rounded curtain lift finish cleanly.
+        // Let two pixel-locked frames + Opsi 1 launch (including dark->light morph) + rounded curtain lift finish cleanly.
         compose.mainClock.advanceTimeBy(2500)
         compose.waitForIdle()
 
@@ -86,5 +87,60 @@ class LoadingTransitionsTest {
         assertTrue("system splash must be released before onDone() unmounts AppLaunchLoading", releasedBeforeDone)
         assertFalse("target.flying must clear on completion", target.flying)
         assertTrue("target.curtainUp must be true on completion", target.curtainUp)
+    }
+
+    /**
+     * Regression for OEM fallback / Package Installer "Open": when OnExitAnimationListener falls back immediately
+     * (handoff stays null, target.curtainUp = true) or session restore runs async, AppLaunchLoading must finish
+     * cleanly without stalling.
+     */
+    @Test fun fallbackSplashAndAsyncRestoreCompleteWithoutSticking() {
+        var show by mutableStateOf(true)
+        var restoring by mutableStateOf(true)
+        var doneCount = 0
+        val target = MarkTarget().apply { flying = true; curtainUp = true }
+        val flight = NagiFlight(launching = false)
+
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                AgroTheme(false) {
+                    if (show) {
+                        AppLaunchLoading(null, target, flight, splashDark = false, isRestoring = { restoring }) {
+                            doneCount++
+                            show = false
+                        }
+                    }
+                }
+            }
+        }
+
+        // Simulate local session restore finishing after 120 ms asynchronously.
+        compose.mainClock.advanceTimeBy(120)
+        compose.runOnUiThread { restoring = false }
+        compose.mainClock.advanceTimeBy(2000)
+        compose.waitForIdle()
+
+        assertEquals("onDone() must complete cleanly on fallback splash", 1, doneCount)
+        assertFalse("target.flying must clear", target.flying)
+        assertTrue("target.curtainUp must remain true", target.curtainUp)
+    }
+
+    @Test fun appearanceSyncsChoiceAndResolvesDarkLightCorrectly() {
+        val ctx = compose.activity
+        runBlocking {
+            Appearance.choose(ctx, 1) // Terang
+            assertEquals(1, Appearance.choice)
+            assertFalse("Terang must stay light even when phone system is dark", Appearance.dark(system = true))
+
+            Appearance.choose(ctx, 2) // Gelap
+            assertEquals(2, Appearance.choice)
+            assertTrue("Gelap must stay dark even when phone system is light", Appearance.dark(system = false))
+
+            Appearance.choose(ctx, 0) // Otomatis
+            assertEquals(0, Appearance.choice)
+            assertTrue(Appearance.dark(system = true))
+            assertFalse(Appearance.dark(system = false))
+        }
     }
 }

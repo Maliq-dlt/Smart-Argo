@@ -1,6 +1,8 @@
 package id.smartagro.app
 
+import android.app.UiModeManager
 import android.content.Context
+import android.os.Build
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
@@ -72,7 +74,10 @@ object Appearance {
     internal var capture: (suspend () -> ImageBitmap)? = null
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
-    fun load(context: Context) { choice = prefs(context).getInt("choice", 0).coerceIn(0, 2) }
+    fun load(context: Context) {
+        choice = prefs(context).getInt("choice", 0).coerceIn(0, 2)
+        syncSystemNightMode(context, choice)
+    }
 
     suspend fun choose(context: Context, value: Int) {
         if (value == choice) return
@@ -85,6 +90,25 @@ object Appearance {
             choice = value
         }
         prefs(context).edit().putInt("choice", value).apply()
+        syncSystemNightMode(context, value)
+    }
+
+    /**
+     * Persists the user's light/dark/auto preference into Android 12+'s per-app UiModeManager so cold-start
+     * SplashScreen launches directly in the app's chosen theme (e.g. Light on a Dark phone) with zero dark->light
+     * glitch. MainActivity declares android:configChanges="uiMode" so updating this never recreates the Activity.
+     */
+    internal fun syncSystemNightMode(context: Context, value: Int = choice) {
+        if (Build.VERSION.SDK_INT < 31) return
+        runCatching {
+            val uiMode = context.getSystemService(UiModeManager::class.java) ?: return
+            val target = when (value) {
+                1 -> UiModeManager.MODE_NIGHT_NO
+                2 -> UiModeManager.MODE_NIGHT_YES
+                else -> UiModeManager.MODE_NIGHT_AUTO
+            }
+            uiMode.setApplicationNightMode(target)
+        }
     }
 
     /** Light or dark for this appearance, given whether the phone is in dark mode. */
@@ -111,7 +135,9 @@ object Appearance {
             if (Appearance.before === before) Appearance.before = null
             return@LaunchedEffect
         }
-        // Let the new theme finish its first full layout/draw behind the opaque snapshot before dissolving.
+        // Let the new theme (and any UiModeManager config update on "Otomatis") finish layout/draw behind the opaque
+        // snapshot before dissolving cleanly.
+        withFrameNanos { }
         withFrameNanos { }
         fade.animateTo(0f, tween(380, easing = SmoothCrossfadeEasing)) {
             Appearance.overlayAlpha = value
