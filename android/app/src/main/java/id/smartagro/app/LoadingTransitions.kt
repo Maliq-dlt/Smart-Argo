@@ -22,11 +22,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -51,7 +53,6 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
@@ -147,19 +148,41 @@ internal object MascotPlayRotation {
     val stemSeg = remember { Path() }
     val fromSplash = handoff != null
     val density = LocalDensity.current
+    val currentHandoff by rememberUpdatedState(handoff)
+    val currentOnDone by rememberUpdatedState(onDone)
 
+    // Dedicated handoff releaser: whenever Android 12+ delivers the system SplashScreenView, draw two pixel-locked
+    // frames underneath it and remove the system splash without ever cancelling the main launch timeline.
     LaunchedEffect(handoff) {
+        val h = handoff ?: return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        h.release()
+    }
+    DisposableEffect(handoff) {
+        onDispose { handoff?.release() }
+    }
+
+    LaunchedEffect(Unit) {
         target.flying = true
         try {
-            if (handoff != null) {
-                withFrameNanos { }
-                withFrameNanos { }
-                handoff.release()
-                withTimeoutOrNull(600) { while (!handoff.gone()) withFrameNanos { } }
+            // Wait up to 750 ms on API 31+ for OnExitAnimationListener so cold session restore (<= 600 ms) hands off
+            // seamlessly without ever cancelling this coroutine when handoff transitions null -> LaunchHandoff.
+            val settled = currentHandoff ?: if (Build.VERSION.SDK_INT >= 31) {
+                withTimeoutOrNull(750) {
+                    var h = currentHandoff
+                    while (h == null) {
+                        withFrameNanos { }
+                        h = currentHandoff
+                    }
+                    h
+                }
+            } else null
+
+            if (settled != null) {
+                withTimeoutOrNull(500) { while (!settled.gone()) withFrameNanos { } }
                 withFrameNanos { }
             } else {
-                // On API 31+ give the system splash exit listener a moment to hand off before running stand-in draw-in.
-                if (Build.VERSION.SDK_INT >= 31) delay(650)
                 target.curtainUp = true
             }
             // Phase 1 (1050 ms): botanical draw/wake + eye blink + gentle lift + wordmark & progress bar
@@ -170,11 +193,12 @@ internal object MascotPlayRotation {
             // Phase 2 (500 ms): rounded-curtain smooth lift revealing the first screen cleanly underneath
             lift.animateTo(1f, tween(500, easing = CurtainEase))
         } finally {
+            currentHandoff?.release()
             target.flying = false
             target.curtainUp = true
             flight.heading = null
             flight.landed = flight.plan
-            onDone()
+            currentOnDone()
         }
     }
 

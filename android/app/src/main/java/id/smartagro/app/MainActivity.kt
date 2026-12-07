@@ -79,6 +79,7 @@ class MainActivity : ComponentActivity() {
     private var incomingSerial by mutableStateOf<String?>(null)
     private var incomingLinkVersion by mutableIntStateOf(0)
     private var handoff by mutableStateOf<LaunchHandoff?>(null)
+    private var launchFinished = false
     private val mark = MarkTarget()
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
@@ -104,20 +105,43 @@ class MainActivity : ComponentActivity() {
         // AppLaunchLoading, skipped immediately when reduced motion is on.
         if (savedInstanceState == null && !reducedMotionEnabled(this)) mark.flying = true
         if (savedInstanceState == null) splash.setOnExitAnimationListener { provider ->
-            val icon = provider.iconView
-            val w = icon.width.toFloat()
-            val h = icon.height.toFloat()
-            if (w <= 0f || reducedMotionEnabled(this)) {
-                provider.remove(); mark.flying = false; mark.curtainUp = true; return@setOnExitAnimationListener
+            var removed = false
+            val removeOnce = {
+                if (!removed) {
+                    removed = true
+                    runCatching { provider.remove() }
+                    mark.curtainUp = true
+                }
+            }
+            val icon = runCatching { provider.iconView }.getOrNull()
+            val w = icon?.width?.toFloat() ?: 0f
+            val h = icon?.height?.toFloat() ?: 0f
+            if (launchFinished || icon == null || w <= 0f || h <= 0f || reducedMotionEnabled(this)) {
+                removeOnce(); mark.flying = false; return@setOnExitAnimationListener
             }
             val at = IntArray(2).also(icon::getLocationInWindow)
             val f = splashMarkFraction
-            handoff = LaunchHandoff(Rect(at[0] + f.left * w, at[1] + f.top * h, at[0] + f.right * w, at[1] + f.bottom * h),
-                release = { provider.remove(); mark.curtainUp = true }, gone = { !provider.view.isAttachedToWindow })
-        } else mark.curtainUp = true
+            // Hard failsafe: Android's system SplashScreenView must never stay stranded over the app window.
+            provider.view.postDelayed({ removeOnce() }, 2000L)
+            handoff = LaunchHandoff(
+                Rect(at[0] + f.left * w, at[1] + f.top * h, at[0] + f.right * w, at[1] + f.bottom * h),
+                release = removeOnce,
+                gone = { removed || !provider.view.isAttachedToWindow },
+            )
+        } else { launchFinished = true; mark.curtainUp = true }
         Appearance.load(this)
         // Held through sign-in (and rotation) until handled, then dropped so a later rotation does not reopen Produk.
-        setContent { SmartAgroApp(model, incomingSerial, incomingLinkVersion, mark, handoff, { handoff = null }) { incomingSerial = null } }
+        setContent {
+            SmartAgroApp(
+                model, incomingSerial, incomingLinkVersion, mark, handoff,
+                onHandoffDone = { launchFinished = true; handoff?.release(); handoff = null },
+                onLinkHandled = { incomingSerial = null },
+            )
+        }
+    }
+    override fun onDestroy() {
+        handoff?.release()
+        super.onDestroy()
     }
     override fun onSaveInstanceState(outState: Bundle) {
         incomingSerial?.let { outState.putString("product-link-serial", it) }
