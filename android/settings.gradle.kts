@@ -1,15 +1,17 @@
 pluginManagement {
-    repositories { google(); mavenCentral(); gradlePluginPortal() }
+    repositories {
+        google()
+        // Maven Central rate-limits GitHub runner IPs (429/403 on plugins & jars); try Google's official mirror first.
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
+        mavenCentral()
+        gradlePluginPortal()
+    }
 }
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        // Maven Central answers GitHub runners with 429 for the 150 MB Robolectric framework jars (main, 24 Nov), so
-        // those come from Google's mirror of Maven Central first (same files); everything else stays on Maven Central.
-        maven("https://maven-central.storage-download.googleapis.com/maven2/") {
-            content { includeModule("org.robolectric", "android-all-instrumented") }
-        }
+        maven("https://maven-central.storage-download.googleapis.com/maven2/")
         mavenCentral()
     }
 }
