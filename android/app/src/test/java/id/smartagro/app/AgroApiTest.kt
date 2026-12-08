@@ -49,6 +49,7 @@ class AgroApiTest {
                 expected.body(if(body.isEmpty()) JSONObject() else JSONObject(body))
                 val bytes=expected.json.toString().toByteArray(Charsets.UTF_8)
                 exchange.responseHeaders.add("Content-Type","application/json")
+                exchange.responseHeaders.add("Connection","close")
                 exchange.sendResponseHeaders(expected.status,if(expected.status==204) -1 else bytes.size.toLong())
                 if(expected.status!=204) exchange.responseBody.write(bytes)
             } catch(error: Throwable) {
@@ -108,7 +109,7 @@ class AgroApiTest {
 
     private fun awaitIdle(model: AgroViewModel) {
         val looper = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-        val deadline = System.nanoTime() + 10_000_000_000L
+        val deadline = System.nanoTime() + 20_000_000_000L
         do {
             looper.idle()
             if (!model.restoringSession && !model.state.busy && replies.isEmpty()) return

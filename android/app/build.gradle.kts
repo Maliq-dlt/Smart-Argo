@@ -117,6 +117,7 @@ tasks.withType<Test>().configureEach {
     systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
     systemProperty("smartagro.screenshots", rootProject.file(".tmp/screenshots").absolutePath)
     jvmArgs("-Djava.io.tmpdir=${rootProject.file(".tmp").absolutePath}")
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
 
 // Standard Android debug signing key, generated inside the project instead of the user profile.
