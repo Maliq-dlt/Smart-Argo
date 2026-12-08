@@ -76,7 +76,7 @@ test('claim Auth and RPC fetches carry the same canonical diagnostic ID', async 
   }
   try {
     const handler = observeHandler('product-claim', createProductClaimHandler({ url: 'http://localhost', serviceKey: 'private service key', appOrigin: 'http://localhost' }), () => {})
-    const result = await handler(new Request('http://localhost', { method: 'POST', headers: { 'x-request-id': id, authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ nonce_id: id, sealed_code: 'sealed', signature: 'x'.repeat(88) }) }))
+    const result = await handler(new Request('http://localhost', { method: 'POST', headers: { 'x-request-id': id, authorization: 'Bearer ' + token, 'content-type': 'application/json' }, body: JSON.stringify({ nonce_id: id, sealed_code: 'sealed', signature: Buffer.alloc(64).toString('base64') }) }))
     assert.equal(result.status, 403)
     assert.deepEqual(observed, [id, id])
   } finally { globalThis.fetch = original }

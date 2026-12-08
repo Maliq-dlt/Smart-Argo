@@ -104,12 +104,12 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
     suspend fun resume(): Boolean = withContext(Dispatchers.IO) {
         synchronized(authLock) { store.read()?.also { session = it; authVersion++ } != null }
     }
-    suspend fun login(email: String, password: String): Boolean {
+    suspend fun login(email: String, password: String, captchaToken: String? = null): Boolean {
         cancelMfa()
         require(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email) && email.length <= 320) { "Isi alamat email yang valid." }
         require(password.length in 1..256) { "Isi kata sandi, maksimal 256 karakter." }
         val version = authenticationVersion()
-        val json = request("/auth/v1/token?grant_type=password", JSONObject().put("email", email).put("password", password))
+        val json = request("/auth/v1/token?grant_type=password", JSONObject().put("email", email).put("password", password).withCaptcha(captchaToken))
         return acceptLogin(json, version)
     }
     suspend fun loginIdToken(idToken: String, nonce: String): Boolean {
@@ -279,6 +279,11 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
         finally { clear() }
     }
 }
+internal fun JSONObject.withCaptcha(token: String?): JSONObject = apply {
+    val clean = token?.trim().orEmpty()
+    if (clean.isNotEmpty()) put("gotrue_meta_security", JSONObject().put("captcha_token", clean))
+}
+
 internal fun friendlyError(status: Int, json: JSONObject?): String {
     val detail = listOf("msg", "message", "error_description", "error", "code", "error_code").joinToString(" ") { json?.optString(it).orEmpty() }.lowercase()
     val codes = mapOf(
@@ -303,9 +308,11 @@ internal fun friendlyError(status: Int, json: JSONObject?): String {
         "unit_unavailable" to "Unit ini tidak tersedia untuk akun Anda. Segarkan data.",
         "device_unavailable" to "Perangkat tidak aktif atau bukan milik Anda.",
         "rise_unavailable" to "Kenaikan ini sudah tidak tersedia. Segarkan data.",
-        "invalid_request" to "Isian tidak valid. Periksa lagi lalu coba kembali.")
+        "invalid_request" to "Isian tidak valid. Periksa lagi lalu coba kembali.",
+        "captcha_failed" to "Verifikasi keamanan belum selesai atau kedaluwarsa. Coba lagi.")
     codes[json?.optString("code")]?.let { return it }
     return when {
+        "captcha" in detail -> "Verifikasi keamanan gagal atau kedaluwarsa. Selesaikan verifikasi lalu coba lagi."
         "invalid login credentials" in detail || "invalid_credentials" in detail -> "Email atau kata sandi salah. Coba periksa kembali."
         "email not confirmed" in detail || "email_not_confirmed" in detail -> "Konfirmasi email Anda terlebih dahulu, lalu masuk kembali."
         "user_already_exists" in detail || "email_exists" in detail -> "Email ini sudah terdaftar. Silakan masuk."

@@ -186,7 +186,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         state = state.copy(historyRange = range, historyLoaded = state.demo, historyChartWindow = null, message = null,
             history = if (state.demo) state.history else emptyList(), historySnapshot = null, historyCursor = null, historyWindow = null)
     }
-    fun login(email: String, password: String) = run { signedIn(api.login(email.trim(), password)) }
+    fun login(email: String, password: String, captchaToken: String? = null) = run { signedIn(api.login(email.trim(), password, captchaToken)) }
     fun googleLogin(context: android.content.Context) = run {
         val credential = googleCredential(context, BuildConfig.GOOGLE_WEB_CLIENT_ID)
         signedIn(api.loginIdToken(credential.first,credential.second))
@@ -204,9 +204,9 @@ class AgroViewModel @JvmOverloads internal constructor(
         if (!keepReset) accountFlows.cancelPasswordReset()
         state = state.copy(auth = step, authEmail = email.trim(), message = null, resetCodeRequested = keepReset && state.resetCodeRequested)
     }
-    fun signup(name: String, email: String, password: String) = run {
+    fun signup(name: String, email: String, password: String, captchaToken: String? = null) = run {
         try {
-            when (accountFlows.signup(email, password, name)) {
+            when (accountFlows.signup(email, password, name, captchaToken)) {
                 SignupResult.ConfirmEmail -> state = state.copy(auth = AuthStep.SignupCode, authEmail = email.trim())
                 SignupResult.SignedIn -> signedIn(true, fresh = true)
                 SignupResult.MfaRequired -> signedIn(false)
@@ -217,14 +217,14 @@ class AgroViewModel @JvmOverloads internal constructor(
         }
     }
     fun verifySignup(code: String) = run { signedIn(accountFlows.verifySignupCode(state.authEmail, code), fresh = true) }
-    fun resendSignup() = run {
-        accountFlows.resendSignupCode(state.authEmail)
+    fun resendSignup(captchaToken: String? = null) = run {
+        accountFlows.resendSignupCode(state.authEmail, captchaToken)
         state = state.copy(message = "Kode baru dikirim ke ${state.authEmail}.")
     }
-    fun requestReset(email: String) = run {
+    fun requestReset(email: String, captchaToken: String? = null) = run {
         val sameEmail = email.trim().equals(state.authEmail, ignoreCase = true)
         if (!sameEmail) state = state.copy(authEmail = email.trim(), resetCodeRequested = false)
-        accountFlows.requestPasswordReset(email)
+        accountFlows.requestPasswordReset(email, captchaToken)
         state = state.copy(auth = AuthStep.ResetCode, resetCodeRequested = true)
     }
     /** The code is spent on the first try; a retry after a failed password write reuses the accepted code. */

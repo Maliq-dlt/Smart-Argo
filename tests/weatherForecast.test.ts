@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { createWeatherForecastHandler, signedInVia } from '../supabase/functions/weather-forecast/handler.ts'
+import { admitVia, createWeatherForecastHandler, signedInVia } from '../supabase/functions/weather-forecast/handler.ts'
 
 // No test in this file reaches the network: the real fetch is replaced by one that fails the test, and every provider answer is injected.
 const realFetch = globalThis.fetch
@@ -117,4 +117,54 @@ test('the provider call has a time limit and follows no redirect', async () => {
   await call(ok)
   assert.ok(asked[0].init?.signal, 'a time limit is set')
   assert.equal(asked[0].init?.redirect, 'error')
+})
+
+test('rate-limited callers receive 429 before reaching the provider, and rounded cells reuse the warm cache', async () => {
+  asked.length = 0
+  let clock = 1_000_000
+  let calls = 0
+  const handler = createWeatherForecastHandler({
+    appOrigin: `${origin}, ${live}`,
+    admit: async () => (++calls <= 3 ? 'ok' : 'rate_limited'),
+    fetch: ok,
+    cacheTtlMs: 60_000,
+    now: () => clock,
+  })
+  const req = (body: object) => new Request('http://function.local/', {
+    method: 'POST',
+    headers: { authorization: 'Bearer caller.token.value', 'content-type': 'application/json', origin },
+    body: JSON.stringify(body),
+  })
+
+  assert.equal((await handler(req({ lat: -6.2041, lon: 106.8456 }))).status, 200)
+  assert.equal(asked.length, 1)
+  // Another coordinate in the same ~1 km rounded grid (-6.2, 106.85) hits cache without calling Open-Meteo again.
+  assert.equal((await handler(req({ lat: -6.2011, lon: 106.8489 }))).status, 200)
+  assert.equal(asked.length, 1)
+  // After TTL expires, the provider is queried again.
+  clock += 61_000
+  assert.equal((await handler(req({ lat: -6.2041, lon: 106.8456 }))).status, 200)
+  assert.equal(asked.length, 2)
+  // Fourth call hits the rate limit and never reaches the provider or cache.
+  const limited = await handler(req({ lat: -6.2041, lon: 106.8456 }))
+  assert.equal(limited.status, 429)
+  assert.equal(limited.headers.get('retry-after'), '60')
+  assert.equal(((await limited.json()) as { code: string }).code, 'rate_limited')
+  assert.equal(asked.length, 2)
+})
+
+test('admitVia maps RPC verdicts and preserves 503 on upstream outages', async () => {
+  const seen: { url: string; headers: Headers }[] = []
+  const rpc = (status: number, body: string) => (async (input: URL | RequestInfo, init?: RequestInit) => {
+    seen.push({ url: String(input), headers: new Headers(init?.headers) })
+    return new Response(body, { status })
+  }) as typeof fetch
+  assert.equal(await admitVia('https://ref.supabase.co/', 'anon-key', rpc(200, '{"ok":true}'))('Bearer u.t', 'req-1'), 'ok')
+  assert.equal(seen[0].url, 'https://ref.supabase.co/rest/v1/rpc/admit_weather_forecast')
+  assert.equal(seen[0].headers.get('apikey'), 'anon-key')
+  assert.equal(seen[0].headers.get('x-request-id'), 'req-1')
+  assert.equal(await admitVia('https://ref.supabase.co', 'k', rpc(200, '{"ok":false,"code":"rate_limited"}'))('Bearer x'), 'rate_limited')
+  assert.equal(await admitVia('https://ref.supabase.co', 'k', rpc(200, '{"ok":false,"code":"unauthorized"}'))('Bearer x'), 'unauthorized')
+  assert.equal(await admitVia('https://ref.supabase.co', 'k', rpc(401, '{}'))('Bearer x'), 'unauthorized')
+  await assert.rejects(admitVia('https://ref.supabase.co', 'k', rpc(500, '{}'))('Bearer x'))
 })

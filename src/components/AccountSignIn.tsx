@@ -1,7 +1,9 @@
 import { Eye, EyeSlash, GoogleLogo } from '@phosphor-icons/react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react'
 import EmailCodeStep from './EmailCodeStep'
+import TurnstileWidget from './TurnstileWidget'
 import { Nagi } from './tane/Mascots'
+import { turnstileSiteKey } from '../lib/productAccountClient'
 import { signupGuide, type Face, type SignupField } from '../lib/taneDomain'
 import { DISPLAY_NAME_MAX, checkSignup } from '../lib/signupForm'
 
@@ -58,14 +60,14 @@ interface Props {
   notice: { error: boolean; text: string } | null
   existing: { email: string } | null
   onVerifyEmail: (code: string) => Promise<void>
-  onResendEmail: () => Promise<void>
+  onResendEmail: (captchaToken?: string) => Promise<void>
   onChangeEmail: () => void
   onGoogle: () => void
-  onPassword: (email: string, password: string, signup: boolean, name?: string) => Promise<void>
+  onPassword: (email: string, password: string, signup: boolean, name?: string, captchaToken?: string) => Promise<void>
   onCode: (code: string) => Promise<void>
   onCancelCode: () => void
   onRecoveryCode?: (code: string) => Promise<void>
-  onForgot?: (email: string) => Promise<void>
+  onForgot?: (email: string, captchaToken?: string) => Promise<void>
   onGuest?: () => void
 }
 
@@ -88,6 +90,8 @@ export default function AccountSignIn({
   const [confirm, setConfirm] = useState('')
   const [showPass, setShowPass] = useState(false)
   const [otp, setOtp] = useState('')
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null)
+  const [captchaReset, setCaptchaReset] = useState(0)
   const [field, setField] = useState<SignupField>('none')
   const [caret, setCaret] = useState(0)
   const tabs = useRef<Record<Mode, HTMLButtonElement | null>>({ signin: null, signup: null })
@@ -114,7 +118,8 @@ export default function AccountSignIn({
   const signup = mode === 'signup'
   const short = signup && password.length < NEW_PASSWORD_MIN
   const mismatch = signup && confirm.length > 0 && confirm !== password
-  const blocked = short || mismatch
+  const needsCaptcha = Boolean(turnstileSiteKey) && !captchaToken
+  const blocked = short || mismatch || needsCaptcha
   const passState = signup && password ? (short ? 'bad' : 'ok') : undefined
   const confirmState = signup && confirm ? (mismatch ? 'bad' : 'ok') : undefined
   const busy = mood === 'busy'
@@ -231,7 +236,11 @@ export default function AccountSignIn({
                 event.preventDefault()
                 const check = signup ? checkSignup({ name, password, confirm }) : null
                 if (blocked || (check && !check.ok)) return
-                void onPassword(email.trim(), password, signup, check?.ok ? check.name : undefined).finally(() => { setPassword(''); setConfirm('') })
+                const token = captchaToken ?? undefined
+                void onPassword(email.trim(), password, signup, check?.ok ? check.name : undefined, token).finally(() => {
+                  setPassword(''); setConfirm('')
+                  if (turnstileSiteKey) setCaptchaReset(n => n + 1)
+                })
               }}
             >
               <fieldset className="signin-fields" disabled={busy}>
@@ -320,11 +329,17 @@ export default function AccountSignIn({
                     {short ? `Minimal ${NEW_PASSWORD_MIN} karakter${password ? ` · kurang ${NEW_PASSWORD_MIN - password.length}` : ''}.` : mismatch ? 'Konfirmasi kata sandi belum sama.' : 'Panjang kata sandi sudah cukup.'} Kami kirim kode 6 angka ke email Anda.
                   </small>
                 </Collapse>
+                {turnstileSiteKey && (
+                  <TurnstileWidget siteKey={turnstileSiteKey} action={signup ? 'signup' : 'signin'} resetKey={captchaReset} onToken={setCaptchaToken} />
+                )}
                 <button className="button primary signin-submit" type="submit" aria-disabled={blocked || undefined} aria-busy={busy || undefined} data-busy={busy || undefined}>
                   {busy ? (signup ? 'Membuat akun…' : 'Memeriksa…') : signup ? 'Buat akun' : 'Masuk'}
                 </button>
                 {!signup && onForgot && (
-                  <button type="button" className="link-button signin-forgot" onClick={() => void onForgot(email.trim())}>
+                  <button type="button" className="link-button signin-forgot" disabled={needsCaptcha} onClick={() => {
+                    const token = captchaToken ?? undefined
+                    void onForgot(email.trim(), token).finally(() => { if (turnstileSiteKey) setCaptchaReset(n => n + 1) })
+                  }}>
                     Lupa kata sandi?
                   </button>
                 )}

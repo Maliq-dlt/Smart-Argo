@@ -21,6 +21,7 @@ const plain: [RegExp, string][] = [
   [/already registered|already been registered/i, 'Email ini sudah terdaftar. Pilih Masuk.'],
   [/password should be at least|weak password/i, 'Kata sandi terlalu pendek: minimal 10 karakter.'],
   [/rate limit|too many/i, 'Terlalu banyak percobaan. Tunggu sebentar, lalu coba lagi.'],
+  [/captcha/i, 'Verifikasi keamanan gagal atau kedaluwarsa. Selesaikan verifikasi lalu coba lagi.'],
   [/signups? not allowed/i, 'Pendaftaran sedang ditutup.'],
 ]
 const friendly = (text: string) => plain.find(([pattern]) => pattern.test(text))?.[1] ?? text
@@ -126,9 +127,9 @@ export default function AccountGate({ onGuest }: { onGuest?: () => void }) {
             existing={existing}
             onGoogle={() => void run(() => client.startGoogle(back()))}
             onGuest={onGuest}
-            onPassword={(email, password, signup, name) => run(async () => {
+            onPassword={(email, password, signup, name, captchaToken) => run(async () => {
               let result: Awaited<ReturnType<typeof client.authenticate>>
-              try { result = await client.authenticate(email, password, signup, back(), name) } catch (err) {
+              try { result = await client.authenticate(email, password, signup, back(), name, captchaToken) } catch (err) {
                 if (!signup && err instanceof Error && /email not confirmed/i.test(err.message)) { setCodeWait(0); setCodeEmail(email) }
                 if (signup && (err as { code?: string }).code === 'email_exists') {
                   setExisting({ email })
@@ -146,13 +147,13 @@ export default function AccountGate({ onGuest }: { onGuest?: () => void }) {
               if (result === 'mfa') { setCodeEmail(null); setMfaStep(true); return }
               await opened('Email terverifikasi. Selamat datang!')
             })}
-            onResendEmail={() => run(async () => { await client.resendSignupCode(codeEmail!); setNotice({ error: false, text: 'Kode baru sudah dikirim ke email Anda.' }) })}
+            onResendEmail={captchaToken => run(async () => { await client.resendSignupCode(codeEmail!, captchaToken); setNotice({ error: false, text: 'Kode baru sudah dikirim ke email Anda.' }) })}
             onChangeEmail={() => { setCodeEmail(null); setNotice(null) }}
             onCode={code => run(async () => { await client.verifyMfa(code); await opened('Berhasil masuk.') })}
             onRecoveryCode={code => run(async () => { await client.recoverMfa(code); setMfaStep(false); await opened('Masuk dengan kode pemulihan. Autentikator lama dihapus; aktifkan lagi di Akun. Penukaran dan transfer ditahan 24 jam.') })}
-            onForgot={email => run(async () => {
+            onForgot={(email, captchaToken) => run(async () => {
               if (!/^[^@\s]+@[^@\s]+$/.test(email)) throw new Error('Isi email akun Anda dulu, lalu pilih Lupa kata sandi.')
-              await client.requestPasswordReset(email, back())
+              await client.requestPasswordReset(email, back(), captchaToken)
               setNotice({ error: false, text: 'Jika email itu terdaftar, tautan untuk membuat kata sandi baru sudah dikirim. Buka di browser ini.' })
             })}
             onCancelCode={() => { setMfaStep(false); void client.logout().catch(() => undefined) }}

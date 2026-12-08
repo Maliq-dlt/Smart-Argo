@@ -181,4 +181,14 @@ class AccountWorkflowsTest {
         assertNull(api.session);assertNull(store.read());assertEquals("grower@example.test",api.pendingSession!!.email)
     }
 
+    @Test fun turnstileCaptchaTokenAttachesOnlyWhenProvidedAndValidatesHtmlInputs() {
+        val withToken = JSONObject().put("email", "a@b.test").withCaptcha("cf-tok-123")
+        assertEquals("cf-tok-123", withToken.getJSONObject("gotrue_meta_security").getString("captcha_token"))
+        val withoutToken = JSONObject().put("email", "a@b.test").withCaptcha("   ")
+        assertFalse(withoutToken.has("gotrue_meta_security"))
+        val html = turnstileHtml("0x4AAAAAAGlCdhHT5Qn3IL3K", "signup")
+        assertTrue(html.contains("sitekey:'0x4AAAAAAGlCdhHT5Qn3IL3K'") && html.contains("action:'signup'"))
+        try { turnstileHtml("bad'key", "signup"); fail("Must reject unsafe sitekey") } catch (_: IllegalArgumentException) { }
+    }
+
 }

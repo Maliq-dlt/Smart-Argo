@@ -311,7 +311,11 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     var passwordFocused by remember { mutableStateOf(false) }
     var confirmFocused by remember { mutableStateOf(false) }
     val configured = model.config.valid
-    val ready = configured && !state.busy && EMAIL.matches(email.trim()) &&
+    val turnstileKey = BuildConfig.TURNSTILE_SITE_KEY.trim()
+    var captchaToken by remember { mutableStateOf<String?>(null) }
+    var captchaReset by remember { mutableIntStateOf(0) }
+    val captchaReady = turnstileKey.isEmpty() || !captchaToken.isNullOrBlank()
+    val ready = configured && !state.busy && captchaReady && EMAIL.matches(email.trim()) &&
         if (signUp) name.isNotBlank() && password.length >= 10 && confirm == password else password.isNotEmpty()
     var peeking by remember { mutableStateOf(false) }
     val field = when {
@@ -333,9 +337,14 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val submit = {
         if (ready) {
             focus.clearFocus()
-            if (signUp) model.signup(name, email, password) else model.login(email, password)
+            val token = captchaToken
+            if (signUp) model.signup(name, email, password, token) else model.login(email, password, token)
             password = ""
             confirm = ""
+            if (turnstileKey.isNotEmpty()) {
+                captchaToken = null
+                captchaReset++
+            }
         }
     }
     Column(Modifier.fillMaxSize().background(p.canvas)) {
@@ -381,6 +390,10 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                 if (!configured) Banner("Layanan akun belum tersedia pada versi aplikasi ini. Anda tetap bisa mencoba mode latihan.",
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 16.dp))
                 Message(state)
+                if (turnstileKey.isNotEmpty()) {
+                    TurnstileChallenge(turnstileKey, if (signUp) "signup" else "signin", captchaReset, { captchaToken = it },
+                        Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+                }
                 // Loading in place: the words change, the button keeps its size, no spinner.
                 PrimaryButton(when { signUp && state.busy -> "Membuat akun…"; signUp -> "Buat akun"; state.busy -> "Masuk…"; else -> "Masuk" }, submit,
                     Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(), enabled = ready || state.busy, busy = state.busy,
@@ -403,6 +416,9 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable private fun SignupCode(state: AppState, model: AgroViewModel) {
     var code by remember { mutableStateOf("") }
+    val turnstileKey = BuildConfig.TURNSTILE_SITE_KEY.trim()
+    var captchaToken by remember { mutableStateOf<String?>(null) }
+    var captchaReset by remember { mutableIntStateOf(0) }
     LaunchedEffect(state.message, state.messageIsError) { if (state.messageIsError) code = "" }
     // Nagi reads along as the digits come in, frets at a refused code, and is glad when all six are there.
     LocalMascotCue.current?.let { cue ->
@@ -422,7 +438,14 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Message(state)
         PrimaryButton(if (state.busy) "Memeriksa…" else "Verifikasi", { model.verifySignup(code) }, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(),
             enabled = code.length == 6 || state.busy, busy = state.busy)
-        Resend(!state.busy, model::resendSignup)
+        if (turnstileKey.isNotEmpty()) {
+            TurnstileChallenge(turnstileKey, "signup", captchaReset, { captchaToken = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        }
+        Resend(!state.busy && (turnstileKey.isEmpty() || !captchaToken.isNullOrBlank())) {
+            val token = captchaToken
+            model.resendSignup(token)
+            if (turnstileKey.isNotEmpty()) { captchaToken = null; captchaReset++ }
+        }
         Text("Tidak ada? Periksa folder Spam atau Promosi.", Modifier.padding(horizontal = 32.dp), style = T.footnote.balanced(), color = palette.secondary,
             textAlign = TextAlign.Center)
     }
@@ -430,14 +453,27 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable private fun ResetEmail(state: AppState, model: AgroViewModel) {
     var email by rememberSaveable(state.authEmail) { mutableStateOf(state.authEmail) }
-    val ok = model.config.valid && !state.busy && EMAIL.matches(email.trim())
+    val turnstileKey = BuildConfig.TURNSTILE_SITE_KEY.trim()
+    var captchaToken by remember { mutableStateOf<String?>(null) }
+    var captchaReset by remember { mutableIntStateOf(0) }
+    val ok = model.config.valid && !state.busy && (turnstileKey.isEmpty() || !captchaToken.isNullOrBlank()) && EMAIL.matches(email.trim())
+    val send = {
+        if (ok) {
+            val token = captchaToken
+            model.requestReset(email, token)
+            if (turnstileKey.isNotEmpty()) { captchaToken = null; captchaReset++ }
+        }
+    }
     StepPage("Masuk", model::back, PhosphorPaths.Key, "Atur ulang kata sandi", AnnotatedString("Kami kirim kode 6 angka ke email akun Anda."), state.busy) {
         Group {
             FieldRow("Email", email, { if (it.length <= 320) email = it }, placeholder = "nama@email.com", keyboard = KeyboardType.Email,
-                type = ContentType.Username + ContentType.EmailAddress, ime = ImeAction.Send, onIme = { if (ok) model.requestReset(email) }, enabled = !state.busy)
+                type = ContentType.Username + ContentType.EmailAddress, ime = ImeAction.Send, onIme = send, enabled = !state.busy)
         }
         Message(state)
-        PrimaryButton(if (state.busy) "Mengirim…" else "Kirim kode", { model.requestReset(email) },
+        if (turnstileKey.isNotEmpty()) {
+            TurnstileChallenge(turnstileKey, "reset", captchaReset, { captchaToken = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        }
+        PrimaryButton(if (state.busy) "Mengirim…" else "Kirim kode", send,
             Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(), enabled = ok || state.busy, busy = state.busy)
         if (state.resetCodeRequested) {
             PlainButton("Saya sudah punya kode", { model.authStep(AuthStep.ResetCode) }, enabled = !state.busy)
@@ -452,6 +488,9 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     var code by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var confirm by remember { mutableStateOf("") }
+    val turnstileKey = BuildConfig.TURNSTILE_SITE_KEY.trim()
+    var captchaToken by remember { mutableStateOf<String?>(null) }
+    var captchaReset by remember { mutableIntStateOf(0) }
     val ready = !state.busy && code.length == 6 && password.length >= 10 && confirm == password
     val save = {
         if (ready) {
@@ -474,7 +513,14 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Message(state)
         PrimaryButton(if (state.busy) "Menyimpan…" else "Simpan kata sandi", save, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(),
             enabled = ready || state.busy, busy = state.busy)
-        Resend(!state.busy) { model.requestReset(state.authEmail) }
+        if (turnstileKey.isNotEmpty()) {
+            TurnstileChallenge(turnstileKey, "reset", captchaReset, { captchaToken = it }, Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp))
+        }
+        Resend(!state.busy && (turnstileKey.isEmpty() || !captchaToken.isNullOrBlank())) {
+            val token = captchaToken
+            model.requestReset(state.authEmail, token)
+            if (turnstileKey.isNotEmpty()) { captchaToken = null; captchaReset++ }
+        }
         WebsiteResetFallback(!state.busy)
     }
 }

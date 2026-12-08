@@ -30,8 +30,16 @@ export function createUnitExplanationHandler(config: {url:string;serviceKey:stri
       const auth=await fetch(`${base.origin}/auth/v1/user`,{headers:{'x-request-id':requestId,Authorization:authorization,apikey:config.serviceKey},signal:AbortSignal.timeout(10000)})
       if (!auth.ok) return reply(401,{ok:false,code:'unauthorized',message:'Session invalid or expired.'})
       const user:Json=await auth.json()
-      // Auth has validated this exact JWT before its session claim is used.
-      const claims:Json=JSON.parse(atob(authorization.slice(7).split('.')[1].replace(/-/g,'+').replace(/_/g,'/')))
+      // Decode only AFTER Auth validates the exact bearer token; reject anonymous, mismatched, or malformed claims.
+      let claims:Json
+      try {
+        const part=authorization.slice(7).split('.')[1]
+        if (!part) throw new Error('Missing JWT payload')
+        claims=JSON.parse(atob(part.replace(/-/g,'+').replace(/_/g,'/')))
+      } catch { return reply(401,{ok:false,code:'invalid_session',message:'Authenticated account session required.'}) }
+      if (typeof user.id!=='string' || !uuid.test(user.id) || claims.sub!==user.id || typeof claims.session_id!=='string' || !uuid.test(claims.session_id) || user.is_anonymous===true) {
+        return reply(401,{ok:false,code:'invalid_session',message:'Authenticated account session required.'})
+      }
       const rpc=async (name:string,data:Json,token=authorization):Promise<Json>=>{
         const response=await fetch(`${base.origin}/rest/v1/rpc/${name}`,{method:'POST',headers:{'x-request-id':requestId,'Content-Type':'application/json',apikey:config.serviceKey,Authorization:token},body:JSON.stringify(data),signal:AbortSignal.timeout(10000)})
         if(!response.ok)throw new Error('Database unavailable')
@@ -47,7 +55,7 @@ export function createUnitExplanationHandler(config: {url:string;serviceKey:stri
       const evidence=parseExplanationContext(context),rules=explainDeviceEvidence(evidence,body.question as string)
       // The optional AI step words the rule result; any failure keeps the rule explanation, labelled as such.
       const result=config.explainer?withAi(rules,await config.explainer(rules,evidence,body.question as string)):rules
-      const saved=await rpc('finish_unit_explanation',{p_attempt_id:admission.attempt_id,p_auth_user_id:user.id,p_session_id:claims.session_id,p_aal:claims.aal??'aal1',p_context:context,p_result:result},`Bearer ${config.serviceKey}`)
+      const saved=await rpc('finish_unit_explanation',{p_attempt_id:admission.attempt_id,p_auth_user_id:user.id,p_session_id:claims.session_id,p_aal:claims.aal==='aal2'?'aal2':'aal1',p_context:context,p_result:result},`Bearer ${config.serviceKey}`)
       return reply(saved.ok?200:saved.code==='unauthorized'?401:saved.code==='unit_unavailable'?403:saved.code==='rate_limited'?429:409,saved)
     } catch { return reply(503,{ok:false,code:'service_unavailable',message:'Penjelasan belum dapat disimpan. Bacaan tetap tersedia; coba kembali dengan identitas permintaan yang sama.'}) }
   }

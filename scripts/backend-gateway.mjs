@@ -11,12 +11,12 @@ import { createProductClaimHandler } from '../supabase/functions/product-claim/h
 import { createProductProvisionHandler, issuerKeysFrom } from '../supabase/functions/product-provision/handler.ts'
 import { createMfaRecoveryHandler } from '../supabase/functions/mfa-recovery/handler.ts'
 import { createAlertDispatchHandler } from '../supabase/functions/alert-dispatch/handler.ts'
-import { createWeatherForecastHandler, signedInVia } from '../supabase/functions/weather-forecast/handler.ts'
+import { admitVia, createWeatherForecastHandler } from '../supabase/functions/weather-forecast/handler.ts'
 import { explainerFromEnv } from '../src/lib/aiExplanation.ts'
 
 export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:54324', restUrl='http://127.0.0.1:54325', host='127.0.0.1', extraOrigins=[], staticRoot='', port=54321, log=console.log, alertEnv=name=>process.env[name], explainer=explainerFromEnv(name => process.env[name]), issuerKeys=issuerKeysFrom(process.env.ISSUER_PUBLIC_KEYS)}) {
   const config = {url:'http://127.0.0.1:54321', serviceKey:settings.service, appOrigin}
-  const handlers = {'/functions/v1/alert-dispatch':createAlertDispatchHandler({...config, env:alertEnv}), '/functions/v1/history-export':createHistoryExportHandler(config), '/functions/v1/product-claim':createProductClaimHandler(config), '/functions/v1/product-provision':createProductProvisionHandler({...config, issuerKeys}), '/functions/v1/mfa-recovery':createMfaRecoveryHandler(config), '/functions/v1/telemetry-ingest':createTelemetryIngestHandler(config), '/functions/v1/unit-explanation':createUnitExplanationHandler({...config, explainer}), '/functions/v1/energy-ingest':createEnergyIngestHandler(config), '/functions/v1/weather-forecast':createWeatherForecastHandler({appOrigin, signedIn:signedInVia(config.url, settings.service)})}
+  const handlers = {'/functions/v1/alert-dispatch':createAlertDispatchHandler({...config, env:alertEnv}), '/functions/v1/history-export':createHistoryExportHandler(config), '/functions/v1/product-claim':createProductClaimHandler(config), '/functions/v1/product-provision':createProductProvisionHandler({...config, issuerKeys}), '/functions/v1/mfa-recovery':createMfaRecoveryHandler(config), '/functions/v1/telemetry-ingest':createTelemetryIngestHandler(config), '/functions/v1/unit-explanation':createUnitExplanationHandler({...config, explainer}), '/functions/v1/energy-ingest':createEnergyIngestHandler(config), '/functions/v1/weather-forecast':createWeatherForecastHandler({appOrigin, admit:admitVia(config.url, settings.anon)})}
   const allowedOrigins = new Set([appOrigin, ...extraOrigins])
   const server = createServer(async (req,res) => {
     const started = performance.now(), requestId = canonicalRequestId(req.headers['x-request-id'])
@@ -41,7 +41,7 @@ export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:543
       if (origin) res.setHeader('Access-Control-Allow-Origin',origin)
       res.setHeader('Access-Control-Allow-Headers','authorization,apikey,content-type,x-request-id')
       res.setHeader('Access-Control-Allow-Methods','GET,POST,PUT,DELETE,OPTIONS') // PUT: Auth user metadata ("Siapkan pot")
-      res.setHeader('Access-Control-Expose-Headers','x-request-id,x-history-snapshot-as-of,x-history-row-count')
+      res.setHeader('Access-Control-Expose-Headers','x-request-id,x-history-snapshot-as-of,x-history-row-count,retry-after')
       if (req.method === 'OPTIONS') {res.writeHead(204);res.end();return}
       if (req.method === 'GET' && path === '/health') {
         const checks = await Promise.all([fetch(authUrl+'/health',{headers:{'x-request-id':requestId},signal:AbortSignal.timeout(3000)}), fetch(restUrl+'/',{headers:{'x-request-id':requestId},signal:AbortSignal.timeout(3000)})])
@@ -63,7 +63,7 @@ export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:543
         try {resolved = await realpath(file)} catch {res.writeHead(404);res.end();return}
         if (!resolved.startsWith(staticRoot+sep) || !(await stat(resolved)).isFile()) {res.writeHead(404);res.end();return}
         const types = {'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.svg':'image/svg+xml','.webp':'image/webp','.png':'image/png','.woff2':'font/woff2','.wasm':'application/wasm','.md':'text/markdown; charset=utf-8','.mp4':'video/mp4','.avif':'image/avif','.txt':'text/plain; charset=utf-8','.ico':'image/x-icon'}
-        res.writeHead(200, {'Content-Type':types[extname(file)] || 'application/octet-stream','X-Content-Type-Options':'nosniff','Referrer-Policy':'strict-origin-when-cross-origin'})
+        res.writeHead(200, {'Content-Type':types[extname(file)] || 'application/octet-stream','X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'strict-origin-when-cross-origin'})
         res.end(req.method === 'HEAD' ? undefined : await readFile(resolved));return
       }
       // A profile photo is at most 256 kB, which base64 makes about 350 kB.
@@ -85,7 +85,7 @@ export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:543
         result=await fetch(upstream,{method:req.method,headers,redirect:'manual',...(body.length?{body}:{}),signal:AbortSignal.timeout(15000)})
       }
       res.statusCode=result.status
-      for (const key of ['content-disposition','x-content-type-options','x-history-snapshot-as-of','x-history-row-count']) if (result.headers.has(key)) res.setHeader(key,result.headers.get(key))
+      for (const key of ['content-disposition','x-content-type-options','x-history-snapshot-as-of','x-history-row-count','retry-after']) if (result.headers.has(key)) res.setHeader(key,result.headers.get(key))
       if (result.headers.get('location')) res.setHeader('Location',result.headers.get('location'))
       res.setHeader('Content-Type',result.headers.get('content-type') || 'application/json')
       res.end(Buffer.from(await result.arrayBuffer()))

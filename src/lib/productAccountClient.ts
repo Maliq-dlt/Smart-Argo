@@ -90,6 +90,7 @@ const GATE_TEXT: Record<string, string> = {
   no_pending_deletion: 'Tidak ada penghapusan akun yang menunggu.',
   invalid_image: 'Foto harus berupa gambar WebP, JPEG, atau PNG.',
   avatar_too_large: 'Foto terlalu besar. Pilih foto lain.',
+  captcha_failed: 'Verifikasi keamanan belum selesai atau kedaluwarsa. Coba lagi.',
 }
 /** One wording for every failed account call: a known code gets the app's text, otherwise the server's message. */
 function accountError(value: unknown) {
@@ -117,6 +118,12 @@ const env = (import.meta as ImportMeta & { env?: Record<string, string | undefin
 const runtime = (globalThis as typeof globalThis & { SMART_AGRO_CONFIG?: Record<string, unknown> }).SMART_AGRO_CONFIG
 const endpoint = (typeof runtime?.url === 'string' ? runtime.url : env?.VITE_SUPABASE_URL)?.replace(/\/$/, '') ?? ''
 const anonKey = (typeof runtime?.anonKey === 'string' ? runtime.anonKey : env?.VITE_SUPABASE_ANON_KEY) ?? ''
+/** Optional public Cloudflare Turnstile sitekey. Empty in local dev/tests so no external script loads. */
+export const turnstileSiteKey = (typeof runtime?.turnstileSiteKey === 'string' ? runtime.turnstileSiteKey : env?.VITE_TURNSTILE_SITE_KEY)?.trim() ?? ''
+const captchaMeta = (token?: string | null) => {
+  const clean = token?.trim()
+  return clean ? { gotrue_meta_security: { captcha_token: clean } } : {}
+}
 const storageKey = `smart-agro.account:${endpoint}`
 const pkceKey = `smart-agro.pkce:${endpoint}`
 // The sign-up verifier outlives the tab: the confirmation link usually opens in a new one.
@@ -178,10 +185,11 @@ export class ProductAccountClient {
   }
 
   /** Sign-up runs PKCE, so the confirmation link returns to `returnTo` with ?code= and never puts tokens in the URL. */
-  async authenticate(email: string, password: string, signup: boolean, returnTo?: string, name?: string): Promise<'ok' | 'mfa' | 'confirm'> {
+  async authenticate(email: string, password: string, signup: boolean, returnTo?: string, name?: string, captchaToken?: string): Promise<'ok' | 'mfa' | 'confirm'> {
     this.pending = null
+    const security = captchaMeta(captchaToken)
     if (!signup) {
-      const value = await this.request('/auth/v1/token?grant_type=password', { email, password })
+      const value = await this.request('/auth/v1/token?grant_type=password', { email, password, ...security })
       return value.access_token ? this.begin(value) : 'confirm'
     }
     const verifier = pkceVerifier()
@@ -189,7 +197,7 @@ export class ProductAccountClient {
     const query = returnTo ? `?${new URLSearchParams({ redirect_to: returnTo })}` : ''
     const display = normalizeDisplayName(name)
     let value: Record<string, unknown>
-    try { value = await this.request(`/auth/v1/signup${query}`, { email, password, ...(display ? { data: { display_name: display } } : {}), code_challenge: await pkceChallenge(verifier), code_challenge_method: 's256' }) } catch (err) {
+    try { value = await this.request(`/auth/v1/signup${query}`, { email, password, ...(display ? { data: { display_name: display } } : {}), code_challenge: await pkceChallenge(verifier), code_challenge_method: 's256', ...security }) } catch (err) {
       // Local Auth (auto-confirm) refuses a repeated sign-up outright; hosted Auth answers it with an empty user, below.
       if (err instanceof Error && /already (been )?registered/i.test(err.message)) throw accountError({ code: 'email_exists' })
       throw err
@@ -214,8 +222,8 @@ export class ProductAccountClient {
   }
 
   /** Sends the signup confirmation email again (Auth also enforces its own minimum gap between emails). */
-  async resendSignupCode(email: string): Promise<void> {
-    await this.request('/auth/v1/resend', { type: 'signup', email })
+  async resendSignupCode(email: string, captchaToken?: string): Promise<void> {
+    await this.request('/auth/v1/resend', { type: 'signup', email, ...captchaMeta(captchaToken) })
   }
 
   /** Auth user metadata is the owner's own preferences, never used for access decisions; the refreshed token carries it. */
@@ -384,10 +392,10 @@ export class ProductAccountClient {
   resetting = false
 
   /** Sends the reset email (Auth answers the same whether or not the address exists). */
-  async requestPasswordReset(email: string, returnTo: string) {
+  async requestPasswordReset(email: string, returnTo: string, captchaToken?: string) {
     const verifier = pkceVerifier()
     try { localStorage.setItem(resetPkceKey, verifier) } catch { throw new Error('Browser menolak penyimpanan lokal, jadi tautan reset tidak bisa diselesaikan di sini.') }
-    await this.request(`/auth/v1/recover?${new URLSearchParams({ redirect_to: returnTo })}`, { email: email.trim(), code_challenge: await pkceChallenge(verifier), code_challenge_method: 's256' })
+    await this.request(`/auth/v1/recover?${new URLSearchParams({ redirect_to: returnTo })}`, { email: email.trim(), code_challenge: await pkceChallenge(verifier), code_challenge_method: 's256', ...captchaMeta(captchaToken) })
   }
 
   async setPassword(password: string) {

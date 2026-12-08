@@ -24,12 +24,13 @@ class AccountWorkflows(private val api: AgroApi) {
     /** The emailed code was accepted; only the new password is still missing. */
     val recovered: Boolean get() = recovery != null
 
-    suspend fun signup(email: String, password: String, name: String): SignupResult = lock.withLock {
+    suspend fun signup(email: String, password: String, name: String, captchaToken: String? = null): SignupResult = lock.withLock {
         signedOut()
         val address = email(email)
         password(password)
         val body = JSONObject().put("email", address).put("password", password)
             .put("data", JSONObject().put("display_name", displayName(name).also { require(it.length <= 40) { "Nama maksimal 40 karakter." } }))
+            .withCaptcha(captchaToken)
         val version = api.authenticationVersion()
         val result = api.request("/auth/v1/signup", body)
         if (!result.has("access_token") && result.optJSONArray("identities")?.length() == 0)
@@ -43,21 +44,21 @@ class AccountWorkflows(private val api: AgroApi) {
         val result = api.request("/auth/v1/verify", JSONObject().put("type", "signup").put("email", email(email)).put("token", otp(code)))
         api.acceptLogin(result,version)
     }
-    suspend fun resendSignupCode(email: String) {
+    suspend fun resendSignupCode(email: String, captchaToken: String? = null) {
         signedOut()
-        api.request("/auth/v1/resend", JSONObject().put("type", "signup").put("email", email(email)))
+        api.request("/auth/v1/resend", JSONObject().put("type", "signup").put("email", email(email)).withCaptcha(captchaToken))
     }
     /**
      * Emails a 6-digit code (template `recovery.html`). The PKCE challenge is sent only so the same email's website
      * link never carries tokens. Android uses the OTP and does not exchange that link. GoTrue accepts the code (`isOtpValid`, auth v2.197).
      */
-    suspend fun requestPasswordReset(email: String) = lock.withLock {
+    suspend fun requestPasswordReset(email: String, captchaToken: String? = null) = lock.withLock {
         signedOut()
         val address = email(email)
         // Kept before HTTP: an interrupted response may still have sent the email, and its code must stay usable.
         resetEmail = address
         recovery = null
-        api.request("/auth/v1/recover", JSONObject().put("email", address).put("code_challenge", challenge(verifier())).put("code_challenge_method", "s256"))
+        api.request("/auth/v1/recover", JSONObject().put("email", address).put("code_challenge", challenge(verifier())).put("code_challenge_method", "s256").withCaptcha(captchaToken))
     }
     suspend fun beginPasswordReset(code: String) = lock.withLock {
         signedOut()

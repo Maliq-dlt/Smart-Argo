@@ -1,6 +1,6 @@
 import { canonicalRequestId } from '../_shared/observability.ts'
 import { appOrigins, originFor } from '../_shared/origin.ts'
-import { verifyDeviceSignature } from '../_shared/deviceSignature.ts'
+import { isCanonicalBase64, verifyDeviceSignature } from '../_shared/deviceSignature.ts'
 type Config = { url: string; serviceKey: string; appOrigin: string }
 type Json = Record<string, unknown>
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -39,7 +39,7 @@ export function createProductClaimHandler(config: Config) {
       for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.length }
       body = JSON.parse(new TextDecoder().decode(buffer))
       if (!body || Array.isArray(body) || typeof body !== 'object') throw new Error('Invalid body')
-      if (typeof body.nonce_id !== 'string' || !uuid.test(body.nonce_id) || typeof body.sealed_code !== 'string' || !body.sealed_code.trim() || body.sealed_code.length > 256 || typeof body.signature !== 'string' || body.signature.length !== 88) throw new Error('Invalid fields')
+      if (typeof body.nonce_id !== 'string' || !uuid.test(body.nonce_id) || typeof body.sealed_code !== 'string' || !body.sealed_code.trim() || body.sealed_code.length > 256 || typeof body.signature !== 'string' || body.signature.length !== 88 || !isCanonicalBase64(body.signature, 64)) throw new Error('Invalid fields')
     } catch { return reply(400, { ok: false, code: 'invalid_request', message: 'Invalid activation request.' }) }
     try {
       const auth = await fetch(`${base.origin}/auth/v1/user`, { headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })

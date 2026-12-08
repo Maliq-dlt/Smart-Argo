@@ -4,6 +4,9 @@ function bytes(value: string, length: number): Uint8Array<ArrayBuffer> {
   if (result.length !== length || btoa(String.fromCharCode(...result)) !== value) throw new Error('Invalid length')
   return result
 }
+export function isCanonicalBase64(value: string, length: number): boolean {
+  try { bytes(value, length); return true } catch { return false }
+}
 export async function verifyDeviceSignature(publicKey: string, signature: string, message: string): Promise<boolean> {
   try {
     if (publicKey.length !== 44 || signature.length !== 88) return false

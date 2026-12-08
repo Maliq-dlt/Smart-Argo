@@ -1,7 +1,7 @@
 import { canonicalRequestId } from '../_shared/observability.ts'
 import { appOrigins, originFor } from '../_shared/origin.ts'
 import { parseEnergyPacket } from '../../../src/lib/energyTelemetry.ts'
-import { verifyDeviceSignature } from '../_shared/deviceSignature.ts'
+import { isCanonicalBase64, verifyDeviceSignature } from '../_shared/deviceSignature.ts'
 type Json = Record<string, unknown>
 
 export function createEnergyIngestHandler(config: { url: string; serviceKey: string; appOrigin: string }) {
@@ -35,7 +35,7 @@ export function createEnergyIngestHandler(config: { url: string; serviceKey: str
       let offset = 0
       for (const part of parts) { buffer.set(part, offset); offset += part.length }
       envelope = JSON.parse(new TextDecoder().decode(buffer))
-      if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) || typeof envelope.payload !== 'string' || new TextEncoder().encode(envelope.payload).length > 4096 || typeof envelope.signature !== 'string' || envelope.signature.length !== 88) throw new Error('Invalid envelope')
+      if (!envelope || typeof envelope !== 'object' || Array.isArray(envelope) || typeof envelope.payload !== 'string' || new TextEncoder().encode(envelope.payload).length > 4096 || typeof envelope.signature !== 'string' || envelope.signature.length !== 88 || !isCanonicalBase64(envelope.signature, 64)) throw new Error('Invalid envelope')
       const packet = parseEnergyPacket(JSON.parse(envelope.payload))
       deviceId = packet.device_id; meterId = packet.meter_id
     } catch { return reply(400, { ok: false, code: 'invalid_packet', message: 'Invalid signed energy packet.' }) }

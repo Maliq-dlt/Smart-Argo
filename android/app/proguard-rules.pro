@@ -8,3 +8,8 @@
 # in release builds, otherwise sign-in fails with "no provider dependencies found".
 -if class androidx.credentials.CredentialManager
 -keep class androidx.credentials.playservices.** { *; }
+
+# Keep WebView JS bridge methods for optional Cloudflare Turnstile verification in release builds.
+-keepclassmembers class id.smartagro.app.TurnstileBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}

@@ -30,6 +30,7 @@ android {
         buildConfigField("String", "GOOGLE_WEB_CLIENT_ID", quoted(publicSetting("GOOGLE_WEB_CLIENT_ID")))
         buildConfigField("String", "SUPABASE_URL", quoted(publicSetting("SUPABASE_URL")))
         buildConfigField("String", "SUPABASE_ANON_KEY", quoted(publicSetting("SUPABASE_ANON_KEY")))
+        buildConfigField("String", "TURNSTILE_SITE_KEY", quoted(publicSetting("TURNSTILE_SITE_KEY")))
     }
     signingConfigs {
         getByName("debug") { storeFile = rootProject.file(".cache/debug.keystore") }

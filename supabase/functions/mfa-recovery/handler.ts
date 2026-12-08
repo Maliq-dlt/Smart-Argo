@@ -27,9 +27,20 @@ export function createMfaRecoveryHandler(config: Config) {
     if (request.headers.get('content-type')?.split(';')[0] !== 'application/json') return reply(415, { ok: false, code: 'invalid_content_type', message: 'JSON required.' })
     let code: string
     try {
-      const text = await request.text()
-      if (text.length > 512) return reply(413, { ok: false, code: 'body_too_large', message: 'Request too large.' })
-      const body: unknown = JSON.parse(text)
+      const reader = request.body?.getReader(), chunks: Uint8Array[] = []
+      if (!reader) throw new Error('Empty body')
+      let length = 0
+      while (true) {
+        const part = await reader.read()
+        if (part.done) break
+        length += part.value.length
+        if (length > 512) { await reader.cancel(); return reply(413, { ok: false, code: 'body_too_large', message: 'Request too large.' }) }
+        chunks.push(part.value)
+      }
+      const buffer = new Uint8Array(length)
+      let offset = 0
+      for (const chunk of chunks) { buffer.set(chunk, offset); offset += chunk.length }
+      const body: unknown = JSON.parse(new TextDecoder().decode(buffer))
       if (!body || typeof body !== 'object' || Array.isArray(body) || typeof (body as Json).code !== 'string' || ((body as Json).code as string).length > 32) throw new Error('Invalid')
       code = (body as Json).code as string
     } catch { return reply(400, { ok: false, code: 'invalid_request', message: 'Recovery code required.' }) }
