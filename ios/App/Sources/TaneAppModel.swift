@@ -1,5 +1,6 @@
 import Foundation
 import SwiftUI
+import WidgetKit
 import TaneCore
 
 public enum TaneTab: String, CaseIterable, Identifiable, Sendable {
@@ -149,6 +150,8 @@ public final class TaneAppModel: ObservableObject {
             loaded = DemoCatalog.fallbackSnapshot()
         }
         snapshot = loaded.snapshot
+        OverviewCache.saveWidgetSummary(islandSummary)
+        WidgetCenter.shared.reloadTimelines(ofKind: "TaneCareHomeWidget")
         histories = loaded.histories
         selectedUnitID = snapshot.units.first?.id
         errorMessage = nil
@@ -180,7 +183,7 @@ public final class TaneAppModel: ObservableObject {
         }
     }
 
-    public func signUp(email: String, password: String, name: String) async -> Bool {
+    public func signUp(email: String, password: String, name: String, captchaToken: String? = nil) async -> Bool {
         guard let backend else {
             errorMessage = "Backend Supabase belum dikonfigurasi pada build ini."
             return false
@@ -189,7 +192,7 @@ public final class TaneAppModel: ObservableObject {
         errorMessage = nil
         defer { busy = false }
         do {
-            let state = try await backend.signUp(email: email, password: password, displayName: name)
+            let state = try await backend.signUp(email: email, password: password, displayName: name, captchaToken: captchaToken)
             if state != .signedOut {
                 await applyAccountState(state, triggerCurtain: true)
                 return false
@@ -250,6 +253,8 @@ public final class TaneAppModel: ObservableObject {
         undoTask?.cancel()
         pendingUndoUnitID = nil
         OverviewCache.clear()
+        WidgetCenter.shared.reloadTimelines(ofKind: "TaneCareHomeWidget")
+        notifications.clear()
         outlookByUnit = [:]
         risesByUnit = [:]
         healthByUnit = [:]
@@ -328,6 +333,7 @@ public final class TaneAppModel: ObservableObject {
     public func refreshDashboard() async {
         if isDemo {
             OverviewCache.saveWidgetSummary(islandSummary)
+            WidgetCenter.shared.reloadTimelines(ofKind: "TaneCareHomeWidget")
             await syncLiveActivityIfNeeded()
             return
         }
@@ -348,6 +354,7 @@ public final class TaneAppModel: ObservableObject {
                 OverviewCache.save(CachedOverviewRecord(accountKey: email, snapshot: fresh))
             }
             OverviewCache.saveWidgetSummary(islandSummary)
+            WidgetCenter.shared.reloadTimelines(ofKind: "TaneCareHomeWidget")
             await syncLiveActivityIfNeeded()
             await notifications.evaluateAndNotify(snapshot: fresh)
         } catch let err as TaneError {
@@ -401,23 +408,23 @@ public final class TaneAppModel: ObservableObject {
             pendingUndoUnitID = nil
             guard await appendCareNote(unitID: unitID, kind: "watering", note: "", amountML: amountML, observedAt: observed) else { return }
             if isDemo {
-            // Bump demo moisture slightly for immediate fluid feedback.
-            var updatedOverviews = snapshot.overviews
-            if let idx = updatedOverviews.firstIndex(where: { $0.id == unitID }) {
-                let current = updatedOverviews[idx]
-                let newReadings = current.readings.map { r -> SensorReading in
-                    guard r.sensor == .moisture, let v = r.value else { return r }
-                    return SensorReading(id: r.id, sensor: .moisture, quality: "ok", value: min(72, v + 22), at: Date())
+                // Bump demo moisture slightly for immediate fluid feedback.
+                var updatedOverviews = snapshot.overviews
+                if let idx = updatedOverviews.firstIndex(where: { $0.id == unitID }) {
+                    let current = updatedOverviews[idx]
+                    let newReadings = current.readings.map { r -> SensorReading in
+                        guard r.sensor == .moisture, let v = r.value else { return r }
+                        return SensorReading(id: r.id, sensor: .moisture, quality: "ok", value: min(72, v + 22), at: Date())
+                    }
+                    updatedOverviews[idx] = UnitOverview(id: current.id, at: Date(), alerts: current.alerts, readings: newReadings, assessmentState: "tenang_senang", battery: current.battery)
+                    snapshot = DashboardSnapshot(
+                        garden: snapshot.garden, products: snapshot.products, units: snapshot.units,
+                        overviews: updatedOverviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
+                        rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
+                        alertPreferences: snapshot.alertPreferences, demo: true, demoAdvice: snapshot.demoAdvice,
+                        demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
+                    )
                 }
-                updatedOverviews[idx] = UnitOverview(id: current.id, at: Date(), alerts: current.alerts, readings: newReadings, assessmentState: "tenang_senang", battery: current.battery)
-                snapshot = DashboardSnapshot(
-                    garden: snapshot.garden, products: snapshot.products, units: snapshot.units,
-                    overviews: updatedOverviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
-                    rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
-                    alertPreferences: snapshot.alertPreferences, demo: true, demoAdvice: snapshot.demoAdvice,
-                    demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
-                )
-            }
                 await syncLiveActivityIfNeeded()
             } else {
                 await refreshDashboard()
@@ -598,7 +605,8 @@ public final class TaneAppModel: ObservableObject {
     }
 
     public func syncLiveActivityIfNeeded() async {
-        guard liveActivity.isActive, let summary = islandSummary else { return }
+        guard liveActivity.isActive else { return }
+        guard let summary = islandSummary else { await liveActivity.endAll(); return }
         await liveActivity.startOrUpdate(summary: summary)
     }
 

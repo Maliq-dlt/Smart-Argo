@@ -13,17 +13,17 @@ public enum DemoCatalog: Sendable {
     private static let practiceSkies = ["berawan", "cerah", "hujan", "cerah", "mendung", "berawan", "cerah", "hujan", "berawan", "cerah"]
 
     public static func practicePotName(index: Int, crop: String) -> String {
-        index < practiceNames.count ? practiceNames[index] : "\(crop) \(index + 1)"
+        practiceNames.indices.contains(index) ? practiceNames[index] : "\(crop) \(index == .max ? index : index + 1)"
     }
 
     public static func practiceDay(unitID: String) -> Int {
         let index = Int(unitID.replacingOccurrences(of: "case-", with: "")) ?? 0
-        return practiceDays[abs(index) % practiceDays.count]
+        return practiceDays[abs(index % practiceDays.count)]
     }
 
     public static func practiceWeather(unitID: String) -> String {
         let index = Int(unitID.replacingOccurrences(of: "case-", with: "")) ?? 0
-        return practiceSkies[abs(index) % practiceSkies.count]
+        return practiceSkies[abs(index % practiceSkies.count)]
     }
 
     private struct ScenarioFile: Decodable {

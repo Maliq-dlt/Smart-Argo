@@ -49,6 +49,7 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane.widgets
         INFOPLIST_FILE: Widgets/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Widgets/TaneWidgets.entitlements
         SKIP_INSTALL: YES
         TARGETED_DEVICE_FAMILY: '1,2'
     dependencies:

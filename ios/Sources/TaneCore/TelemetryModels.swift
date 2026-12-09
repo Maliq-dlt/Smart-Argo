@@ -19,18 +19,14 @@ public enum TaneDates: Sendable {
     }
 
     public static func parseSQLDate(_ raw: String, calendar: Calendar = .current) -> Date? {
-        let parts = raw.split(separator: "-")
-        guard parts.count == 3,
-              let year = Int(parts[0]),
-              let month = Int(parts[1]),
-              let day = Int(parts[2])
-        else { return nil }
-        var components = DateComponents()
-        components.calendar = calendar
-        components.year = year
-        components.month = month
-        components.day = day
-        return components.date
+        var gregorian = Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        let parts = raw.split(separator: "-", omittingEmptySubsequences: false)
+        guard parts.count == 3, parts.map(\.count) == [4, 2, 2],
+              let year = Int(parts[0]), let month = Int(parts[1]), let day = Int(parts[2]),
+              let date = gregorian.date(from: DateComponents(year: year, month: month, day: day)) else { return nil }
+        let checked = gregorian.dateComponents([.year, .month, .day], from: date)
+        return checked.year == year && checked.month == month && checked.day == day ? date : nil
     }
 
     public static func localDay(_ date: Date) -> String {

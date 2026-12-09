@@ -46,6 +46,30 @@ final class TaneBackendTests: XCTestCase {
         XCTAssertEqual(ended, .signedOut)
     }
 
+    func testOwnerCareAndGardenRequestsUseServerContracts() async throws {
+        let url = try XCTUnwrap(URL(string: "https://contracts-\(UUID()).example.invalid"))
+        let api = try client(url)
+        _ = try await api.signIn(email: "owner@example.test", password: "fixture", captchaToken: "test-challenge")
+        let unit = ContractHTTP.owner.uuidString.lowercased()
+        async let history = api.unitMeasurements(unitID: unit, limit: 8)
+        async let outlook = api.wateringOutlook(unitID: unit)
+        let (readings, watering) = try await (history, outlook)
+        XCTAssertTrue(readings.isEmpty)
+        XCTAssertEqual(watering?.state, "learning")
+        try await api.addSite(name: "Teras", kind: "pot", placement: "indoor")
+        try await api.plantInSlot(slotID: unit, speciesID: 1, nickname: "Cabai")
+        let request = try XCTUnwrap(UUID(uuidString: unit))
+        let at = try XCTUnwrap(TaneDates.parseISO("2026-01-01T10:30:00Z"))
+        for _ in 0..<2 {
+            let entry = try await api.appendCareJournal(unitID: unit, kind: "watering", note: "Daun baru", amountML: 125,
+                                                        requestID: request, observedAt: at)
+            XCTAssertEqual(entry.note, "Daun baru")
+            XCTAssertEqual(entry.amountML, 125)
+            XCTAssertEqual(entry.observedAt, at)
+        }
+        try await api.signOut()
+    }
+
     func testTOTPRequiredBeforeReadingGarden() async throws {
         let url = try XCTUnwrap(URL(string: "https://totp-\(UUID()).example.invalid"))
         let api = try client(url)
@@ -111,6 +135,29 @@ private final class ContractHTTP: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual(body["code"] as? String, "123456")
                 XCTAssertEqual(body["challenge_id"] as? String, "challenge")
                 response = session("aal2")
+            case "/rest/v1/rpc/unit_measurements":
+                XCTAssertEqual(Set(try readBody().keys), ["p_unit_id"])
+                response = ["ok": true, "readings": []]
+            case "/rest/v1/rpc/my_watering_outlook":
+                XCTAssertEqual(Set(try readBody().keys), ["p_unit_id", "p_timezone"])
+                response = ["ok": true, "outlook": ["state": "learning"]]
+            case "/rest/v1/rpc/add_my_site":
+                let body = try readBody()
+                XCTAssertEqual(Set(body.keys), ["p_request_id", "p_name", "p_kind", "p_placement", "p_zones", "p_latitude", "p_longitude"])
+                XCTAssertTrue(body["p_latitude"] is NSNull)
+                response = ["ok": true]
+            case "/rest/v1/rpc/plant_in_my_slot":
+                let body = try readBody()
+                XCTAssertEqual(Set(body.keys), ["p_request_id", "p_planted_on", "p_slot_id", "p_nickname", "p_species_id"])
+                response = ["ok": true]
+            case "/rest/v1/rpc/append_my_care_journal":
+                let body = try readBody()
+                XCTAssertEqual(Set(body.keys), ["p_request_id", "p_observed_at", "p_unit_id", "p_kind", "p_notes", "p_amount_ml"])
+                XCTAssertEqual((body["p_request_id"] as? String)?.lowercased(), Self.owner.uuidString.lowercased())
+                let at = try XCTUnwrap(body["p_observed_at"] as? String)
+                XCTAssertEqual(TaneDates.parseISO(at), TaneDates.parseISO("2026-01-01T10:30:00Z"))
+                response = ["ok": true, "entry": ["id": "entry-1", "unit_id": Self.owner.uuidString.lowercased(),
+                            "kind": "watering", "observed_at": at, "notes": "Daun baru", "amount_ml": 125]]
             case "/rest/v1/rpc/ensure_my_account":
                 response = ["ok": true, "account": ["id": Self.owner.uuidString]]
             case "/rest/v1/rpc/my_garden":

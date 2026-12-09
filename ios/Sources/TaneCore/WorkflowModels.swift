@@ -199,9 +199,9 @@ public struct RecoveryEvidence: Equatable, Codable, Sendable {
 
     public static let allowedKinds: [(id: String, label: String)] = [
         ("receipt", "Struk / nota beli"),
-        ("invoice", "Faktur pesanan"),
-        ("photo_serial", "Foto label nomor seri"),
-        ("box_label", "Foto kemasan asli"),
+        ("activation_card", "Kartu aktivasi"),
+        ("serial_label", "Foto label nomor seri"),
+        ("photo", "Foto kemasan atau faktur"),
         ("other", "Bukti pendukung lain"),
     ]
 

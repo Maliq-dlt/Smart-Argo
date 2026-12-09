@@ -248,6 +248,7 @@ private struct ResetPasswordSheet: View {
     @State private var otpCode = ""
     @State private var newPassword = ""
     @State private var step = 0
+    @State private var showChallenge = false
 
     init(model: TaneAppModel, initialEmail: String) {
         self.model = model
@@ -270,9 +271,8 @@ private struct ResetPasswordSheet: View {
                             .textInputAutocapitalization(.never).autocorrectionDisabled()
                             .padding(14).background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         TanePrimaryButton(model.busy ? "Mengirim…" : "Kirim kode reset", disabled: email.isEmpty || model.busy) {
-                            Task {
-                                if await model.requestPasswordReset(email: email) { step = 1 }
-                            }
+                            if model.turnstileSiteKey != nil { showChallenge = true }
+                            else { Task { if await model.requestPasswordReset(email: email) { step = 1 } } }
                         }
                     } else {
                         TextField("Kode 6 angka dari email", text: $otpCode)
@@ -293,6 +293,13 @@ private struct ResetPasswordSheet: View {
                 .padding(20)
             }
             .background(palette.canvas.ignoresSafeArea())
+            .sheet(isPresented: $showChallenge) {
+                if let key = model.turnstileSiteKey {
+                    TurnstileChallengeSheet(siteKey: key, actionName: "reset") { token in
+                        Task { if await model.requestPasswordReset(email: email, captchaToken: token) { step = 1 } }
+                    }
+                }
+            }
             .navigationTitle("Reset kata sandi")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -312,6 +319,12 @@ private struct SignUpSheet: View {
     @State private var password = ""
     @State private var otpCode = ""
     @State private var awaitingOTP = false
+    @State private var showChallenge = false
+
+    private func register(_ token: String?) async {
+        if await model.signUp(email: email, password: password, name: name, captchaToken: token) { awaitingOTP = true }
+        else if model.route != .welcome { dismiss() }
+    }
 
     var body: some View {
         NavigationStack {
@@ -358,17 +371,19 @@ private struct SignUpSheet: View {
                             .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                         TanePrimaryButton(model.busy ? "Mendaftar…" : "Buat akun", disabled: model.busy || email.isEmpty || password.count < 8) {
-                            Task {
-                                let needsCode = await model.signUp(email: email, password: password, name: name)
-                                if needsCode { awaitingOTP = true }
-                                else if model.route != .welcome { dismiss() }
-                            }
+                            if model.turnstileSiteKey != nil { showChallenge = true }
+                            else { Task { await register(nil) } }
                         }
                     }
                 }
                 .padding(20)
             }
             .background(palette.canvas.ignoresSafeArea())
+            .sheet(isPresented: $showChallenge) {
+                if let key = model.turnstileSiteKey {
+                    TurnstileChallengeSheet(siteKey: key, actionName: "signup") { token in Task { await register(token) } }
+                }
+            }
             .navigationTitle("Daftar akun")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

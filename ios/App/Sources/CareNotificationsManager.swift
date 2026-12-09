@@ -9,7 +9,16 @@ public final class CareNotificationsManager: ObservableObject {
     @Published public private(set) var authorized = false
     private let defaultsKey = "tane.notifications.sentMap"
 
+    private var generation = UUID()
+
     public init() {}
+
+    func clear() {
+        generation = UUID()
+        UNUserNotificationCenter.current().removeAllPendingNotificationRequests()
+        UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+    }
 
     public func refreshAuthorizationStatus() async {
         let settings = await UNUserNotificationCenter.current().notificationSettings()
@@ -28,14 +37,16 @@ public final class CareNotificationsManager: ObservableObject {
 
     public func evaluateAndNotify(snapshot: DashboardSnapshot, now: Date = Date()) async {
         guard !snapshot.demo else { return }
-        let prefs = snapshot.alertPreferences ?? AlertPreferences()
+        let current = generation
+        guard let prefs = snapshot.alertPreferences else { return }
         await refreshAuthorizationStatus()
-        guard authorized else { return }
+        guard current == generation, authorized else { return }
 
         var sent = (UserDefaults.standard.dictionary(forKey: defaultsKey) as? [String: Double]) ?? [:]
         let cooldown: TimeInterval = 6 * 3600
 
         func maybePost(id: String, title: String, body: String, unitID: String) async {
+            guard generation == current else { return }
             if let last = sent[id], now.timeIntervalSince1970 - last < cooldown { return }
             let content = UNMutableNotificationContent()
             content.title = title
@@ -43,7 +54,11 @@ public final class CareNotificationsManager: ObservableObject {
             content.sound = .default
             content.userInfo = ["unit_id": unitID]
             let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-            try? await UNUserNotificationCenter.current().add(request)
+            do { try await UNUserNotificationCenter.current().add(request) } catch { return }
+            guard current == generation else {
+                UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [id])
+                return
+            }
             sent[id] = now.timeIntervalSince1970
         }
 
@@ -100,6 +115,7 @@ public final class CareNotificationsManager: ObservableObject {
 
         // Prune stale dedupe keys older than 48h.
         let pruned = sent.filter { now.timeIntervalSince1970 - $0.value < 48 * 3600 }
+        guard current == generation else { return }
         UserDefaults.standard.set(pruned, forKey: defaultsKey)
     }
 }

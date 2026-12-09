@@ -56,7 +56,7 @@ public struct DynamicIslandSummary: Codable, Equatable, Hashable, Sendable {
     /// Priority: `soil_hot` (>= 35 °C) -> `needsWater` -> `battery_low` -> focus pot.
     public static func project(from snapshot: DashboardSnapshot, selectedUnitID: String? = nil, now: Date = Date()) -> DynamicIslandSummary? {
         guard !snapshot.units.isEmpty else { return nil }
-        let overviewByID = Dictionary(uniqueKeysWithValues: snapshot.overviews.map { ($0.id, $0) })
+        let overviewByID = Dictionary(snapshot.overviews.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let careByUnit = Dictionary(snapshot.carePlants.compactMap { p in p.unitID.map { ($0, p) } }, uniquingKeysWith: { first, _ in first })
 
         // 1. Check for critical soil heat (>= 35°C) on fresh readings first.

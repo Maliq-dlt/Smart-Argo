@@ -45,6 +45,7 @@ public struct CachedOverviewRecord: Codable, Equatable, Sendable {
 }
 
 public enum OverviewCache: Sendable {
+    public static let widgetSuite = "group.id.smartagro.tane"
     public static let widgetSummaryDefaultsKey = "tane.widget.latestSummary"
 
     private static func defaultURL() -> URL? {
@@ -79,10 +80,11 @@ public enum OverviewCache: Sendable {
     public static func clear(at url: URL? = nil) {
         guard let target = url ?? defaultURL() else { return }
         try? FileManager.default.removeItem(at: target)
+        saveWidgetSummary(nil)
         UserDefaults.standard.removeObject(forKey: widgetSummaryDefaultsKey)
     }
 
-    public static func saveWidgetSummary(_ summary: DynamicIslandSummary?, suiteName: String? = nil) {
+    public static func saveWidgetSummary(_ summary: DynamicIslandSummary?, suiteName: String? = widgetSuite) {
         let defaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? UserDefaults.standard
         guard let summary else {
             defaults.removeObject(forKey: widgetSummaryDefaultsKey)
@@ -95,7 +97,7 @@ public enum OverviewCache: Sendable {
         }
     }
 
-    public static func loadWidgetSummary(suiteName: String? = nil) -> DynamicIslandSummary? {
+    public static func loadWidgetSummary(suiteName: String? = widgetSuite) -> DynamicIslandSummary? {
         let defaults = suiteName.flatMap { UserDefaults(suiteName: $0) } ?? UserDefaults.standard
         guard let data = defaults.data(forKey: widgetSummaryDefaultsKey) else { return nil }
         let decoder = JSONDecoder()

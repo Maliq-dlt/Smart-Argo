@@ -51,9 +51,9 @@ public struct HomeView: View {
 
     private var pots: [PotItem] {
         let now = Date()
-        let overviewByID = Dictionary(uniqueKeysWithValues: model.snapshot.overviews.map { ($0.id, $0) })
+        let overviewByID = Dictionary(model.snapshot.overviews.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let careByUnit = Dictionary(model.snapshot.carePlants.compactMap { p in p.unitID.map { ($0, p) } }, uniquingKeysWith: { a, _ in a })
-        let sitesByID = Dictionary(uniqueKeysWithValues: (model.snapshot.garden?.sites ?? []).map { ($0.id, $0.name) })
+        let sitesByID = Dictionary((model.snapshot.garden?.sites ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let slotsByUnit = Dictionary((model.snapshot.garden?.slots ?? []).compactMap { s in s.unitID.map { ($0.uuidString.lowercased(), s) } }, uniquingKeysWith: { a, _ in a })
         let cyclesBySlot = Dictionary((model.snapshot.garden?.activeCycles ?? []).map { ($0.slotID, $0) }, uniquingKeysWith: { a, _ in a })
 

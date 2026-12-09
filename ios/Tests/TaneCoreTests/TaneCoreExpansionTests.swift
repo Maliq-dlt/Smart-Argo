@@ -147,6 +147,27 @@ final class TaneCoreExpansionTests: XCTestCase {
         XCTAssertEqual(island?.tone, .dry)
     }
 
+    func testWeatherExplanationAndCancelledDeletionContracts() throws {
+        let weather = Data(#"{"ok":true,"weather":{"condition":"hujan","tempC":24.5}}"#.utf8)
+        XCTAssertEqual(try PayloadParsers.parseWeather(weather).temperatureC, 24.5)
+        let decision = Data(#"{"ok":true,"snapshot":{"evidence_ref":{"unit_id":"u","device_id":"d"},"decision_payload":{"source_mode":"ai_explained","ai":{"answer":"Cek tanah."},"explanation":"Aturan."}}}"#.utf8)
+        XCTAssertEqual(try PayloadParsers.parseExplanation(decision, unitID: "u", deviceID: "d").text, "Cek tanah.")
+        XCTAssertThrowsError(try PayloadParsers.parseExplanation(decision, unitID: "other", deviceID: "d"))
+        let cancelled = Data(#"{"ok":true,"deletion":{"pending":false,"requested_at":"2026-01-01T00:00:00Z","purge_after":"2026-01-31T00:00:00Z"}}"#.utf8)
+        XCTAssertNil(try PayloadParsers.parseAccountDeletion(cancelled))
+    }
+
+    func testNumericBoundsAndRewardHistory() throws {
+        for invalid in ["true", "1e100"] {
+            let body = Data("{\"ok\":true,\"balance\":{\"confirmed_points\":\(invalid),\"reserved_points\":0,\"available_points\":1}}".utf8)
+            XCTAssertThrowsError(try PayloadParsers.parseRewardBalance(body))
+        }
+        let data = Data(#"{"ok":true,"balance":{"confirmed_points":40,"reserved_points":10,"available_points":30},"redemptions":[{"id":"r","title":"Pot","reserved_points":10,"status":"reserved","created_at":"2026-01-01T00:00:00Z"}],"ledger":[{"id":"l","signed_points":-3,"note":"koreksi","created_at":"2026-01-01T00:00:00Z"}]}"#.utf8)
+        let wallet = try PayloadParsers.parseRewardsWorkspace(data)
+        XCTAssertEqual(wallet.redemptions.first?.points, 10)
+        XCTAssertEqual(wallet.ledger.first?.points, -3)
+    }
+
     func testProductScanParsesSerialAndRejectsMalformedQR() throws {
         let direct = try ProductScan.parse("sa-pot-0001")
         XCTAssertEqual(direct.serial, "SA-POT-0001")

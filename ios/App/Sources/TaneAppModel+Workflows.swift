@@ -8,11 +8,11 @@ public extension TaneAppModel {
 
     // MARK: - Password Reset
 
-    func requestPasswordReset(email: String) async -> Bool {
+    func requestPasswordReset(email: String, captchaToken: String? = nil) async -> Bool {
         guard let backend else { errorMessage = "Backend belum dikonfigurasi."; return false }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
-            try await backend.requestPasswordReset(email: email)
+            try await backend.requestPasswordReset(email: email, captchaToken: captchaToken)
             noticeMessage = "Kode reset 6 angka dikirim ke \(email)."
             TaneHaptics.success()
             return true
@@ -68,12 +68,13 @@ public extension TaneAppModel {
         TaneHaptics.tick()
     }
 
-    func requestAccountDeletion(password: String, reason: String) async -> Bool {
+    func requestAccountDeletion(password: String, totpCode: String?) async -> Bool {
         guard let backend else { return false }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
-            try await backend.reauthenticateCurrentOwner(password: password)
-            if let deletion = try await backend.requestAccountDeletion(reason: reason.isEmpty ? nil : reason) {
+            if let totpCode { try await backend.verifyCurrentTOTP(totpCode) }
+            else { try await backend.reauthenticateCurrentOwner(password: password) }
+            if let deletion = try await backend.requestAccountDeletion() {
                 route = .deletionPending(deletion)
             } else {
                 await signOut()
@@ -226,7 +227,7 @@ public extension TaneAppModel {
 
     func setSlotSharing(slotID: String, share: Bool) async {
         guard !isDemo, let backend else { return }
-        try? await backend.setSlotSharing(slotID: slotID, share: share)
+        do { try await backend.setSlotSharing(slotID: slotID, share: share) } catch { errorMessage = "Gagal mengubah pengaturan berbagi."; return }
         await refreshDashboard()
     }
 

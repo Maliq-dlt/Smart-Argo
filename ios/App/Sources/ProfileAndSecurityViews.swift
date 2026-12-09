@@ -110,7 +110,9 @@ public struct ProfileView: View {
         let side = min(image.size.width, image.size.height)
         let origin = CGPoint(x: (image.size.width - side) / 2, y: (image.size.height - side) / 2)
         let targetSize = CGSize(width: 320, height: 320)
-        let renderer = UIGraphicsImageRenderer(size: targetSize)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let renderer = UIGraphicsImageRenderer(size: targetSize, format: format)
         let rendered = renderer.image { _ in
             let scale = 320.0 / max(side, 1)
             image.draw(in: CGRect(x: -origin.x * scale, y: -origin.y * scale, width: image.size.width * scale, height: image.size.height * scale))
@@ -125,7 +127,7 @@ private struct DeleteAccountSheet: View {
     @ObservedObject var model: TaneAppModel
 
     @State private var password = ""
-    @State private var reason = ""
+    @State private var code = ""
     @State private var confirmed = false
 
     var body: some View {
@@ -135,20 +137,23 @@ private struct DeleteAccountSheet: View {
                     Text("Penghapusan akun menonaktifkan akses dan menjadwalkan pembersihan permanen setelah masa tenggang.")
                         .font(TaneType.footnote)
                         .foregroundStyle(palette.secondary)
-                    SecureField("Kata sandi akun saat ini", text: $password)
-                    TextField("Alasan (opsional)", text: $reason)
+                    if model.accountSecurity?.mfaEnabled == true {
+                        TextField("Kode autentikator 6 angka", text: $code).keyboardType(.numberPad).textContentType(.oneTimeCode)
+                    } else { SecureField("Kata sandi akun saat ini", text: $password) }
+                    if let error = model.errorMessage { Text(error) }
                     Toggle("Saya memahami konsekuensi penghapusan akun", isOn: $confirmed)
                 }
                 Section {
                     Button("Jadwalkan penghapusan akun", role: .destructive) {
                         Task {
-                            let ok = await model.requestAccountDeletion(password: password, reason: reason)
+                            let ok = await model.requestAccountDeletion(password: password, totpCode: model.accountSecurity?.mfaEnabled == true ? code : nil)
                             if ok { dismiss() }
                         }
                     }
-                    .disabled(!confirmed || password.isEmpty || model.busy)
+                    .disabled(!confirmed || model.accountSecurity == nil || (model.accountSecurity?.mfaEnabled == true ? code.count != 6 : password.isEmpty) || model.busy)
                 }
             }
+            .task { await model.loadSecurityWorkspace() }
             .navigationTitle("Hapus akun")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
