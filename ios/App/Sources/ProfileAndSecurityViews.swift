@@ -26,10 +26,10 @@ public struct ProfileView: View {
                 HStack(spacing: 16) {
                     avatarCircle
                     VStack(alignment: .leading, spacing: 6) {
-                        PhotosPicker(selection: $selectedPhoto, matching: .images) {
-                            Text(model.avatarData == nil ? "Pilih foto profil" : "Ganti foto profil")
+                        PhotosPicker(selection: $selectedPhoto, matching: .images) { [hasAvatar = model.avatarData != nil, tint = palette.tint] in
+                            Text(hasAvatar ? "Ganti foto profil" : "Pilih foto profil")
                                 .font(TaneType.subhead.weight(.semibold))
-                                .foregroundStyle(palette.tint)
+                                .foregroundStyle(tint)
                         }
                         if model.avatarData != nil {
                             Button("Hapus foto") {
