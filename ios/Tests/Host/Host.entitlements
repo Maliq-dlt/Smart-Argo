@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>application-identifier</key>
-    <string>TANETEST01.id.smartagro.TaneCoreHost</string>
+    <string>TANETEST01.id.smartagro.tane</string>
     <key>keychain-access-groups</key>
-    <array><string>TANETEST01.id.smartagro.TaneCoreHost</string></array>
+    <array><string>TANETEST01.id.smartagro.tane</string></array>
 </dict>
 </plist>

@@ -1,0 +1,4 @@
+// Salin ke ios/Config/Local.xcconfig (diabaikan git) lalu isi nilai proyek Supabase bersama.
+// Catatan xcconfig: tulis garis miring ganda URL sebagai https:/$()/host agar tidak dianggap komentar.
+TANE_SUPABASE_URL =
+TANE_SUPABASE_ANON_KEY =

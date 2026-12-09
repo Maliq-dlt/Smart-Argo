@@ -1,0 +1,507 @@
+import Foundation
+import SwiftUI
+import TaneCore
+
+public enum TaneTab: String, CaseIterable, Identifiable, Sendable {
+    case today
+    case activity
+    case account
+
+    public var id: String { rawValue }
+
+    public var title: String {
+        switch self {
+        case .today: return "Hari ini"
+        case .activity: return "Aktivitas"
+        case .account: return "Akun"
+        }
+    }
+
+    public var symbol: String {
+        switch self {
+        case .today: return "leaf"
+        case .activity: return "chart.xyaxis.line"
+        case .account: return "person.crop.circle"
+        }
+    }
+}
+
+public enum RootRoute: Equatable, Sendable {
+    case welcome
+    case mfa(factorID: String)
+    case main
+}
+
+@MainActor
+public final class TaneAppModel: ObservableObject {
+    @Published public var route: RootRoute = .welcome
+    @Published public var selectedTab: TaneTab = .today
+    @Published public var selectedUnitID: String?
+    @Published public var deepLinkPotID: String?
+
+    @Published public var launchReady = false
+    @Published public var showLaunchCurtain = true
+    @Published public var loginPlaySet: MascotPlaySet?
+
+    @Published public var profile: AccountProfile?
+    @Published public var snapshot = DashboardSnapshot()
+    @Published public var histories: [String: [SensorReading]] = [:]
+    @Published public var journalByUnit: [String: [CareJournalEntry]] = [:]
+    @Published public var outlookByUnit: [String: WateringOutlook] = [:]
+    @Published public var risesByUnit: [String: [WateringRise]] = [:]
+    @Published public var healthByUnit: [String: UnitHealth] = [:]
+    @Published public var availableProfiles: [PublishedUnitProfile] = []
+
+    @Published public var busy = false
+    @Published public var errorMessage: String?
+    @Published public var noticeMessage: String?
+    @Published public var nagiBubble: String?
+    @Published public var pendingUndoUnitID: String?
+
+    public let liveActivity = TaneLiveActivityController()
+    public let backendConfigured: Bool
+    private let backend: TaneBackend?
+    private var undoTask: Task<Void, Never>?
+
+    public init() {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let rawURL = (info["TANE_SUPABASE_URL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawKey = (info["TANE_SUPABASE_ANON_KEY"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let url = URL(string: rawURL), let api = try? TaneBackend(url: url, publicKey: rawKey) {
+            self.backend = api
+            self.backendConfigured = true
+        } else {
+            self.backend = nil
+            self.backendConfigured = false
+        }
+    }
+
+    public var isDemo: Bool { snapshot.demo }
+
+    public var displayName: String {
+        if isDemo { return "" }
+        return profile?.displayName ?? ""
+    }
+
+    public var emailLabel: String {
+        if isDemo { return "Mode latihan tanpa akun" }
+        return profile?.email ?? ""
+    }
+
+    public var islandSummary: DynamicIslandSummary? {
+        DynamicIslandSummary.project(from: snapshot, selectedUnitID: selectedUnitID)
+    }
+
+    // MARK: - Lifecycle
+
+    public func bootstrap() async {
+        defer { launchReady = true }
+        guard let backend else { return }
+        do {
+            let state = try await backend.restoreSession()
+            await applyAccountState(state, triggerCurtain: false)
+        } catch {
+            route = .welcome
+        }
+    }
+
+    public func enterDemoMode() {
+        let loaded: (snapshot: DashboardSnapshot, histories: [String: [SensorReading]])
+        if let url = Bundle.main.url(forResource: "demo-scenarios", withExtension: "json")
+            ?? Bundle.main.url(forResource: "demo-scenarios", withExtension: "json", subdirectory: "Data"),
+           let data = try? Data(contentsOf: url),
+           let parsed = try? DemoCatalog.load(from: data) {
+            loaded = parsed
+        } else {
+            loaded = DemoCatalog.fallbackSnapshot()
+        }
+        snapshot = loaded.snapshot
+        histories = loaded.histories
+        selectedUnitID = snapshot.units.first?.id
+        errorMessage = nil
+        noticeMessage = nil
+        loginPlaySet = MascotPlayRotation.shared.next()
+        route = .main
+        selectedTab = .today
+        TaneHaptics.success()
+    }
+
+    public func signIn(email: String, password: String) async {
+        guard let backend else {
+            errorMessage = "Backend Supabase belum dikonfigurasi pada build ini. Gunakan \"Coba tanpa akun\" atau isi Config/Local.xcconfig."
+            TaneHaptics.warning()
+            return
+        }
+        busy = true
+        errorMessage = nil
+        defer { busy = false }
+        do {
+            let state = try await backend.signIn(email: email, password: password)
+            await applyAccountState(state, triggerCurtain: true)
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+            TaneHaptics.error()
+        } catch {
+            errorMessage = "Gagal masuk: \(error.localizedDescription)"
+            TaneHaptics.error()
+        }
+    }
+
+    public func signUp(email: String, password: String, name: String) async -> Bool {
+        guard let backend else {
+            errorMessage = "Backend Supabase belum dikonfigurasi pada build ini."
+            return false
+        }
+        busy = true
+        errorMessage = nil
+        defer { busy = false }
+        do {
+            let state = try await backend.signUp(email: email, password: password, displayName: name)
+            if case .signedIn = state {
+                await applyAccountState(state, triggerCurtain: true)
+                return false
+            }
+            noticeMessage = "Kode verifikasi 6 angka dikirim ke \(email)."
+            return true
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+            TaneHaptics.error()
+            return false
+        } catch {
+            errorMessage = "Gagal mendaftar: \(error.localizedDescription)"
+            TaneHaptics.error()
+            return false
+        }
+    }
+
+    public func verifySignupOTP(email: String, code: String) async {
+        guard let backend else { return }
+        busy = true
+        errorMessage = nil
+        defer { busy = false }
+        do {
+            let state = try await backend.verifySignupOTP(email: email, code: code)
+            await applyAccountState(state, triggerCurtain: true)
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+            TaneHaptics.error()
+        } catch {
+            errorMessage = "Verifikasi gagal: \(error.localizedDescription)"
+            TaneHaptics.error()
+        }
+    }
+
+    public func verifyTOTP(code: String) async {
+        guard let backend else { return }
+        busy = true
+        errorMessage = nil
+        defer { busy = false }
+        do {
+            let state = try await backend.verifyTOTP(code)
+            await applyAccountState(state, triggerCurtain: true)
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+            TaneHaptics.error()
+        } catch {
+            errorMessage = "Kode 2FA tidak valid."
+            TaneHaptics.error()
+        }
+    }
+
+    public func signOut() async {
+        await liveActivity.endAll()
+        undoTask?.cancel()
+        pendingUndoUnitID = nil
+        if let backend, !isDemo {
+            try? await backend.signOut()
+        }
+        profile = nil
+        snapshot = DashboardSnapshot()
+        histories = [:]
+        journalByUnit = [:]
+        selectedUnitID = nil
+        deepLinkPotID = nil
+        nagiBubble = nil
+        route = .welcome
+        TaneHaptics.tick()
+    }
+
+    private func applyAccountState(_ state: AccountState, triggerCurtain: Bool) async {
+        switch state {
+        case .signedOut:
+            route = .welcome
+        case .needsTOTP(let factorID):
+            route = .mfa(factorID: factorID)
+        case .signedIn:
+            if let backend {
+                profile = await backend.currentProfile()
+            }
+            if triggerCurtain {
+                loginPlaySet = MascotPlayRotation.shared.next()
+            }
+            route = .main
+            await refreshDashboard()
+        }
+    }
+
+    // MARK: - Data Loading
+
+    public func refreshDashboard() async {
+        if isDemo {
+            await syncLiveActivityIfNeeded()
+            return
+        }
+        guard let backend else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            let fresh = try await backend.loadDashboardSnapshot()
+            snapshot = fresh
+            if selectedUnitID == nil {
+                selectedUnitID = fresh.units.first?.id
+            }
+            errorMessage = nil
+            await syncLiveActivityIfNeeded()
+        } catch let err as TaneError {
+            if err == .sessionExpired || err == .signInRequired {
+                await signOut()
+            }
+            errorMessage = err.userMessage
+        } catch {
+            errorMessage = "Gagal memuat data kebun."
+        }
+    }
+
+    public func loadUnitDetails(unitID: String) async {
+        selectedUnitID = unitID
+        if isDemo { return }
+        guard let backend else { return }
+        do {
+            histories[unitID] = try await backend.unitMeasurements(unitID: unitID)
+            if let outlook = try await backend.wateringOutlook(unitID: unitID) {
+                outlookByUnit[unitID] = outlook
+            }
+            risesByUnit[unitID] = try await backend.unloggedRises(unitID: unitID)
+            if let health = try await backend.unitHealth(unitID: unitID) {
+                healthByUnit[unitID] = health
+            }
+            journalByUnit[unitID] = try await backend.readCareJournal(unitID: unitID)
+        } catch {
+            // Keep cached overview readings visible if secondary telemetry calls fail.
+        }
+    }
+
+    // MARK: - Care Actions
+
+    public func recordWateringWithUndo(unitID: String) {
+        undoTask?.cancel()
+        pendingUndoUnitID = unitID
+        TaneHaptics.success()
+
+        if isDemo {
+            let entry = CareJournalEntry(id: UUID().uuidString, kind: "watering", note: "Dicatat dari Hari ini", observedAt: Date())
+            journalByUnit[unitID, default: []].insert(entry, at: 0)
+            // Bump demo moisture slightly for immediate fluid feedback.
+            var updatedOverviews = snapshot.overviews
+            if let idx = updatedOverviews.firstIndex(where: { $0.id == unitID }) {
+                let current = updatedOverviews[idx]
+                let newReadings = current.readings.map { r -> SensorReading in
+                    guard r.sensor == .moisture, let v = r.value else { return r }
+                    return SensorReading(id: r.id, sensor: .moisture, quality: "ok", value: min(72, v + 22), at: Date())
+                }
+                updatedOverviews[idx] = UnitOverview(id: current.id, at: Date(), alerts: current.alerts, readings: newReadings, assessmentState: "tenang_senang", battery: current.battery)
+                snapshot = DashboardSnapshot(
+                    garden: snapshot.garden, products: snapshot.products, units: snapshot.units,
+                    overviews: updatedOverviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
+                    rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
+                    alertPreferences: snapshot.alertPreferences, demo: true, demoAdvice: snapshot.demoAdvice,
+                    demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
+                )
+            }
+        }
+
+        undoTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            if !isDemo, let backend {
+                try? await backend.appendCareJournal(unitID: unitID, kind: "watering", note: nil)
+                await refreshDashboard()
+            } else {
+                await syncLiveActivityIfNeeded()
+            }
+            pendingUndoUnitID = nil
+        }
+    }
+
+    public func undoPendingWatering() {
+        undoTask?.cancel()
+        undoTask = nil
+        pendingUndoUnitID = nil
+        TaneHaptics.tick()
+    }
+
+    public func appendCareNote(unitID: String, kind: String, note: String) async {
+        if isDemo {
+            let entry = CareJournalEntry(id: UUID().uuidString, kind: kind, note: note.isEmpty ? nil : note, observedAt: Date())
+            journalByUnit[unitID, default: []].insert(entry, at: 0)
+            TaneHaptics.success()
+            return
+        }
+        guard let backend else { return }
+        do {
+            try await backend.appendCareJournal(unitID: unitID, kind: kind, note: note)
+            journalByUnit[unitID] = try await backend.readCareJournal(unitID: unitID)
+            TaneHaptics.success()
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+        } catch {
+            errorMessage = "Catatan gagal disimpan."
+        }
+    }
+
+    public func dismissRise(unitID: String, rise: WateringRise) async {
+        risesByUnit[unitID]?.removeAll { $0.id == rise.id }
+        if !isDemo, let backend {
+            try? await backend.dismissRise(unitID: unitID, from: rise.from, to: rise.to)
+        }
+        TaneHaptics.tick()
+    }
+
+    public func askMascot(unitID: String, question: String) async -> MascotReply {
+        let unit = snapshot.units.first { $0.id == unitID }
+        let overview = snapshot.overviews.first { $0.id == unitID }
+        let care = snapshot.carePlants.first { $0.unitID == unitID }
+        let species = unit.map { SpeciesCatalog.ofCrop($0.crop) }
+        let ref = CareRules.liveReference(species: species, plant: care, demo: isDemo)
+
+        if !isDemo, let backend {
+            do {
+                return try await backend.askMascot(unitID: unitID, question: question)
+            } catch {
+                // Graceful fallback to local sensor answer when offline or device missing.
+            }
+        }
+        return CareRules.localMascotAnswer(
+            question: question,
+            unitName: unit?.name ?? "Pot ini",
+            overview: overview,
+            reference: ref,
+            demoAdvice: snapshot.demoAdvice[unitID]
+        )
+    }
+
+    public func loadPublishedProfiles() async {
+        if isDemo {
+            availableProfiles = [
+                PublishedUnitProfile(id: "demo-cabai", species: "Cabai (Capsicum annuum)", version: 2, evidence: "kurasi"),
+                PublishedUnitProfile(id: "demo-bawang", species: "Bawang merah", version: 1, evidence: "kurasi"),
+            ]
+            return
+        }
+        guard let backend else { return }
+        if let list = try? await backend.publishedUnitProfiles() {
+            availableProfiles = list
+        }
+    }
+
+    public func createSensorUnit(productID: String, profileID: String, label: String) async -> Bool {
+        if isDemo {
+            let newID = "case-\(snapshot.units.count)"
+            let species = availableProfiles.first { $0.id == profileID }?.species ?? "Cabai"
+            let newUnit = PlantUnit(id: newID, productID: productID, name: label, crop: species)
+            snapshot = DashboardSnapshot(
+                garden: snapshot.garden, products: snapshot.products, units: snapshot.units + [newUnit],
+                overviews: snapshot.overviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
+                rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
+                alertPreferences: snapshot.alertPreferences, demo: true, demoAdvice: snapshot.demoAdvice,
+                demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
+            )
+            TaneHaptics.success()
+            return true
+        }
+        guard let backend else { return false }
+        busy = true
+        defer { busy = false }
+        do {
+            _ = try await backend.createSensorUnit(productID: productID, profileVersionID: profileID, label: label)
+            await refreshDashboard()
+            TaneHaptics.success()
+            return true
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+            TaneHaptics.error()
+            return false
+        } catch {
+            errorMessage = "Gagal membuat unit sensor."
+            return false
+        }
+    }
+
+    public func updateDisplayName(_ name: String) async {
+        guard !isDemo, let backend else { return }
+        do {
+            let clean = try await backend.updateDisplayName(name)
+            if let p = profile {
+                profile = AccountProfile(userID: p.userID, email: p.email, displayName: clean, isNew: p.isNew)
+            }
+            noticeMessage = "Nama tampilan diperbarui."
+            TaneHaptics.success()
+        } catch let err as TaneError {
+            errorMessage = err.userMessage
+        } catch {
+            errorMessage = "Gagal mengubah nama."
+        }
+    }
+
+    public func updateAlertPreferences(emailEnabled: Bool, kinds: Set<String>) async {
+        let next = AlertPreferences(emailEnabled: emailEnabled, kinds: kinds)
+        snapshot = DashboardSnapshot(
+            garden: snapshot.garden, products: snapshot.products, units: snapshot.units,
+            overviews: snapshot.overviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
+            rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
+            alertPreferences: next, demo: snapshot.demo, demoAdvice: snapshot.demoAdvice,
+            demoScenarios: snapshot.demoScenarios, fetchedAt: snapshot.fetchedAt
+        )
+        if !isDemo, let backend {
+            _ = try? await backend.setAlertPreferences(emailEnabled: emailEnabled, kinds: kinds)
+        }
+        TaneHaptics.tick()
+    }
+
+    // MARK: - Dynamic Island Live Activity & Deep Link
+
+    public func toggleLiveActivity() async {
+        if liveActivity.isActive {
+            await liveActivity.endAll()
+            TaneHaptics.tick()
+        } else if let summary = islandSummary {
+            await liveActivity.startOrUpdate(summary: summary)
+        }
+    }
+
+    public func syncLiveActivityIfNeeded() async {
+        guard liveActivity.isActive, let summary = islandSummary else { return }
+        await liveActivity.startOrUpdate(summary: summary)
+    }
+
+    public func handleDeepLink(_ url: URL) {
+        guard url.scheme == "tane", url.host == "pot" else { return }
+        let potID = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        guard !potID.isEmpty else { return }
+        selectedTab = .today
+        selectedUnitID = potID
+        deepLinkPotID = potID
+    }
+
+    public func nagiSayQuickStatus() {
+        guard let summary = islandSummary else {
+            nagiBubble = "Halo! Tambahkan pot pertamamu agar Nagi bisa membantu memantau."
+            return
+        }
+        nagiBubble = "\(summary.potName): \(summary.statusSentence)"
+        Task {
+            try? await Task.sleep(for: .seconds(5))
+            nagiBubble = nil
+        }
+    }
+}

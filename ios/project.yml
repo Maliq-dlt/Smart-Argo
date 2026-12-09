@@ -1,0 +1,75 @@
+name: Tane
+options:
+  bundleIdPrefix: id.smartagro
+  deploymentTarget:
+    iOS: '16.0'
+packages:
+  TaneCore:
+    path: .
+settings:
+  base:
+    SWIFT_VERSION: '6.0'
+    MARKETING_VERSION: '0.2.4'
+    CURRENT_PROJECT_VERSION: '1'
+configFiles:
+  Debug: Config/App.xcconfig
+  Release: Config/App.xcconfig
+targets:
+  Tane:
+    type: application
+    platform: iOS
+    deploymentTarget: '16.0'
+    sources:
+      - path: App/Sources
+      - path: App/Resources/Assets.xcassets
+      - path: App/Resources/Fonts/fraunces_soft.ttf
+        buildPhase: resources
+      - path: App/Resources/Data/demo-scenarios.json
+        buildPhase: resources
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane
+        INFOPLIST_FILE: App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: App/Tane.entitlements
+        TARGETED_DEVICE_FAMILY: '1,2'
+        SUPPORTS_LIVE_ACTIVITIES: YES
+    dependencies:
+      - package: TaneCore
+      - target: TaneWidgets
+        embed: true
+  TaneWidgets:
+    type: app-extension
+    platform: iOS
+    deploymentTarget: '16.2'
+    sources:
+      - path: Widgets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane.widgets
+        INFOPLIST_FILE: Widgets/Info.plist
+        SKIP_INSTALL: YES
+        TARGETED_DEVICE_FAMILY: '1,2'
+    dependencies:
+      - package: TaneCore
+  TaneTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: '16.0'
+    sources:
+      - path: Tests/TaneCoreTests
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane.tests
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: Tane
+      - package: TaneCore
+schemes:
+  Tane:
+    build:
+      targets:
+        Tane: all
+        TaneWidgets: all
+    test:
+      targets:
+        - TaneTests

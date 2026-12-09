@@ -1,4 +1,6 @@
 .build/
 .swiftpm/
 DerivedData/
+Tane.xcodeproj/
 Tests/Host/*.xcodeproj/
+Config/Local.xcconfig

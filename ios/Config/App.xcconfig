@@ -1,0 +1,6 @@
+// Default empty values for CI and offline practice builds.
+// Create ios/Config/Local.xcconfig (gitignored) to bind a real Supabase project.
+TANE_SUPABASE_URL =
+TANE_SUPABASE_ANON_KEY =
+
+#include? "Local.xcconfig"

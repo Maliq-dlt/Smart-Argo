@@ -1,34 +1,25 @@
 name: TaneCoreHost
-options:
-  deploymentTarget:
-    iOS: '16.0'
+include:
+  - path: ../../project.yml
+    relativePaths: true
 packages:
   TaneCore:
     path: ../..
-settings:
-  GENERATE_INFOPLIST_FILE: YES
-  SUPPORTED_PLATFORMS: iphonesimulator
 targets:
-  TaneCoreHost:
-    type: application
-    platform: iOS
-    sources: [AppDelegate.swift]
+  Tane:
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.TaneCoreHost
-      CODE_SIGN_ENTITLEMENTS: Host.entitlements
-  TaneHostedTests:
-    type: bundle.unit-test
-    platform: iOS
-    sources: [../TaneCoreTests]
+      base:
+        INFOPLIST_FILE: ../../App/Info.plist
+        CODE_SIGN_ENTITLEMENTS: ../../App/Tane.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": Host.entitlements
+  TaneWidgets:
     settings:
-      PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.TaneHostedTests
-    dependencies:
-      - target: TaneCoreHost
-      - package: TaneCore
+      base:
+        INFOPLIST_FILE: ../../Widgets/Info.plist
 schemes:
   TaneCoreHost:
     build:
       targets:
-        TaneCoreHost: all
+        Tane: all
     test:
-      targets: [TaneHostedTests]
+      targets: [TaneTests]

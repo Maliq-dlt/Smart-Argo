@@ -1,0 +1,332 @@
+import SwiftUI
+import TaneCore
+
+/// Full-bleed Welcome screen: WelcomeGardenView extends smoothly behind Dynamic Island with zero Frame-0 blink.
+public struct WelcomeScreen: View {
+    @Environment(\.tanePalette) private var palette
+    @ObservedObject var model: TaneAppModel
+
+    @State private var showSignIn = false
+    @State private var showSignUp = false
+
+    public init(model: TaneAppModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        GeometryReader { geo in
+            let metrics = IslandMetrics(insets: geo.safeAreaInsets)
+            ZStack {
+                WelcomeGardenView()
+
+                VStack(spacing: 0) {
+                    Spacer().frame(height: metrics.chromeTopInset + 18)
+
+                    VStack(spacing: 8) {
+                        Text("Tane")
+                            .font(TaneType.largeTitle)
+                            .foregroundStyle(palette.ink)
+                        Text("Rawat kebun dengan tenang,\ndibantu Nagi dan Ritsu.")
+                            .font(TaneType.callout)
+                            .foregroundStyle(palette.secondary)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 28)
+
+                    Spacer(minLength: 24)
+
+                    // Interactive mascots resting right above the sage hills.
+                    HStack(alignment: .bottom, spacing: 26) {
+                        NagiView(face: .neutral, lookX: 0.35, interactive: true)
+                            .frame(width: 112)
+                        RitsuView(face: .happy, lookX: -0.35, interactive: true)
+                            .frame(width: 82)
+                    }
+                    .padding(.bottom, 22)
+
+                    // Action deck in comfortable one-handed thumb zone (HIG designing-for-ios.md).
+                    VStack(spacing: 11) {
+                        TanePrimaryButton("Masuk", systemImage: "person.fill") {
+                            showSignIn = true
+                        }
+                        TaneSoftButton("Daftar akun baru") {
+                            showSignUp = true
+                        }
+                        Button {
+                            TaneHaptics.press()
+                            model.enterDemoMode()
+                        } label: {
+                            Text("Coba tanpa akun")
+                                .font(TaneType.subhead.weight(.medium))
+                                .foregroundStyle(palette.tint)
+                                .frame(maxWidth: .infinity)
+                                .frame(minHeight: 44)
+                        }
+                        .buttonStyle(FluidPressButtonStyle())
+                    }
+                    .padding(.horizontal, 22)
+                    .padding(.top, 18)
+                    .padding(.bottom, max(metrics.safeBottom, 18) + 8)
+                    .background(
+                        RoundedRectangle(cornerRadius: 30, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                    .fill(palette.cell.opacity(0.68))
+                            )
+                            .ignoresSafeArea(edges: .bottom)
+                    )
+                }
+            }
+        }
+        .sheet(isPresented: $showSignIn) {
+            SignInSheet(model: model)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showSignUp) {
+            SignUpSheet(model: model)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+private struct SignInSheet: View {
+    @Environment(\.tanePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: TaneAppModel
+
+    @State private var email = ""
+    @State private var password = ""
+    @State private var revealPassword = false
+    @FocusState private var field: Field?
+
+    private enum Field { case email, password }
+
+    private var nagiFace: MascotFace {
+        if field == .password {
+            return revealPassword ? .peek : .hidden
+        }
+        if field == .email { return .focus }
+        return .neutral
+    }
+
+    private var emailLookX: CGFloat {
+        guard field == .email else { return 0 }
+        return min(1, max(-1, CGFloat(email.count) / 14.0 - 0.6))
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    NagiView(face: nagiFace, lookX: emailLookX, interactive: false, draggable: false)
+                        .frame(width: 92)
+                        .padding(.top, 4)
+
+                    if !model.backendConfigured {
+                        Text("Mode lokal: `TANE_SUPABASE_URL` belum diisi di Info.plist/xcconfig. Tutup sheet ini lalu pilih \"Coba tanpa akun\" untuk mencoba seluruh UI.")
+                            .font(TaneType.footnote)
+                            .foregroundStyle(palette.dryInk)
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(palette.soft, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    if let err = model.errorMessage {
+                        Text(err)
+                            .font(TaneType.footnote)
+                            .foregroundStyle(palette.warn)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    VStack(spacing: 12) {
+                        TextField("Email akun", text: $email)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .focused($field, equals: .email)
+                            .padding(14)
+                            .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        HStack {
+                            Group {
+                                if revealPassword {
+                                    TextField("Kata sandi", text: $password)
+                                } else {
+                                    SecureField("Kata sandi", text: $password)
+                                }
+                            }
+                            .textContentType(.password)
+                            .focused($field, equals: .password)
+
+                            Button {
+                                TaneHaptics.tick()
+                                revealPassword.toggle()
+                            } label: {
+                                Image(systemName: revealPassword ? "eye.slash" : "eye")
+                                    .foregroundStyle(palette.secondary)
+                                    .frame(width: 32, height: 32)
+                            }
+                            .accessibilityLabel(revealPassword ? "Sembunyikan sandi" : "Tampilkan sandi")
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+
+                    TanePrimaryButton(model.busy ? "Memeriksa…" : "Masuk", disabled: model.busy || email.isEmpty || password.isEmpty) {
+                        Task {
+                            await model.signIn(email: email, password: password)
+                            if model.route != .welcome { dismiss() }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(palette.canvas.ignoresSafeArea())
+            .navigationTitle("Masuk")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Tutup") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+private struct SignUpSheet: View {
+    @Environment(\.tanePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: TaneAppModel
+
+    @State private var name = ""
+    @State private var email = ""
+    @State private var password = ""
+    @State private var otpCode = ""
+    @State private var awaitingOTP = false
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    NagiView(face: awaitingOTP ? .focus : .happy, interactive: false, draggable: false)
+                        .frame(width: 84)
+
+                    if let err = model.errorMessage {
+                        Text(err).font(TaneType.footnote).foregroundStyle(palette.warn).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if let note = model.noticeMessage {
+                        Text(note).font(TaneType.footnote).foregroundStyle(palette.tint).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if awaitingOTP {
+                        TextField("Kode 6 angka dari email", text: $otpCode)
+                            .keyboardType(.numberPad)
+                            .textContentType(.oneTimeCode)
+                            .padding(14)
+                            .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        TanePrimaryButton(model.busy ? "Memverifikasi…" : "Verifikasi kode", disabled: model.busy || otpCode.count != 6) {
+                            Task {
+                                await model.verifySignupOTP(email: email, code: otpCode)
+                                if model.route != .welcome { dismiss() }
+                            }
+                        }
+                    } else {
+                        TextField("Nama panggilan", text: $name)
+                            .textContentType(.name)
+                            .padding(14)
+                            .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        TextField("Email", text: $email)
+                            .textContentType(.emailAddress)
+                            .keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never)
+                            .autocorrectionDisabled()
+                            .padding(14)
+                            .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        SecureField("Kata sandi (minimal 8 karakter)", text: $password)
+                            .textContentType(.newPassword)
+                            .padding(14)
+                            .background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                        TanePrimaryButton(model.busy ? "Mendaftar…" : "Buat akun", disabled: model.busy || email.isEmpty || password.count < 8) {
+                            Task {
+                                let needsCode = await model.signUp(email: email, password: password, name: name)
+                                if needsCode { awaitingOTP = true }
+                                else if model.route != .welcome { dismiss() }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(palette.canvas.ignoresSafeArea())
+            .navigationTitle("Daftar akun")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Tutup") { dismiss() }
+                }
+            }
+        }
+    }
+}
+
+/// 6-digit TOTP authenticator verification view.
+public struct MFAChallengeView: View {
+    @Environment(\.tanePalette) private var palette
+    @ObservedObject var model: TaneAppModel
+    @State private var code = ""
+
+    public init(model: TaneAppModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        VStack(spacing: 22) {
+            Spacer()
+            NagiView(face: .hidden, interactive: false, draggable: false)
+                .frame(width: 96)
+            Text("Verifikasi 2 langkah")
+                .font(TaneType.title1)
+                .foregroundStyle(palette.ink)
+            Text("Masukkan 6 angka dari aplikasi autentikator Anda.")
+                .font(TaneType.subhead)
+                .foregroundStyle(palette.secondary)
+                .multilineTextAlignment(.center)
+
+            if let err = model.errorMessage {
+                Text(err).font(TaneType.footnote).foregroundStyle(palette.warn)
+            }
+
+            TextField("000000", text: $code)
+                .font(TaneType.title2.monospacedDigit())
+                .multilineTextAlignment(.center)
+                .keyboardType(.numberPad)
+                .textContentType(.oneTimeCode)
+                .padding(16)
+                .background(palette.cell, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .frame(maxWidth: 220)
+
+            TanePrimaryButton(model.busy ? "Memeriksa…" : "Lanjutkan", disabled: model.busy || code.count != 6) {
+                Task { await model.verifyTOTP(code: code) }
+            }
+            .frame(maxWidth: 280)
+
+            Button("Batal dan keluar") {
+                Task { await model.signOut() }
+            }
+            .font(TaneType.subhead)
+            .foregroundStyle(palette.secondary)
+
+            Spacer()
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(palette.canvas.ignoresSafeArea())
+    }
+}
