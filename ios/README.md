@@ -14,4 +14,4 @@ Buat satu `TaneBackend(url:publicKey:)` untuk aplikasi. Berikan URL HTTPS proyek
 
 Tunggu operasi yang sedang berjalan sebelum memulai operasi berikutnya. Panggilan yang bertumpuk menghasilkan `TaneError.operationInProgress`. Kegagalan RPC dengan HTTP 200 dan `ok: false` diteruskan sebagai `TaneError.rejected(code:)`.
 
-Untuk pengujian, buka `Package.swift` di Xcode, pilih skema `TaneCore` serta simulator iPhone, lalu jalankan **Product > Test**. Workflow `iOS foundation` menggunakan `xcodebuild test` pada simulator iPhone dengan respons HTTP pengujian dan Keychain simulator. Pengujian ini dapat dijalankan tanpa kredensial cloud.
+Untuk menjalankan tes di Mac, pasang XcodeGen dan jalankan `xcodegen generate --spec Tests/Host/project.yml` dari folder `ios/`. Buka `Tests/Host/TaneCoreHost.xcodeproj`, pilih skema `TaneCoreHost` dan simulator iPhone, lalu jalankan **Product > Test**. Host pengujian memberikan identitas aplikasi untuk Keychain simulator. Workflow `iOS foundation` menjalankan tes yang sama dengan `xcodebuild test`. Respons HTTP berasal dari pengujian kontrak dan tidak memerlukan akun cloud.

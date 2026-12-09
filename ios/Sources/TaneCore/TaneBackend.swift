@@ -9,7 +9,7 @@ public enum AccountState: Equatable, Sendable {
 
 public enum TaneError: Error, Equatable {
     case invalidConfiguration, invalidCredentials, invalidCode, unsupportedFactor, invalidSession
-    case signInRequired, verificationRequired, operationInProgress
+    case signInRequired, verificationRequired, operationInProgress, sessionStorageUnavailable
     case rejected(code: String)
 }
 
@@ -56,7 +56,8 @@ public actor TaneBackend {
         defer { busy = false }
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard email.contains("@"), email.utf8.count <= 320, !password.isEmpty else { throw TaneError.invalidCredentials }
-        _ = try await client.auth.signIn(email: email, password: password, captchaToken: captchaToken)
+        let session = try await client.auth.signIn(email: email, password: password, captchaToken: captchaToken)
+        guard client.auth.currentSession?.user.id == session.user.id else { throw TaneError.sessionStorageUnavailable }
         return try await verifiedState()
     }
 
