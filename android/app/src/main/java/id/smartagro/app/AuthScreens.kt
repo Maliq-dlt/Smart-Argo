@@ -1,6 +1,7 @@
 package id.smartagro.app
 
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.mutableIntStateOf
@@ -235,64 +236,94 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val words = Modifier.graphicsLayer { alpha = 1f - fade() }
     BoxWithConstraints(modifier.fillMaxSize().background(p.canvas)) {
         val tall = maxHeight
-        // The screen height bounds the content *with* the system bars inside it; measured after the insets, the content grew
-        // by their height and "Coba tanpa akun" sat under the gesture handle (API 35, 2026-12-05).
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = tall)) {
-            Column(Modifier.statusBarsPadding().padding(horizontal = 24.dp).padding(top = 28.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // The brand mark is a toy: a tap turns it and makes the mascot cheer, a drag pulls it and lets it glide home.
-                    BrandMark(Modifier.width(40.dp).reveal(0).leafPlay(onCheer))
-                    Text("Tane", Modifier.padding(start = 10.dp).reveal(0), style = T.headline, color = p.ink)
+        // WelcomeStack measures header and panel first, then gives WelcomeGarden the exact remaining height on frame 0
+        // (and at least 32 dp of sky above Nagi on 200 % text). Keeping the sky inside WelcomeGarden's own layout box
+        // eliminates both the 1-frame onSizeChanged jump and RenderNode offscreen-layer clipping of sun & clouds when
+        // alpha transitions (sheet fade or launch curtain lift).
+        WelcomeStack(
+            minHeight = tall,
+            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+            header = {
+                Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 24.dp).padding(top = 28.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        // The brand mark is a toy: a tap turns it and makes the mascot cheer, a drag pulls it and lets it glide home.
+                        BrandMark(Modifier.width(40.dp).leafPlay(onCheer))
+                        Text("Tane", Modifier.padding(start = 10.dp), style = T.headline, color = p.ink)
+                    }
+                    Text("Tanaman sehat,\ntanpa menebak", Modifier.padding(top = 28.dp).then(words).semantics { heading() },
+                        style = T.largeTitle.balanced(), color = p.ink)
+                    Text("Tane memberi tahu kapan pot perlu disiram.", Modifier.padding(top = 10.dp).then(words),
+                        style = T.body, color = p.secondary)
                 }
-                Text("Tanaman sehat,\ntanpa menebak", Modifier.padding(top = 28.dp).reveal(0).then(words).semantics { heading() },
-                    style = T.largeTitle.balanced(), color = p.ink)
-                Text("Tane memberi tahu kapan pot perlu disiram.", Modifier.padding(top = 10.dp).reveal(1).then(words),
-                    style = T.body, color = p.secondary)
-            }
-            // The free space between the words and the pair is the garden's sky (WelcomeGarden reaches up into it).
-            var sky by remember { mutableIntStateOf(0) }
-            Spacer(Modifier.weight(1f).heightIn(min = 32.dp).onSizeChanged { sky = it.height })
-            // AuthFlow draws Nagi over this spot, so the same Nagi can ride the sign-in sheet's edge. The spot is the part of
-            // him above the panel; he is reported whole, the rest hidden behind the panel. They stand in a small living
-            // garden; a soft light behind the pair lifts it off the hills in both appearances. Ritsu drops in once and stays,
-            // and waters the sprout beside him now and then (or when tapped).
-            val glow = if (p.dark) p.tint.copy(alpha = .14f) else p.raised   // dark: a faint green light, white would read grey
-            Box(Modifier.fillMaxWidth().then(words)) {
-                WelcomeGarden(beat, { sky.toFloat() }, Modifier.matchParentSize().reveal(1))
-                Row(Modifier.align(Alignment.BottomCenter).drawBehind {
-                    val center = Offset(size.width * .4f, size.height * .62f)
-                    val radius = size.width * .66f
-                    drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), center, radius), radius, center)
-                }, verticalAlignment = Alignment.Bottom) {
-                    Spacer(Modifier.width(212.dp).aspectRatio(NAGI_RATIO / NAGI_PEEK).onGloballyPositioned {
-                        val seen = it.boundsInWindow()
-                        onMascotSpot(Rect(seen.left, seen.top, seen.right, seen.top + seen.height / NAGI_PEEK))
-                    })
-                    Ritsu(Modifier.padding(start = 6.dp).width(58.dp).reveal(4, rise = (-56).dp), face = beat.ritsuFace, look = beat.ritsuLook,
-                        interactive = true, onTap = { beat.asks.trySend(Unit) }, tapLabel = "Minta Ritsu menyiram tunas")
-                    WaterSprout(beat, Modifier.padding(start = 2.dp).size(30.dp, 56.dp).reveal(4))
+            },
+            garden = {
+                // AuthFlow draws Nagi over this spot, so the same Nagi can ride the sign-in sheet's edge. The spot is the part of
+                // him above the panel; he is reported whole, the rest hidden behind the panel. They stand in a small living
+                // garden; a soft light behind the pair lifts it off the hills in both appearances.
+                val glow = if (p.dark) p.tint.copy(alpha = .14f) else p.raised   // dark: a faint green light, white would read grey
+                Box(Modifier.fillMaxWidth().then(words)) {
+                    WelcomeGarden(beat, { 0f }, Modifier.matchParentSize())
+                    Row(Modifier.align(Alignment.BottomCenter).padding(top = 32.dp).drawBehind {
+                        val center = Offset(size.width * .4f, size.height * .62f)
+                        val radius = size.width * .66f
+                        drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), center, radius), radius, center)
+                    }, verticalAlignment = Alignment.Bottom) {
+                        Spacer(Modifier.width(212.dp).aspectRatio(NAGI_RATIO / NAGI_PEEK).onGloballyPositioned {
+                            val seen = it.boundsInWindow()
+                            onMascotSpot(Rect(seen.left, seen.top, seen.right, seen.top + seen.height / NAGI_PEEK))
+                        })
+                        Ritsu(Modifier.padding(start = 6.dp).width(58.dp), face = beat.ritsuFace, look = beat.ritsuLook,
+                            interactive = true, onTap = { beat.asks.trySend(Unit) }, tapLabel = "Minta Ritsu menyiram tunas")
+                        WaterSprout(beat, Modifier.padding(start = 2.dp).size(30.dp, 56.dp))
+                    }
                 }
-            }
-            // The panel fades in under Nagi as he lands, without rising, so his cut is on its edge from the first frame.
-            Column(Modifier.fillMaxWidth().reveal(0, rise = 0.dp).clip(SheetShape).background(p.raised).navigationBarsPadding()
-                .padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 12.dp)) {
-                Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).reveal(3).then(words)) {
-                    if (!configured) Banner("Akun belum tersedia di versi ini. Anda tetap bisa mencoba tanpa akun.", Modifier.padding(bottom = 12.dp))
-                    state.message?.let { Banner(it, Modifier.padding(bottom = 12.dp), state.messageIsError) }
-                    if (google != null) {
-                        BrandButton(if (state.busy) "Membuka Google…" else "Lanjut dengan Google", R.drawable.ic_google_g, google,
-                            Modifier.fillMaxWidth(), enabled = configured && !state.busy, busy = state.busy)
-                        TintedButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) },
-                            Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = !state.busy)
-                    } else {
-                        PrimaryButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) }, Modifier.fillMaxWidth(), enabled = !state.busy)
-                        TintedButton("Buat akun", { model.authStep(AuthStep.SignUp) }, Modifier.padding(top = 10.dp).fillMaxWidth(),
+            },
+            panel = {
+                // Settled on frame 0 behind the lifting AppLaunchLoading curtain, so the scene reveals with zero blink.
+                Column(Modifier.fillMaxWidth().clip(SheetShape).background(p.raised).navigationBarsPadding()
+                    .padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 12.dp)) {
+                    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).then(words)) {
+                        if (!configured) Banner("Akun belum tersedia di versi ini. Anda tetap bisa mencoba tanpa akun.", Modifier.padding(bottom = 12.dp))
+                        state.message?.let { Banner(it, Modifier.padding(bottom = 12.dp), state.messageIsError) }
+                        if (google != null) {
+                            BrandButton(if (state.busy) "Membuka Google…" else "Lanjut dengan Google", R.drawable.ic_google_g, google,
+                                Modifier.fillMaxWidth(), enabled = configured && !state.busy, busy = state.busy)
+                            TintedButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) },
+                                Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = !state.busy)
+                        } else {
+                            PrimaryButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) }, Modifier.fillMaxWidth(), enabled = !state.busy)
+                            TintedButton("Buat akun", { model.authStep(AuthStep.SignUp) }, Modifier.padding(top = 10.dp).fillMaxWidth(),
+                                enabled = !state.busy)
+                        }
+                        PlainButton("Coba tanpa akun", model::demo, Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
                             enabled = !state.busy)
                     }
-                    PlainButton("Coba tanpa akun", model::demo, Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
-                        enabled = !state.busy)
                 }
-            }
+            },
+        )
+    }
+}
+
+@Composable private fun WelcomeStack(
+    minHeight: Dp,
+    modifier: Modifier = Modifier,
+    header: @Composable () -> Unit,
+    garden: @Composable () -> Unit,
+    panel: @Composable () -> Unit,
+) {
+    Layout(content = { header(); garden(); panel() }, modifier = modifier) { measurables, constraints ->
+        val w = constraints.maxWidth
+        val loose = Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = Constraints.Infinity)
+        val headerP = measurables[0].measure(loose)
+        val panelP = measurables[2].measure(loose)
+        val minGardenH = (minHeight.roundToPx() - headerP.height - panelP.height).coerceAtLeast(0)
+        val gardenP = measurables[1].measure(
+            Constraints(minWidth = w, maxWidth = w, minHeight = minGardenH, maxHeight = Constraints.Infinity),
+        )
+        layout(w, headerP.height + gardenP.height + panelP.height) {
+            headerP.placeRelative(0, 0)
+            gardenP.placeRelative(0, headerP.height)
+            panelP.placeRelative(0, headerP.height + gardenP.height)
         }
     }
 }

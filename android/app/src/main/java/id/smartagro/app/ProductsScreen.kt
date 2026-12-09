@@ -19,7 +19,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initialSerial: String? = null, onSerialUsed: () -> Unit = {}) {
+internal fun ProductsManageScreen(
+    state: AppState,
+    model: AgroViewModel,
+    initialSerial: String? = null,
+    google: Boolean = false,
+    onSerialUsed: () -> Unit = {},
+) {
     var deviceSetupOpen by remember { mutableStateOf(false) }
     if (deviceSetupOpen) DeviceSetupSheet { deviceSetupOpen = false }
     val p = palette
@@ -36,9 +42,13 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
     var recoverySerial by rememberSaveable { mutableStateOf("") }
     var recoveryStatement by rememberSaveable { mutableStateOf("") }
     var recoveryEvidenceRef by rememberSaveable { mutableStateOf("") }
+    var recoveryEvidenceKind by rememberSaveable { mutableStateOf("receipt") }
+    var creatingForProduct by remember { mutableStateOf<Product?>(null) }
+    var inspectingUnitProfile by remember { mutableStateOf<PlantUnit?>(null) }
     var renamingUnit by remember { mutableStateOf<PlantUnit?>(null) }
     var archivingUnit by remember { mutableStateOf<PlantUnit?>(null) }
     var placing by remember { mutableStateOf<Pair<OwnedDevice, PlantUnit>?>(null) }
+    var unplacing by remember { mutableStateOf<Pair<OwnedDevice, PlantUnit>?>(null) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
     fun handleQrString(raw: String) {
@@ -122,14 +132,38 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
         }
         when (tab) {
             0 -> {
+                val expandableProducts = if (state.demo) emptyList() else state.products.filter { prod ->
+                    val activeCount = state.units.count { it.productId == prod.id }
+                    val limit = if (prod.variant == "single_pot") 1 else 32
+                    activeCount < limit
+                }
+                if (expandableProducts.isNotEmpty()) {
+                    item(key = "create-units-section") {
+                        SectionTitle("Tambah unit sensor")
+                        Group {
+                            expandableProducts.forEach { prod ->
+                                val count = state.units.count { it.productId == prod.id }
+                                val limit = if (prod.variant == "single_pot") 1 else 32
+                                Cell(
+                                    "${prod.label} · ${prod.serial}",
+                                    subtitle = if (count == 0) "Belum ada unit aktif · Ketuk untuk membuat" else "$count/$limit unit aktif · Tambah unit baru",
+                                    glyph = PhosphorPaths.PlusBold,
+                                    glyphColor = p.tint,
+                                    enabled = !state.busy,
+                                    onClick = { creatingForProduct = prod },
+                                )
+                            }
+                        }
+                    }
+                }
                 item(key = "active-units-title") {
                     SectionTitle("Unit aktif (${state.units.size})")
                     if (!state.demo && state.units.isNotEmpty()) {
-                        Footnote("Pasang perangkat setelah bacaan pertamanya masuk. Untuk pindah pot, pasang di unit baru; perangkat tidak perlu di-flash ulang.")
+                        Footnote("Pasang perangkat setelah bacaan pertamanya masuk. Untuk pindah pot, pasang di unit baru atau lepas dulu; perangkat tidak perlu di-flash ulang.")
                     }
                 }
                 if (state.units.isEmpty()) {
-                    item { Footnote("Belum ada unit aktif. Klaim produk terlebih dahulu atau pulihkan arsip.") }
+                    item { Footnote("Belum ada unit aktif. Klaim produk, buat unit baru di atas, atau pulihkan arsip.") }
                 } else {
                     state.units.forEach { u ->
                         val devs = state.devices.filter { it.productId == u.productId }
@@ -137,10 +171,25 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                         item(key = "manage-${u.id}") {
                             Panel(Modifier.padding(bottom = 10.dp)) {
                                 Text(u.name, style = T.title3, color = p.ink)
-                                Text("${u.crop} · ${state.plantCode(u)}", style = T.subhead, color = p.secondary)
+                                Text(
+                                    listOfNotNull(u.crop, u.profileVersion?.let { "v$it" }, state.plantCode(u)).joinToString(" · "),
+                                    style = T.subhead,
+                                    color = p.secondary,
+                                )
                                 Spacer(Modifier.height(10.dp))
                                 Group(Modifier.padding(horizontal = 0.dp)) {
                                     Cell("Ubah nama", glyph = PhosphorPaths.PencilSimple, glyphColor = p.tint, enabled = !state.busy, onClick = { renamingUnit = u })
+                                    if (!state.demo) {
+                                        Cell(
+                                            "Profil agronomi",
+                                            value = u.profileVersion?.let { "v$it" },
+                                            subtitle = "Lihat sumber bukti & ganti versi profil",
+                                            glyph = PhosphorPaths.Leaf,
+                                            glyphColor = p.tint,
+                                            enabled = !state.busy,
+                                            onClick = { inspectingUnitProfile = u },
+                                        )
+                                    }
                                     devs.forEach { d ->
                                         val placedHere = d.unitId == u.id
                                         Cell(
@@ -193,6 +242,13 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                                                 }
                                                 Cell("Segarkan bacaan sensor", enabled = !state.busy, onClick = { model.checkDeviceSetup(d) })
                                             }
+                                            Cell(
+                                                "Lepas perangkat dari unit ini",
+                                                subtitle = "Unit tetap aktif, perangkat bisa dipasang ulang kapan saja",
+                                                destructive = true,
+                                                enabled = !state.busy,
+                                                onClick = { unplacing = d to u },
+                                            )
                                         }
                                     }
                                     Cell("Riwayat aktivitas unit", glyph = PhosphorPaths.ClockCounterClockwise, glyphColor = p.secondary, enabled = !state.busy, onClick = { model.loadUnitLifecycleEvents(u.id) })
@@ -351,21 +407,39 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                 }
                 item(key = "recovery") {
                     SectionTitle("Pemulihan kepemilikan")
-                    Group(footer = "Ajukan jika akses perangkat atau akun pemilik sebelumnya hilang dengan bukti pembelian.") {
+                    val evidenceKinds = listOf(
+                        "receipt" to "Nota",
+                        "photo" to "Foto",
+                        "serial_label" to "Label seri",
+                        "activation_card" to "Kartu aktivasi",
+                        "other" to "Lainnya",
+                    )
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
+                        Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        evidenceKinds.forEach { (kind, label) ->
+                            Pill(label, recoveryEvidenceKind == kind) { recoveryEvidenceKind = kind }
+                        }
+                    }
+                    val statementLen = recoveryStatement.trim().codePointCount(0, recoveryStatement.trim().length)
+                    Group(footer = "Ajukan jika akses perangkat atau akun pemilik sebelumnya hilang dengan bukti pembelian. Penjelasan minimal 20 karakter ($statementLen/20).") {
                         FieldRow("Nomor seri", recoverySerial, { recoverySerial = it.take(120) }, "SA-...", keyboard = KeyboardType.Ascii, capitalize = true)
-                        FieldRow("Bukti nota", recoveryEvidenceRef, { recoveryEvidenceRef = it.take(240) }, "Nomor nota / invoice", ime = ImeAction.Next)
-                        FieldRow("Penjelasan", recoveryStatement, { recoveryStatement = it.take(1000) }, "Jelaskan kronologi", singleLine = false, ime = ImeAction.Done)
+                        FieldRow("Referensi bukti", recoveryEvidenceRef, { recoveryEvidenceRef = it.take(240) }, "Nomor nota / keterangan bukti", ime = ImeAction.Next)
+                        FieldRow("Penjelasan", recoveryStatement, { recoveryStatement = it.take(1000) }, "Jelaskan kronologi (min. 20 karakter)", singleLine = false, ime = ImeAction.Done)
                     }
                     PrimaryButton(
                         "Kirim permohonan pemulihan",
                         {
-                            val ev = listOf(RecoveryEvidence("receipt", recoveryEvidenceRef.trim()))
+                            val ev = listOf(RecoveryEvidence(recoveryEvidenceKind, recoveryEvidenceRef.trim()))
                             model.submitOwnershipRecovery(recoverySerial, recoveryStatement, ev) {
                                 recoverySerial = ""; recoveryStatement = ""; recoveryEvidenceRef = ""
                             }
                         },
                         Modifier.padding(16.dp).fillMaxWidth(),
-                        enabled = recoverySerial.isNotBlank() && recoveryEvidenceRef.isNotBlank() && recoveryStatement.trim().length >= 5 && !state.busy,
+                        enabled = recoverySerial.isNotBlank() && recoveryEvidenceRef.isNotBlank() && statementLen >= 20 && !state.busy,
                         busy = state.busy,
                     )
                     if (state.ownershipRecoveries.isNotEmpty()) {
@@ -421,6 +495,19 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
         }
     }
 
+    unplacing?.let { (device, target) ->
+        AgroSheet("Lepas perangkat dari ${target.name}?", { unplacing = null }) {
+            Footnote("Unit ${target.name} tetap aktif dan riwayatnya tersimpan. Perangkat ${device.id.take(8)} bisa dipasang ke unit mana saja nanti.")
+            PrimaryButton(
+                "Ya, lepas perangkat",
+                { model.placeDevice(device.id, null); unplacing = null },
+                Modifier.padding(16.dp).fillMaxWidth(),
+                destructive = true,
+                enabled = !state.busy,
+            )
+        }
+    }
+
     archivingUnit?.let { target ->
         AgroSheet("Arsipkan ${target.name}?", { archivingUnit = null }) {
             Footnote("Data historis tetap tersimpan. Perangkat di unit ini dilepas, dan paket baru untuk unit ini ditolak sampai dipulihkan.")
@@ -429,6 +516,194 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
                 { model.archiveUnit(target.id); archivingUnit = null },
                 Modifier.padding(16.dp).fillMaxWidth(),
                 destructive = true,
+                enabled = !state.busy,
+            )
+        }
+    }
+
+    creatingForProduct?.let { prod ->
+        CreateUnitSheet(prod, state, model) { creatingForProduct = null }
+    }
+
+    inspectingUnitProfile?.let { unit ->
+        ProfileInspectAssignSheet(unit, state, model) { inspectingUnitProfile = null }
+    }
+
+    state.transferReauthProductId?.let { prodId ->
+        val prod = state.products.find { it.id == prodId }
+        TransferReauthSheet(
+            productLabel = prod?.let { "${it.label} · ${it.serial}" } ?: "produk ini",
+            state = state,
+            google = google,
+            onVerify = { pwd, code -> model.reverifyForTransfer(prodId, pwd, code) },
+            onGoogle = { model.reverifyGoogleForTransfer(prodId, context) },
+            onDismiss = model::dismissTransferReauth,
+        )
+    }
+}
+
+/** Creates a sensor unit under an owned product using published agronomy profiles (create_my_unit_once). */
+@Composable
+internal fun CreateUnitSheet(product: Product, state: AppState, model: AgroViewModel, onDismiss: () -> Unit) {
+    val p = palette
+    var label by rememberSaveable(product.id) { mutableStateOf("") }
+    var selectedProfileId by rememberSaveable(product.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(product.id, state.unitProfilesLoaded) {
+        if (!state.demo && !state.unitProfilesLoaded && !state.busy) model.loadUnitProfiles()
+    }
+    LaunchedEffect(state.unitProfiles) {
+        if (selectedProfileId == null) selectedProfileId = state.unitProfiles.firstOrNull()?.id
+    }
+    AgroSheet("Buat unit sensor", onDismiss) {
+        Footnote("Produk: ${product.label} · ${product.serial}")
+        Group {
+            FieldRow("Nama pot", label, { label = it.take(120) }, "Mis. Cabai balkon", capitalize = true, ime = ImeAction.Done, enabled = !state.busy)
+        }
+        SectionTitle("Profil tanaman")
+        when {
+            state.unitProfiles.isEmpty() && state.busy -> Footnote("Memuat daftar profil terbit…")
+            state.unitProfiles.isEmpty() -> {
+                Footnote("Daftar profil belum termuat.")
+                PlainButton("Muat ulang profil", { model.loadUnitProfiles() }, Modifier.padding(horizontal = 16.dp), enabled = !state.busy)
+            }
+            else -> Group {
+                state.unitProfiles.forEach { prof ->
+                    val chosen = selectedProfileId == prof.id
+                    Cell(
+                        "${prof.species} · v${prof.version}",
+                        subtitle = prof.evidence,
+                        trailing = if (chosen) ({ Icon(icon(PhosphorPaths.CheckBold), "Dipilih", Modifier.size(18.dp), tint = p.tint) }) else null,
+                        chevron = false,
+                        enabled = !state.busy,
+                        onClick = { selectedProfileId = prof.id },
+                    )
+                }
+            }
+        }
+        PrimaryButton(
+            if (state.busy) "Membuat unit…" else "Buat unit sensor",
+            {
+                val profileId = selectedProfileId ?: return@PrimaryButton
+                model.createSensorUnit(product.id, profileId, label) { onDismiss() }
+            },
+            Modifier.padding(16.dp).fillMaxWidth(),
+            enabled = !state.busy && label.trim().isNotEmpty() && selectedProfileId != null,
+            busy = state.busy,
+        )
+    }
+}
+
+/** Inspects a unit's published agronomy profile provenance/parameters and lets the owner switch profile versions. */
+@Composable
+internal fun ProfileInspectAssignSheet(unit: PlantUnit, state: AppState, model: AgroViewModel, onDismiss: () -> Unit) {
+    val p = palette
+    var inspectedId by rememberSaveable(unit.id) { mutableStateOf(unit.profileVersionId) }
+    LaunchedEffect(unit.id, state.unitProfilesLoaded) {
+        if (!state.demo && !state.unitProfilesLoaded && !state.busy) model.loadUnitProfiles()
+    }
+    LaunchedEffect(inspectedId) {
+        val targetId = inspectedId ?: return@LaunchedEffect
+        if (!state.demo && state.profileDetails?.id != targetId) model.loadProfileDetails(targetId)
+    }
+    DisposableEffect(Unit) { onDispose { model.clearProfileDetails() } }
+
+    val details = state.profileDetails?.takeIf { it.id == inspectedId }
+    AgroSheet("Profil agronomi · ${unit.name}", onDismiss) {
+        if (details != null) {
+            Panel(Modifier.padding(bottom = 8.dp)) {
+                Text("${details.species} · v${details.version}", style = T.title3, color = p.ink)
+                Text("${details.evidenceLevel} · ${if (details.validated) "Tervalidasi" else "Referensi umum"}", style = T.subhead, color = p.tint)
+                Text(details.contextScope, style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 6.dp))
+                val thresholds = listOfNotNull(
+                    if (details.moistureLow != null && details.moistureHigh != null) "Lembap ${details.moistureLow.toInt()}–${details.moistureHigh.toInt()}%" else null,
+                    details.hotC?.let { "Batas panas ${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.0f", it)} °C" },
+                    if (details.phLow != null && details.phHigh != null) "pH ${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", details.phLow)}–${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", details.phHigh)}" else null,
+                ).joinToString(" · ")
+                if (thresholds.isNotEmpty()) {
+                    Text(thresholds, style = T.footnote, color = p.ink, modifier = Modifier.padding(top = 6.dp))
+                }
+                Text("Sumber: ${details.sourceMethodLicense}", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 6.dp))
+                Text("Bukti: ${details.evidenceRef}", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
+                details.reviewReason?.let { Text("Catatan kurator: $it", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp)) }
+                Text("Terbit ${time(details.publishedAt)} (${details.provenanceStatus})", style = T.footnote, color = p.tertiary, modifier = Modifier.padding(top = 4.dp))
+            }
+            if (inspectedId != null && inspectedId != unit.profileVersionId) {
+                PrimaryButton(
+                    if (state.busy) "Menerapkan…" else "Terapkan profil ini ke ${unit.name}",
+                    { model.assignUnitProfile(unit.id, inspectedId!!) { onDismiss() } },
+                    Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
+                    enabled = !state.busy,
+                    busy = state.busy,
+                )
+            }
+        } else if (state.busy) {
+            Footnote("Memuat rincian profil…")
+        }
+        SectionTitle("Profil terbit yang tersedia")
+        if (state.unitProfiles.isEmpty()) {
+            PlainButton("Muat daftar profil", { model.loadUnitProfiles() }, Modifier.padding(horizontal = 16.dp), enabled = !state.busy)
+        } else {
+            Group {
+                state.unitProfiles.forEach { prof ->
+                    val current = prof.id == unit.profileVersionId
+                    val viewing = prof.id == inspectedId
+                    Cell(
+                        "${prof.species} · v${prof.version}",
+                        subtitle = if (current) "${prof.evidence} · Sedang dipakai" else prof.evidence,
+                        trailing = if (viewing) ({ Icon(icon(PhosphorPaths.CheckBold), "Sedang dilihat", Modifier.size(18.dp), tint = p.tint) }) else null,
+                        chevron = false,
+                        enabled = !state.busy,
+                        onClick = { inspectedId = prof.id },
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Step-up re-authentication sheet when create_transfer_offer requires recently_verified() (<= 10 min or fresh TOTP). */
+@Composable
+private fun TransferReauthSheet(
+    productLabel: String,
+    state: AppState,
+    google: Boolean,
+    onVerify: (password: String?, code: String?) -> Unit,
+    onGoogle: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val mfa = state.security?.mfaEnabled == true
+    var password by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    AgroSheet("Verifikasi ulang untuk transfer", onDismiss) {
+        Footnote("Untuk membuat kode transfer $productLabel, pastikan ini Anda terlebih dahulu. Verifikasi berlaku 10 menit.")
+        Group {
+            if (mfa) {
+                FieldRow("Kode autentikator", code, { code = it.filter(Char::isDigit).take(6) }, "6 angka",
+                    keyboard = KeyboardType.NumberPassword, ime = ImeAction.Done, enabled = !state.busy)
+            } else {
+                FieldRow("Kata sandi", password, { password = it.take(256) }, "Kata sandi akun",
+                    secure = true, ime = ImeAction.Done, enabled = !state.busy)
+            }
+        }
+        PrimaryButton(
+            if (state.busy) "Memeriksa…" else "Verifikasi & buat kode",
+            {
+                val p = password.takeUnless { mfa }
+                val c = code.takeIf { mfa }
+                password = ""; code = ""
+                onVerify(p, c)
+            },
+            Modifier.padding(16.dp).fillMaxWidth(),
+            enabled = !state.busy && (if (mfa) code.length == 6 else password.length >= 8),
+            busy = state.busy,
+        )
+        if (!mfa && google) {
+            BrandButton(
+                "Masuk ulang dengan Google",
+                R.drawable.ic_google_g,
+                onGoogle,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp).fillMaxWidth(),
                 enabled = !state.busy,
             )
         }

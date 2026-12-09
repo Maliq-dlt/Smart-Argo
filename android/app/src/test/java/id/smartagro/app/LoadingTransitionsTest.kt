@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
+import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -22,17 +23,59 @@ import org.robolectric.annotation.Config
 class LoadingTransitionsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun mascotPlayRotationCyclesAllFiveSetsWithoutImmediateRepeats() {
+    @Test fun mascotPlayRotationShufflesAllEightSetsWithoutImmediateRepeats() {
         MascotPlayRotation.resetForTest()
-        val firstRound = List(5) { MascotPlayRotation.next() }
-        assertEquals(5, firstRound.toSet().size)
+        val seeded = Random(20261209)
+        val total = MascotPlaySet.entries.size
+        assertEquals(8, total)
+        val firstRound = List(total) { MascotPlayRotation.next(seeded) }
+        assertEquals(total, firstRound.toSet().size)
         assertEquals(MascotPlaySet.entries.toSet(), firstRound.toSet())
-        val secondRound = List(5) { MascotPlayRotation.next() }
-        assertEquals(firstRound, secondRound)
+        val secondRound = List(total) { MascotPlayRotation.next(seeded) }
+        assertEquals(total, secondRound.toSet().size)
+        // Shuffled bags must not stay locked to the fixed enum declaration order or repeat back-to-back.
+        assertNotEquals("shuffled order must differ from fixed enum order", MascotPlaySet.entries.toList(), firstRound)
         val combined = firstRound + secondRound
         for (i in 1 until combined.size) {
             assertNotEquals("adjacent login sets must differ", combined[i - 1], combined[i])
         }
+        // Multiple fresh cold starts with different seeds must not always start on the same first set.
+        val firstPicks = (1..12).map { seed ->
+            MascotPlayRotation.resetForTest()
+            MascotPlayRotation.next(Random(seed * 7919))
+        }.toSet()
+        assertTrue("fresh launches should vary opening mascot game: $firstPicks", firstPicks.size >= 4)
+    }
+
+    @Test fun loginGardenCurtainPlaysAllEightSetsAndFinishesCleanly() {
+        val state = AppState(screen = Screen.Products, demo = true)
+        var current by mutableStateOf<MascotPlaySet?>(null)
+        val finished = mutableListOf<MascotPlaySet>()
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                AgroTheme(false) {
+                    current?.let { active ->
+                        LoginGardenCurtain(active, state) {
+                            finished += active
+                            current = null
+                        }
+                    }
+                }
+            }
+        }
+        for (playSet in MascotPlaySet.entries) {
+            compose.runOnIdle {
+                androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { current = playSet }
+            }
+            compose.mainClock.advanceTimeByFrame()
+            // Step across rise (280 ms), gameplay midpoint (1750 ms), and morning-fog clear (460 ms).
+            listOf(320L, 600L, 600L, 650L, 1200L).forEach { compose.mainClock.advanceTimeBy(it) }
+            compose.waitForIdle()
+            assertEquals("playSet $playSet must finish cleanly", null, current)
+            assertTrue("playSet $playSet must invoke onDone", playSet in finished)
+        }
+        assertEquals(MascotPlaySet.entries, finished)
     }
 
     /**

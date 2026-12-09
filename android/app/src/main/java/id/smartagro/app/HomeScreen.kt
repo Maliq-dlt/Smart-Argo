@@ -67,6 +67,7 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
 @Composable internal fun PlantsHome(state: AppState, model: AgroViewModel) {
     val now = rememberNow()
     var plantingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingForProduct by remember { mutableStateOf<Product?>(null) }
     var practice by rememberSaveable { mutableStateOf(false) }
     val cycles = state.garden?.plants.orEmpty().filter { it.endedOn == null }
     val sites = state.garden?.sites.orEmpty()
@@ -75,7 +76,8 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
         val cycle = cycles.firstOrNull { it.unitId == u.id }
         val species = cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(u.crop)
         val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: practiceDay(u.id).takeIf { state.demo }
-        PlantCard(u, species, day, if (state.demo && species.curated) referenceFor(species.speciesId) else null, healths.getValue(u.id))
+        val carePlant = state.carePlants.firstOrNull { it.unitId == u.id }
+        PlantCard(u, species, day, liveReferenceFor(species, carePlant, state.demo), healths.getValue(u.id))
     }
     val pots = cards.map { c ->
         val care = state.carePlants.firstOrNull { it.unitId == c.unit.id }?.let { careState(it, now) }
@@ -158,10 +160,43 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
             } else if (garden.emptySlots > 0) item { Footnote("${garden.emptySlots} zona belum ditanami.") }
         }
 
+        val deviceAlerts = if (state.demo) emptyList() else buildList {
+            state.deviceIssues.forEach { issue ->
+                val unit = state.units.find { it.id == issue.unitId } ?: return@forEach
+                val (title, hint) = deviceIssueLabel(issue)
+                add(Triple("${unit.name} · $title", hint, unit))
+            }
+            state.overviews.forEach { ov ->
+                if ("energy_deficit" in ov.alerts) {
+                    val unit = state.units.find { it.id == ov.id } ?: return@forEach
+                    add(Triple("${unit.name} · Beban melebihi panen surya", "Cek arah panel surya atau kurangi beban di pot ini.", unit))
+                }
+            }
+        }
+        if (deviceAlerts.isNotEmpty()) item(key = "device-issues") {
+            SectionTitle("Perhatian perangkat")
+            Group {
+                deviceAlerts.forEach { (title, hint, unit) ->
+                    Cell(title, subtitle = hint, glyph = PhosphorPaths.WarningFill, glyphColor = palette.warn,
+                        onClick = { model.openUnit(unit) })
+                }
+            }
+        }
         val bare = state.products.filter { product -> state.units.none { it.productId == product.id } }
         if (bare.isNotEmpty()) item(key = "bare") {
             SectionTitle("Produk tanpa tanaman")
-            Group { bare.forEach { product -> Cell("${product.label} · ${product.serial}", subtitle = "Belum ada tanaman", enabled = !state.busy, onClick = { model.select(product) }) } }
+            Group {
+                bare.forEach { product ->
+                    Cell(
+                        "${product.label} · ${product.serial}",
+                        subtitle = if (state.demo) "Belum ada tanaman" else "Belum ada unit sensor · Ketuk untuk membuat",
+                        glyph = PhosphorPaths.PlusBold,
+                        glyphColor = palette.tint,
+                        enabled = !state.busy,
+                        onClick = { if (state.demo) model.select(product) else creatingForProduct = product },
+                    )
+                }
+            }
         }
         if (state.products.isEmpty() && sites.isEmpty() && state.catalogLoaded && !state.busy) item(key = "empty") {
             EmptyState("Siapkan pot pertama", "Hubungkan pot Tane, atau catat tanaman di kebun tanpa sensor.",
@@ -170,6 +205,7 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     }
 
     state.garden?.slots?.find { it.id == plantingSlotId }?.let { slot -> PlantSlotSheet(slot, state, model) { plantingSlotId = null } }
+    creatingForProduct?.let { prod -> CreateUnitSheet(prod, state, model) { creatingForProduct = null } }
     if (practice) PracticeSheet({ practice = false; model.logout() }) { practice = false }
 }
 

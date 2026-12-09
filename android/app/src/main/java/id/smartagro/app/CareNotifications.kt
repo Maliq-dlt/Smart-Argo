@@ -33,7 +33,13 @@ private fun JSONObject.text(name: String): String = if (isNull(name)) "" else op
  * Pure: the worker stores the returned keys and passes them back next time, so a condition that lasts is announced once,
  * and again only after it cleared.
  */
-internal fun noticesFor(previous: Set<String>, overview: JSONObject, kinds: Set<String>): Pair<List<Notice>, Set<String>> {
+internal fun noticesFor(
+    previous: Set<String>,
+    overview: JSONObject,
+    kinds: Set<String>,
+    unitOverviews: List<Overview> = emptyList(),
+    now: java.time.Instant = java.time.Instant.now(),
+): Pair<List<Notice>, Set<String>> {
     val current = linkedMapOf<String, Notice>()
     val names = mutableMapOf<String, String>()
     val plants = overview.optJSONArray("plants") ?: JSONArray()
@@ -53,12 +59,35 @@ internal fun noticesFor(previous: Set<String>, overview: JSONObject, kinds: Set<
         val issue = issues.getJSONObject(i)
         val unit = issue.text("unit_id")
         val name = names[unit] ?: "Pot"
-        val key = "$unit:${issue.text("device_id")}:${issue.text("kind")}"
-        when (issue.text("kind")) {
+        val kind = issue.text("kind")
+        val key = if (kind == "soil_hot") "$unit:soil_hot" else "$unit:${issue.text("device_id")}:$kind"
+        when (kind) {
             "silent" -> if ("device_silent" in kinds) current[key] = Notice(key, "$name: perangkat tidak mengirim data",
                 "Belum ada kiriman lebih dari 90 menit. Periksa daya atau Wi-Fi.")
             "battery_low" -> if ("battery_low" in kinds) current[key] = Notice(key, "$name: baterai perangkat lemah",
                 "Tegangan di bawah 3,4 V. Pastikan panel surya terkena sinar matahari.")
+            "soil_hot" -> if ("soil_hot" in kinds) current[key] = Notice(key, "$name: tanah terlalu panas",
+                "Suhu tanah mencapai 35 °C atau lebih. Pindahkan pot ke tempat lebih teduh.")
+        }
+    }
+    if ("soil_hot" in kinds) {
+        unitOverviews.forEach { unitOverview ->
+            if (unitOverview.stale(now)) return@forEach
+            val temp = unitOverview.readings
+                .filter { it.sensor == Sensor.Temperature && it.quality == "ok" && it.synced && it.value != null && fresh(it.at, now) }
+                .maxByOrNull { it.at }
+                ?.value ?: return@forEach
+            if (temp >= 35.0) {
+                val key = "${unitOverview.id}:soil_hot"
+                if (key !in current) {
+                    val name = names[unitOverview.id] ?: "Pot"
+                    current[key] = Notice(
+                        key,
+                        "$name: tanah terlalu panas",
+                        "Suhu tanah mencapai ${reading(Sensor.Temperature, temp)}. Pindahkan pot ke tempat lebih teduh.",
+                    )
+                }
+            }
         }
     }
     return current.values.filter { it.key !in previous } to current.keys
@@ -76,6 +105,13 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val kinds = api.rpc("my_alert_preferences").optJSONArray("kinds")
                 ?.let { list -> (0 until list.length()).map(list::getString).toSet() }.orEmpty()
             val overview = api.rpc("my_overview")
+            val readingsJson = if ("soil_hot" in kinds) {
+                try { api.rpc("my_unit_overview") }
+                catch (error: CancellationException) { throw error }
+                catch (error: ApiFailure) { if (error.expired) throw error; null }
+                catch (_: Exception) { null }
+            } else null
+            val unitOverviews = readingsJson?.let { runCatching { parseOverviews(it) }.getOrNull() }.orEmpty()
             synchronized(SessionStore.lock) {
                 val account = api.session!!.email
                 if (SessionStore(context, config.url).read()?.refreshToken != api.session?.refreshToken || !CareNotifications.enabled(context) && !CareWidget.active(context)) return Result.success()
@@ -83,10 +119,12 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val cache = OverviewCache(java.io.File(context.filesDir, "care-cache"))
                 val key = config.url + ":" + account
                 val previous = cache.load(key)?.let { JSONObject(it.json) } ?: JSONObject()
-                cache.save(key, previous.put("care", overview).toString(), cache.load(key)?.at ?: java.time.Instant.now())
+                previous.put("care", overview)
+                readingsJson?.let { previous.put("readings", it) }
+                cache.save(key, previous.toString(), cache.load(key)?.at ?: java.time.Instant.now())
                 CareWidget.refresh(context)
                 if (CareNotifications.enabled(context)) {
-                    CareNotifications.notifyChanges(context, overview, kinds)
+                    CareNotifications.notifyChanges(context, overview, kinds, unitOverviews)
                     CareNotifications.markChecked(context)
                 }
             }
@@ -135,9 +173,14 @@ internal object CareNotifications {
         WorkManager.getInstance(context).enqueueUniqueWork(MANUAL, androidx.work.ExistingWorkPolicy.KEEP, request)
     }
 
-    fun notifyChanges(context: Context, overview: JSONObject, kinds: Set<String>) {
+    fun notifyChanges(
+        context: Context,
+        overview: JSONObject,
+        kinds: Set<String>,
+        unitOverviews: List<Overview> = emptyList(),
+    ) {
         val previous = seen(context)
-        val (notices, current) = noticesFor(previous, overview, kinds)
+        val (notices, current) = noticesFor(previous, overview, kinds, unitOverviews)
         val delivered = previous.intersect(current).toMutableSet()
         notices.forEach { if (post(context, it)) delivered.add(it.key) }
         remember(context, delivered)

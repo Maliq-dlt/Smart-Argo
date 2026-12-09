@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -88,7 +89,8 @@ internal fun potFacts(state: AppState, unit: PlantUnit, now: Instant): PotFacts 
     val cycle = state.garden?.plants?.firstOrNull { it.unitId == unit.id && it.endedOn == null }
     val species = cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(unit.crop)
     val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: practiceDay(unit.id).takeIf { state.demo }
-    val ref = species.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
+    val carePlant = state.carePlants.firstOrNull { it.unitId == unit.id }
+    val ref = liveReferenceFor(species, carePlant, state.demo) ?: species.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
     val window = chartWindow(state)
     val share = if (ref != null && window != null && state.selectedUnit?.id == unit.id && state.historyLoaded)
         zoneSplit(state.history, Sensor.Moisture, ref, window).takeIf { it.total > 0 }?.let { it.share(it.ok) } else null
@@ -204,7 +206,8 @@ private fun phaseAnswer(f: PotFacts): String {
  */
 @Composable internal fun TalkingMascot(who: Speaker, facts: () -> PotFacts?, modifier: Modifier = Modifier, face: Face = Face.Neutral,
                                      look: Float? = null, lookY: Float? = null, draggable: Boolean = true, greeting: String? = null,
-                                     dismissBubble: Int = 0, onActivity: (() -> Unit)? = null, onTalkingChange: ((Boolean) -> Unit)? = null) {
+                                     dismissBubble: Int = 0, onActivity: (() -> Unit)? = null, onTalkingChange: ((Boolean) -> Unit)? = null,
+                                     onAskServer: (suspend (String) -> MascotReply)? = null) {
     var said by remember { mutableStateOf<String?>(null) }
     var turn by remember { mutableIntStateOf(0) }
     var asking by rememberSaveable { mutableStateOf(false) }
@@ -223,7 +226,7 @@ private fun phaseAnswer(f: PotFacts): String {
         }
         SpeechBubble(said) { said = null }
     }
-    if (asking) AskSheet(who, facts(), onDismiss = { asking = false })
+    if (asking) AskSheet(who, facts(), onDismiss = { asking = false }, onAskServer = onAskServer)
 }
 
 /** Above the anchor when there is room, else below it, always inside the window; reports where the tail should point. */
@@ -291,15 +294,28 @@ private class BubblePlacement(private val gap: Int, private val margin: Int, pri
 
 // --------------------------------------------------------------------------------------------------------------- Chat
 
-private data class ChatLine(val id: Int, val mine: Boolean, val text: String)
+private data class ChatLine(val id: Int, val mine: Boolean, val text: String, val source: String? = null)
 
-private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "Kenapa daun layu?", "pH tanahnya?")
+internal fun mascotReplySourceLabel(source: String): String = when (source) {
+    "journal" -> "Dari jurnal perawatan 31 hari"
+    "ai_explained" -> "Berdasarkan data pot & penjelasan AI"
+    "rule_fallback" -> "Berdasarkan data sensor & aturan Tane"
+    else -> "Dari data pot ini"
+}
+
+private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "Kenapa daun layu?", "pH tanahnya?", "Kapan terakhir pupuk?")
 
 /**
- * "Tanya Nagi": the mascot greets with the pot's state, then answers typed questions or the quick ones under the
- * conversation. Each message rises in (320 ms); while the answer is being made, three dots breathe in turn.
+ * "Tanya Nagi / Ritsu": greets with the pot's state, then answers typed questions or quick chips.
+ * On live accounts with [onAskServer], queries the 31-day care journal and `/functions/v1/unit-explanation`,
+ * falling back smoothly to local [answer] if offline or no active probe is attached yet.
  */
-@Composable internal fun AskSheet(who: Speaker, facts: PotFacts?, onDismiss: () -> Unit) {
+@Composable internal fun AskSheet(
+    who: Speaker,
+    facts: PotFacts?,
+    onDismiss: () -> Unit,
+    onAskServer: (suspend (String) -> MascotReply)? = null,
+) {
     val p = palette
     val scope = rememberCoroutineScope()
     var lines by remember { mutableStateOf(listOf(ChatLine(0, false, if (facts == null) mascotLines(who, null).first() else "Hai! ${summaryLine(facts)}"))) }
@@ -313,9 +329,21 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
         draft = ""
         typing = true
         scope.launch {
-            delay(700L + (text.length * 12L).coerceAtMost(600L))
-            lines = lines + ChatLine(lines.size, false, answer(text, facts))
-            typing = false
+            try {
+                if (onAskServer != null) {
+                    val reply = onAskServer(text)
+                    lines = lines + ChatLine(lines.size, false, reply.text, mascotReplySourceLabel(reply.source))
+                } else {
+                    delay(700L + (text.length * 12L).coerceAtMost(600L))
+                    lines = lines + ChatLine(lines.size, false, answer(text, facts))
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                lines = lines + ChatLine(lines.size, false, answer(text, facts), "Dari data pot ini (server belum terjangkau)")
+            } finally {
+                typing = false
+            }
         }
     }
     LaunchedEffect(lines.size, typing) { list.animateScrollToItem((lines.size - 1 + if (typing) 1 else 0).coerceAtLeast(0)) }
@@ -346,8 +374,13 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
                 Icon(icon(PhosphorPaths.ArrowUpRight), "Kirim", Modifier.size(18.dp).rotate(-45f), tint = if (ready) p.onTint else p.tertiary)
             }
         }
-        Text("Untuk sementara ${who.label} menjawab dari data pot ini.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
-            style = T.footnote, color = p.secondary)
+        Text(
+            if (onAskServer != null) "${who.label} membaca jurnal perawatan dan penjelasan server pot ini."
+            else "Mode latihan · ${who.label} menjawab dari data pot contoh.",
+            Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+            style = T.footnote,
+            color = p.secondary,
+        )
     }
 }
 
@@ -364,10 +397,14 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
     Row(Modifier.fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * rise },
         horizontalArrangement = if (line.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
         if (!line.mine) { Avatar(who); Spacer(Modifier.width(8.dp)) }
-        Text(line.text, Modifier.widthIn(max = 280.dp)
+        Column(Modifier.widthIn(max = 280.dp)
             .clip(RoundedCornerShape(20.dp, 20.dp, if (line.mine) 6.dp else 20.dp, if (line.mine) 20.dp else 6.dp))
-            .background(if (line.mine) p.tint else p.cell).padding(horizontal = 14.dp, vertical = 10.dp),
-            style = T.body, color = if (line.mine) p.onTint else p.ink)
+            .background(if (line.mine) p.tint else p.cell).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(line.text, style = T.body, color = if (line.mine) p.onTint else p.ink)
+            if (!line.mine && line.source != null) {
+                Text(line.source, Modifier.padding(top = 4.dp), style = T.caption, color = p.secondary)
+            }
+        }
     }
 }
 

@@ -177,7 +177,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     val state = model.state
     val context = LocalContext.current
     val reduced = remember(context) { reducedMotionEnabled(context) }
-    // A signature move is on: at launch (Opsi 1), and when a sign-in lands on Hari ini (Opsi 3 + 5-set mascot play).
+    // A signature move is on: at launch (Opsi 1), and when a sign-in lands on Hari ini (Opsi 3 + 8-set random mascot play).
     val signedOutNow = state.screen in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
     var entering by rememberSaveable { mutableStateOf(true) }
     var wasSignedOut by remember { mutableStateOf(signedOutNow) }
@@ -217,7 +217,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         state.screen == Screen.Rewards ||
         (state.screen == Screen.Login && state.auth in listOf(AuthStep.SignupCode, AuthStep.ResetCode)) ||
         (state.screen == Screen.Security && (state.totpEnrollment != null || !state.generatedRecoveryCodes.isNullOrEmpty())) ||
-        (state.screen == Screen.ManageProducts && (state.activeTransfer != null || state.activationChallenge != null))
+        (state.screen == Screen.ManageProducts && (state.activeTransfer != null || state.activationChallenge != null || state.transferReauthProductId != null))
     DisposableEffect(codeOnScreen) {
         (context as? ComponentActivity)?.run {
             if (codeOnScreen) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -335,7 +335,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                                             Screen.History -> ActivityScreen(state, model)
                                             Screen.Account -> AccountScreen(state, model)
                                             Screen.Security -> SecurityScreen(state, model)
-                                            Screen.ManageProducts -> ProductsManageScreen(state, model, handledLink) { handledLink = null }
+                                            Screen.ManageProducts -> ProductsManageScreen(state, model, handledLink, google != null) { handledLink = null }
                                             Screen.Rewards -> RewardsScreen(
                                                 state,
                                                 model::loadRewards,
@@ -367,7 +367,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     // Between the scrim and the bar in drawing order: not washed by the scrim, and on his perch his feet
                     // are behind the bar's glass.
                     FloatingNagi(state, mascotSubject.value, { scrolled.floatValue }, showTabs && state.units.isNotEmpty() &&
-                        state.screen in listOf(Screen.Products, Screen.History, Screen.Account, Screen.Dashboard, Screen.Garden))
+                        state.screen in listOf(Screen.Products, Screen.History, Screen.Account, Screen.Dashboard, Screen.Garden), model)
                     AnimatedVisibility(showTabs, Modifier.align(Alignment.BottomCenter), enter = tabsIn, exit = tabsOut) {
                     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.BottomCenter) {
                     GlassTabBar(
@@ -392,7 +392,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     }
                     if (addingSite) AddSiteSheet(state, model) { addingSite = false }
                     NagiFlier(flight)
-                    // Signature move 2 (Opsi 3): Login -> Dashboard morning-fog curtain with 5-set mascot play & telemetry bars.
+                    // Signature move 2 (Opsi 3): Login -> Dashboard morning-fog curtain with 8-set randomized mascot play & telemetry bars.
                     loginPlaySet?.let { set ->
                         LoginGardenCurtain(set, state) { loginPlaySet = null }
                     }

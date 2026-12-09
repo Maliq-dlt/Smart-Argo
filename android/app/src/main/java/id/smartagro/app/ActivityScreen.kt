@@ -227,7 +227,8 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
     val now = rememberNow()
     val h = unit?.let { health(state, it, now) }
     val species = unit?.let { u -> state.garden?.plants?.firstOrNull { it.unitId == u.id && it.endedOn == null }?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(u.crop) }
-    val ref = species?.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
+    val carePlant = unit?.let { u -> state.carePlants.firstOrNull { it.unitId == u.id } }
+    val ref = liveReferenceFor(species, carePlant, state.demo) ?: species?.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
     val week = { val to = Instant.now(); HistoryWindow(to.minus(7, ChronoUnit.DAYS), to) }
 
     TitledScreen("Aktivitas", accessory = if (state.demo) ({ PracticeCapsule({ practice = true }) }) else null, actions = {
@@ -263,8 +264,18 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
         } else {
             val week = state.historyRange == HistoryRange.Week
             item(key = "summary") {
-                val splits = remember(state.history, window, ref) { Sensor.entries.map { s -> s to ref?.let { zoneSplit(state.history, s, it, window) } } }
-                SummaryCard(splits, focus, { focus = it }, h, week) { potFacts(state, unit, now) }
+                val splits = remember(state.history, window, ref) {
+                    Sensor.entries.map { s -> s to ref?.takeIf { bandOf(s, it) != null }?.let { zoneSplit(state.history, s, it, window) } }
+                }
+                SummaryCard(
+                    splits,
+                    focus,
+                    { focus = it },
+                    h,
+                    week,
+                    facts = { potFacts(state, unit, now) },
+                    onAskServer = if (!state.demo) ({ q -> model.askMascotNow(unit.id, q) }) else null,
+                )
             }
             // A week has a rhythm and a shape: hours by days, and the seven days as a landscape, for the sensor chosen above.
             if (week) {
@@ -430,12 +441,12 @@ private fun dayLabel(day: LocalDate): String = when (day) {
  * the corner: a tap and he says what the numbers mean, two taps and he answers questions.
  */
 @Composable private fun SummaryCard(splits: List<Pair<Sensor, ZoneSplit?>>, focus: Sensor, onFocus: (Sensor) -> Unit, h: Health, week: Boolean,
-                                    facts: () -> PotFacts?) {
+                                    facts: () -> PotFacts?, onAskServer: (suspend (String) -> MascotReply)? = null) {
     val p = palette
     val rings = splits.map { (s, split) -> RingData(s, split?.takeIf { it.total > 0 }?.let { it.share(it.ok) }) }
     val chosen = splits.indexOfFirst { it.first == focus }.coerceAtLeast(0)
     ChartPanel(if (week) "Kondisi 7 hari" else "Kondisi 24 jam", Modifier.nagiInterest("chart-summary"), trailing = {
-        TalkingMascot(Speaker.Ritsu, facts, Modifier.width(34.dp))
+        TalkingMascot(Speaker.Ritsu, facts, Modifier.width(34.dp), onAskServer = onAskServer)
     }) {
         val legend: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
