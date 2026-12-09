@@ -301,6 +301,59 @@ class AgroApiTest {
         // First placement with the packets still under the flashed unit.
         workspace(assigned = null); history(reportedDevice = factor); history(unit = otherUnit); expectPlacement()
         assertTrue(api.placeDevice(deviceId, unitId))
+        // Detaching a device (p_unit_id = null) keeps the unit active without archiving.
+        workspace(assigned = unitId)
+        reply("/rest/v1/rpc/place_my_device", JSONObject().put("ok", true)) {
+            assertEquals(deviceId, it.getString("p_device_id"))
+            assertTrue(it.isNull("p_unit_id"))
+        }
+        assertTrue(api.placeDevice(deviceId, null))
+        // Inspecting published profile provenance and assigning a profile version to an owned unit.
+        val profileId = "00000000-0000-4000-8000-000000000077"
+        reply("/rest/v1/rpc/published_profile_details", JSONObject("""
+            {
+              "ok": true,
+              "profile": {
+                "id": "$profileId",
+                "species_variety": "Cabai rawit",
+                "context_scope": "Pot teras tropis",
+                "version": 2,
+                "evidence_level": "kurasi",
+                "source_method_license": "Uji pot CC-BY-4.0",
+                "evidence_ref": "catatan-2026",
+                "provenance_status": "pinned",
+                "review_reason": "Ambang sesuai uji lapangan",
+                "published_at": "2026-11-10T08:00:00Z",
+                "parameters_and_scope": {
+                  "crop": "Cabai",
+                  "media": "sekam-kompos",
+                  "phase": "vegetatif",
+                  "validated": false,
+                  "ph_validated": true,
+                  "needs_water": [35, 38, 40],
+                  "drained": [72, 75, 78],
+                  "hot_c": 34,
+                  "ph_range": [5.8, 6.8]
+                }
+              }
+            }
+        """.trimIndent())) {
+            assertEquals(profileId, it.getString("p_version_id"))
+        }
+        val details = api.publishedProfileDetails(profileId)
+        assertEquals("Cabai rawit", details.species)
+        assertEquals(2L, details.version)
+        assertEquals(38.0, details.moistureLow!!, 0.0)
+        assertEquals(75.0, details.moistureHigh!!, 0.0)
+        assertEquals(5.8, details.phLow!!, 0.0)
+        assertEquals(6.8, details.phHigh!!, 0.0)
+
+        reply("/rest/v1/rpc/assign_unit_profile", JSONObject().put("ok", true).put("unit_id", unitId).put("profile_version_id", profileId)) {
+            assertEquals(unitId, it.getString("p_unit_id"))
+            assertEquals(profileId, it.getString("p_profile_version_id"))
+        }
+        api.assignUnitProfile(unitId, profileId)
+
         // Archiving releases the device on the server.
         reply("/rest/v1/rpc/archive_my_unit", JSONObject().put("ok", true).put("changed", true)) { assertEquals(unitId, it.getString("p_unit_id")) }
         api.archiveUnit(unitId)
@@ -499,6 +552,26 @@ class AgroApiTest {
         reply("/auth/v1/factors/$factor/challenge",JSONObject().put("id",challenge))
         reply("/auth/v1/factors/$factor/verify",token("google-aal2"))
         api.verifyMfa("123456");assertEquals("google-aal2",store.read()!!.accessToken)
+    }
+    @Test fun reauthenticationKeepsTheSignedInOwner() = runBlocking {
+        val original = Session.parse(token("existing"))
+        api.save(original)
+        val verifiedOwner = user().put("id", unitId)
+        val differentOwner = user().put("id", factor)
+        for (account in listOf(differentOwner, verifiedOwner)) {
+            reply("/auth/v1/token?grant_type=id_token", token("replacement"))
+            reply("/auth/v1/user", account, "GET")
+            reply("/auth/v1/user", verifiedOwner, "GET")
+            val result = runCatching { api.loginIdToken("google-signed-token", "n".repeat(43)) }
+            if (account === differentOwner) {
+                assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+                assertEquals(original, store.read())
+                assertNull(api.pendingSession)
+            } else {
+                assertTrue(result.getOrThrow())
+                assertEquals("replacement", store.read()?.accessToken)
+            }
+        }
     }
     @Test fun googleRejectionDoesNotCreateSession() = runBlocking {
         reply("/auth/v1/token?grant_type=id_token",JSONObject().put("error_code","bad_jwt"),status=400)

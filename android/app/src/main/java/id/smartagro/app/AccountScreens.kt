@@ -288,8 +288,8 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
         }
     }
 
-    LaunchedEffect(state.demo, state.email, state.securityLoaded, state.busy) {
-        if (!state.demo && state.email.isNotBlank() && !state.securityLoaded && !state.busy) {
+    LaunchedEffect(state.demo, state.email) {
+        if (!state.demo && state.email.isNotBlank() && !state.securityLoaded) {
             model.loadSecurity()
         }
     }

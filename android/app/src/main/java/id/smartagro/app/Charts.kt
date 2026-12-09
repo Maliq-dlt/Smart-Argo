@@ -55,7 +55,7 @@ import kotlin.math.sin
 internal fun zoneOf(sensor: Sensor, value: Double, ref: Reference): Int = when (sensor) {
     Sensor.Moisture -> when { value < ref.low -> -1; value >= ref.wet -> 1; else -> 0 }
     Sensor.Temperature -> if (value >= ref.hotC) 1 else 0
-    Sensor.Ph -> when { value < ref.ph.start -> -1; value > ref.ph.endInclusive -> 1; else -> 0 }
+    Sensor.Ph -> ref.ph?.let { range -> when { value < range.start -> -1; value > range.endInclusive -> 1; else -> 0 } } ?: 0
 }
 
 /** Milliseconds a sensor spent below, within and above its reference. */
@@ -276,14 +276,13 @@ internal class Slice(val label: String, val millis: Long, val color: Color)
 /** A cell's color: inside the reference a soft green that deepens toward its middle, outside the measuring color of that
  *  side, stronger the farther out. Without a reference, one hue from light to deep. */
 private fun heatColor(sensor: Sensor, v: Double, ref: Reference?, p: Palette): Color {
-    if (ref == null) return lerp(p.soft, p.tint, tapeFraction(v, scaleOf(sensor)))
+    val band = bandOf(sensor, ref) ?: return lerp(p.soft, p.tint, tapeFraction(v, scaleOf(sensor)))
     val (lowInk, highInk) = if (sensor == Sensor.Temperature) p.wetInk to p.dryInk else p.dryInk to p.wetInk
     val scale = scaleOf(sensor)
-    val band = bandOf(sensor, ref)!!
     val t = tapeFraction(v, scale)
     val lo = tapeFraction(band.start, scale)
     val hi = tapeFraction(band.endInclusive, scale)
-    return when (zoneOf(sensor, v, ref)) {
+    return when (zoneOf(sensor, v, ref!!)) {
         -1 -> lowInk.copy(alpha = .45f + .5f * ((lo - t) / lo.coerceAtLeast(.01f)).coerceIn(0f, 1f))
         1 -> highInk.copy(alpha = .45f + .5f * ((t - hi) / (1f - hi).coerceAtLeast(.01f)).coerceIn(0f, 1f))
         else -> {

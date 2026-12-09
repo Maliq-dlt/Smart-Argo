@@ -33,7 +33,7 @@ internal fun GardenPlantScreen(state: AppState, model: AgroViewModel) {
     TitledScreen(
         plant.name,
         subtitle = "${plant.tag} \u00b7 ${plant.crop}",
-        back = "Tanaman",
+        back = if (state.gardenFromDashboard) state.selectedUnit?.name ?: "Detail" else "Tanaman",
         onBack = model::back,
         actions = {
             if (!state.demo) BarButton(PhosphorPaths.ArrowsLeftRight, "Ganti tanaman", { switching = true }, enabled = !state.busy)

@@ -106,6 +106,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
     }
     suspend fun login(email: String, password: String, captchaToken: String? = null): Boolean {
         cancelMfa()
+        if (session != null) refresh()
         require(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email) && email.length <= 320) { "Isi alamat email yang valid." }
         require(password.length in 1..256) { "Isi kata sandi, maksimal 256 karakter." }
         val version = authenticationVersion()
@@ -114,6 +115,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
     }
     suspend fun loginIdToken(idToken: String, nonce: String): Boolean {
         cancelMfa()
+        if (session != null) refresh()
         require(idToken.length in 1..8192 && idToken.none(Char::isWhitespace) && Regex("[A-Za-z0-9_-]{43}").matches(nonce)) { "Respons Google tidak valid. Coba masuk kembali." }
         val version = authenticationVersion()
         return acceptLogin(request("/auth/v1/token?grant_type=id_token",JSONObject().put("provider","google").put("id_token",idToken).put("nonce",nonce)), version)
@@ -124,10 +126,17 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
         val user = request("/auth/v1/user", token = candidate.accessToken, method = "GET")
         val verified = Session.parse(candidate.toJson().put("user",user))
         require(candidate.email.isBlank() || candidate.email.equals(verified.email,ignoreCase=true)) { "Identitas akun tidak sesuai dengan sesi." }
+        val active = session
+        if (active != null) {
+            val owner = request("/auth/v1/user", token = active.accessToken, method = "GET")
+            require(owner.id("id") == user.id("id")) { "Gunakan akun yang sedang dibuka untuk verifikasi ulang." }
+        }
         val factor = user.optJSONArray("factors")?.objects(30)?.firstOrNull {
             it.optString("factor_type") == "totp" && it.optString("status") == "verified"
         }
         if (factor != null) {
+            // The active session can complete its own TOTP challenge.
+            if (active != null) return false
             synchronized(authLock) {
                 check(authVersion == expectedVersion) { "Proses masuk sudah berubah." }
                 pending = verified
@@ -184,7 +193,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
         }
     }
     suspend fun rpc(name: String, body: JSONObject = JSONObject()): JSONObject {
-        require(name in setOf("ensure_my_account", "my_account_deletion", "request_account_deletion", "cancel_account_deletion", "my_avatar", "set_my_avatar", "clear_my_avatar", "my_products", "my_units", "my_unit_overview", "unit_measurements", "rename_my_unit", "archive_my_unit", "restore_my_unit", "place_my_device", "my_unit_history", "product_public_status", "reward_workspace", "reserve_my_reward", "cancel_my_redemption", "my_chain_proofs", "my_garden", "my_device_units", "unit_explanations", "add_my_site", "plant_in_my_slot", "switch_my_plant", "append_my_care_journal", "read_my_care_journal", "read_my_measurement_history", "compare_my_measurement_history", "security_workspace", "create_my_recovery_codes", "my_recovery_codes_status", "issue_activation_nonce", "create_transfer_offer", "cancel_transfer_offer", "accept_transfer", "open_ownership_recovery", "withdraw_ownership_recovery", "my_ownership_recoveries", "open_reward_appeal", "my_reward_cases", "energy_workspace", "set_slot_sharing", "share_my_cycle", "unshare_my_cycle", "community_knowledge", "my_overview", "my_alert_preferences", "set_my_alert_preferences", "my_watering_outlook", "my_unlogged_rises", "dismiss_my_rise", "my_unit_health", "set_my_slot_unit", "my_energy_summary", "published_profile_versions", "create_my_unit_once"))
+        require(name in setOf("ensure_my_account", "my_account_deletion", "request_account_deletion", "cancel_account_deletion", "my_avatar", "set_my_avatar", "clear_my_avatar", "my_products", "my_units", "my_unit_overview", "unit_measurements", "rename_my_unit", "archive_my_unit", "restore_my_unit", "place_my_device", "my_unit_history", "product_public_status", "reward_workspace", "reserve_my_reward", "cancel_my_redemption", "my_chain_proofs", "my_garden", "my_device_units", "unit_explanations", "add_my_site", "plant_in_my_slot", "switch_my_plant", "append_my_care_journal", "read_my_care_journal", "read_my_measurement_history", "compare_my_measurement_history", "security_workspace", "create_my_recovery_codes", "my_recovery_codes_status", "issue_activation_nonce", "create_transfer_offer", "cancel_transfer_offer", "accept_transfer", "open_ownership_recovery", "withdraw_ownership_recovery", "my_ownership_recoveries", "open_reward_appeal", "my_reward_cases", "energy_workspace", "set_slot_sharing", "share_my_cycle", "unshare_my_cycle", "community_knowledge", "my_overview", "my_alert_preferences", "set_my_alert_preferences", "my_watering_outlook", "my_unlogged_rises", "dismiss_my_rise", "my_unit_health", "set_my_slot_unit", "my_energy_summary", "published_profile_versions", "published_profile_details", "assign_unit_profile", "create_my_unit_once"))
         refresh()
         return request("/rest/v1/rpc/$name", body, session!!.accessToken)
     }
@@ -306,6 +315,9 @@ internal fun friendlyError(status: Int, json: JSONObject?): String {
         "unit_already_assigned" to "Unit ini sudah terhubung ke tanaman lain. Lepaskan dari tanaman lama dahulu.",
         "slot_unavailable" to "Pot atau zona ini tidak tersedia untuk akun Anda. Segarkan data.",
         "unit_unavailable" to "Unit ini tidak tersedia untuk akun Anda. Segarkan data.",
+        "unit_limit" to "Batas jumlah unit aktif untuk produk ini sudah tercapai.",
+        "profile_unavailable" to "Profil agronomi tidak tersedia atau belum terbit.",
+        "calibration_mismatch" to "Profil tervalidasi ini hanya berlaku untuk pot kalibrasinya sendiri.",
         "device_unavailable" to "Perangkat tidak aktif atau bukan milik Anda.",
         "rise_unavailable" to "Kenaikan ini sudah tidak tersedia. Segarkan data.",
         "invalid_request" to "Isian tidak valid. Periksa lagi lalu coba kembali.",

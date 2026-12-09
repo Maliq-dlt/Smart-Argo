@@ -4,6 +4,7 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
 import android.view.WindowManager
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.MutableState
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -292,5 +293,107 @@ class NewWorkflowsAndScreensTest {
             val bounds = node.fetchSemanticsNode().boundsInRoot
             assertTrue("$title fits 320dp: $bounds", bounds.left >= 0 && bounds.right <= 320)
         }
+    }
+
+    @Test fun bareProductOpensUnitCreationSheetInsteadOfBlankDetailScreen() {
+        val prod = Product(UUID.randomUUID().toString(), "SA-BARE-01", "single_pot")
+        val profile = PublishedUnitProfile(UUID.randomUUID().toString(), "Cabai rawit", 1, "kurasi")
+        setState {
+            it.copy(
+                screen = Screen.Products,
+                email = "owner@example.test",
+                catalogLoaded = true,
+                products = listOf(prod),
+                units = emptyList(),
+                unitProfiles = listOf(profile),
+                unitProfilesLoaded = true,
+            )
+        }
+        compose.onNodeWithText("Pot tunggal · SA-BARE-01").performScrollTo().performClick()
+        compose.onAllNodesWithText("Buat unit sensor").assertCountEquals(2)
+        compose.onNodeWithText("Nama pot").assertIsDisplayed()
+        compose.onNodeWithText("Cabai rawit · v1").assertExists()
+    }
+
+    @Test fun linkedSensorPotNavigatesToGardenCycleAndReturnsToDetail() {
+        val prod = Product(UUID.randomUUID().toString(), "SA-LINK-01", "single_pot")
+        val unitId = UUID.randomUUID().toString()
+        val unit = PlantUnit(unitId, prod.id, "Cabai teras", "Cabai", UUID.randomUUID().toString(), 2)
+        val site = GardenSite("site-1", "Teras", "pot", "outdoor")
+        val slot = GardenSlot("slot-1", "site-1", "Pot 1", unitId, false)
+        val plant = GardenPlant("cycle-1", "site-1", "slot-1", "Pot 1", unitId, "Cabai teras", 1, 1, 1000001, java.time.LocalDate.now().minusDays(20), null)
+        setState {
+            it.copy(
+                screen = Screen.Dashboard,
+                email = "",
+                demo = false,
+                catalogLoaded = true,
+                products = listOf(prod),
+                units = listOf(unit),
+                selectedProduct = prod,
+                selectedUnit = unit,
+                garden = Garden(listOf(site), listOf(plant), 0, listOf(slot)),
+                historyLoaded = true,
+                careLoaded = true,
+                careUnitId = unitId,
+            )
+        }
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Siklus, panen & komunitas"))
+        compose.onNodeWithText("Profil agronomi").assertExists()
+        compose.onNodeWithText("Siklus, panen & komunitas").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Ganti atau tutup siklus"))
+        compose.onNodeWithText("Ganti atau tutup siklus").assertExists()
+        compose.onNodeWithContentDescription("Kembali ke Cabai teras").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Siklus, panen & komunitas"))
+        compose.onNodeWithText("Siklus, panen & komunitas").assertExists()
+    }
+
+    @Test fun transferStepUpSheetOpensUnderSecureFlagAndRecoveryEnforces20Chars() {
+        val prod = Product(UUID.randomUUID().toString(), "SA-XFER-01", "single_pot")
+        setState {
+            it.copy(
+                screen = Screen.ManageProducts,
+                email = "owner@example.test",
+                products = listOf(prod),
+                security = AccountSecurity(mfaEnabled = true, holdUntil = null, events = emptyList()),
+                securityLoaded = true,
+                recoveriesLoaded = true,
+                transferReauthProductId = prod.id,
+            )
+        }
+        compose.waitForIdle()
+        assertTrue("Transfer re-auth sheet must enable FLAG_SECURE", secureFlag)
+        compose.onNodeWithText("Verifikasi ulang untuk transfer").assertIsDisplayed()
+        compose.onNodeWithText("Kode autentikator").assertExists()
+
+        setState { it.copy(transferReauthProductId = null) }
+        compose.onNodeWithText("Transfer").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kirim permohonan pemulihan"))
+        compose.onNodeWithText("Kirim permohonan pemulihan").assertIsNotEnabled()
+    }
+
+    @Test fun askSheetUsesServerReplyWhenAvailableAndFallsBackCleanly() {
+        val unitId = UUID.randomUUID().toString()
+        val facts = PotFacts("Cabai balkon", "Cabai", 1, 20, "Vegetatif", 55.0, Word("Cukup", Tone.Ok), 28.0, false, 6.2, Word("Sesuai", Tone.Ok), 0.8f, "24 jam")
+        var fail = false
+        compose.runOnUiThread {
+            compose.activity.setContent {
+                AgroTheme(false) {
+                    AskSheet(Speaker.Nagi, facts, onDismiss = {}) { q ->
+                        if (fail) throw java.io.IOException("offline")
+                        MascotReply(unitId, "Pemupukan terakhir tercatat kemarin untuk: $q", "journal")
+                    }
+                }
+            }
+        }
+        compose.onNodeWithText("Kapan terakhir pupuk?").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Pemupukan terakhir tercatat kemarin untuk: Kapan terakhir pupuk?").assertIsDisplayed()
+        compose.onNodeWithText("Dari jurnal perawatan 31 hari").assertIsDisplayed()
+
+        fail = true
+        compose.onNodeWithText("Suhu aman?").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("Dari data pot ini (server belum terjangkau)").assertIsDisplayed()
     }
 }

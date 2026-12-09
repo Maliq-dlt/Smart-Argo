@@ -21,7 +21,14 @@ internal fun parseOwnedUnitsWorkspace(json: JSONObject): OwnedUnitsWorkspace {
     require(json.opt("ok") == true) { "Daftar unit belum dapat dimuat." }
     val allUnits = json.array("units").objects(200).map { row ->
         val archived = !row.isNull("archived_at")
-        val unit = PlantUnit(row.id("unit_id"), row.id("product_id"), row.text("location_label", 120), row.text("species_variety"))
+        val unit = PlantUnit(
+            row.id("unit_id"),
+            row.id("product_id"),
+            row.text("location_label", 120),
+            row.text("species_variety"),
+            profileVersionId = if (row.has("profile_version_id") && !row.isNull("profile_version_id")) row.id("profile_version_id") else null,
+            profileVersion = if (row.has("profile_version") && !row.isNull("profile_version")) row.whole("profile_version", 1) else null,
+        )
         unit to archived
     }
     val devices = if (json.has("devices")) json.array("devices").objects(200).map { row ->
@@ -78,18 +85,26 @@ suspend fun AgroApi.restoreUnit(unitId: String) {
 }
 
 /**
- * Places the device in [unitId]. Returns false when no fresh synced reading shows the device reporting yet: a warning
- * for the owner, not a refusal, because a device is often switched off while it is being moved.
+ * Places the device in [unitId], or detaches it when [unitId] is null (keeping the unit active).
+ * When placing, returns false when no fresh synced reading shows the device reporting yet: a warning for the owner,
+ * not a refusal, because a device is often switched off while it is being moved.
  */
-suspend fun AgroApi.placeDevice(deviceId: String, unitId: String): Boolean {
+suspend fun AgroApi.placeDevice(deviceId: String, unitId: String?): Boolean {
     val dId = JSONObject().put("id", deviceId).id("id")
-    val uId = JSONObject().put("id", unitId).id("id")
+    val uId = unitId?.let { JSONObject().put("id", it).id("id") }
     val owned = ownedUnitsWorkspace()
     val device = owned.devices.find { it.id == dId }
-    require(device != null && device.status == "active" && owned.active.any { it.id == uId && it.productId == device.productId }) {
+    require(device != null && device.status == "active" &&
+        (uId == null || owned.active.any { it.id == uId && it.productId == device.productId })) {
         "Perangkat atau unit tujuan sudah tidak tersedia."
     }
     if (device.unitId == uId) return true
+    if (uId == null) {
+        require(rpc("place_my_device", JSONObject().put("p_device_id", dId).put("p_unit_id", JSONObject.NULL)).opt("ok") == true) {
+            "Pelepasan perangkat tidak dapat disimpan."
+        }
+        return true
+    }
 
     // Since 20261121000000 the server files packets under the current placement, or under the unit the device was
     // flashed with while unplaced, so moving needs no reflash. Look for a fresh synced reading in every active unit of

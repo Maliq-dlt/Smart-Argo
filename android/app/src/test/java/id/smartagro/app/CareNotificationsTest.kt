@@ -47,4 +47,33 @@ class CareNotificationsTest {
         val (notices, keys) = noticesFor(emptySet(), overview(plant(JSONObject.NULL, "no_device")), all)
         assertTrue(notices.isEmpty() && keys.isEmpty())
     }
+
+    @Test fun soilHotFiresFromFreshUnitOverviewAndRespectsToggleAndDedupes() {
+        val now = java.time.Instant.parse("2026-12-09T06:00:00Z")
+        val hotUnit = Overview(
+            id = "u1",
+            at = now.minusSeconds(600),
+            alerts = emptyList(),
+            readings = listOf(Reading(Sensor.Temperature, "ok", 36.4, now.minusSeconds(600), synced = true)),
+            state = null,
+        )
+        val snap = overview(plant("u1", "ok", "Cabai atap"))
+        val (off, _) = noticesFor(emptySet(), snap, setOf("soil_dry"), listOf(hotUnit), now)
+        assertTrue("soil_hot stays quiet when toggled off", off.isEmpty())
+
+        val (first, seen) = noticesFor(emptySet(), snap, setOf("soil_hot"), listOf(hotUnit), now)
+        assertEquals(listOf("Cabai atap: tanah terlalu panas"), first.map { it.title })
+        assertTrue(first.single().body.contains("36,4 °C"))
+
+        val (repeat, _) = noticesFor(seen, snap, setOf("soil_hot"), listOf(hotUnit), now)
+        assertTrue("lasting hot episode must announce once", repeat.isEmpty())
+
+        // Also dedupes cleanly if server issues already carries soil_hot for the same unit.
+        val serverHot = overview(
+            plant("u1", "ok", "Cabai atap"),
+            issues = listOf(JSONObject().put("unit_id", "u1").put("device_id", "d1").put("kind", "soil_hot")),
+        )
+        val (deduped, _) = noticesFor(emptySet(), serverHot, setOf("soil_hot"), listOf(hotUnit), now)
+        assertEquals(1, deduped.size)
+    }
 }

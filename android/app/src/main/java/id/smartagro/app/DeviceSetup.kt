@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -60,8 +61,18 @@ internal suspend fun setupPost(network: Network, path: String, values: Map<Strin
         if (path == "/api/calibration") connection.setRequestProperty("X-Smart-Agro-Setup", "1")
         connection.doOutput = true
         connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        check(connection.responseCode == 200) { "Alat menolak permintaan (${connection.responseCode}). Periksa sensor dan ulangi." }
-        val response = connection.inputStream.bufferedReader().use { it.readText() }
+        val status = connection.responseCode
+        val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+        val response = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+        if (status != 200) {
+            val code = runCatching { JSONObject(response).optString("code") }.getOrNull()
+            val reason = when (code) {
+                "adc_out_of_range" -> "Tegangan sensor di luar rentang (100–2999 mV). Periksa sambungan probe."
+                "invalid_span" -> "Selisih dua titik kalibrasi terlalu kecil atau terbalik. Ulangi dari titik pertama."
+                else -> "Alat menolak permintaan ($status). Periksa sensor dan ulangi."
+            }
+            error(reason)
+        }
         if (path == "/save") {
             check(response.contains("Tersimpan")) { "Wi-Fi belum dikonfirmasi tersimpan." }
             null
@@ -69,16 +80,49 @@ internal suspend fun setupPost(network: Network, path: String, values: Map<Strin
     } finally { connection.disconnect() }
 }
 
-/** Whether the probe already holds a dry/wet pair (GET /api/calibration). Unknown counts as not calibrated. */
-internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = withContext(Dispatchers.IO) {
+internal data class CalibrationReading(
+    val moistureSaved: Boolean,
+    val moistureMv: Int?,
+    val phMv: Int?,
+    val moistureAt: String?,
+    val phAt: String?,
+)
+
+internal fun parseCalibrationReading(json: JSONObject): CalibrationReading? {
+    if (!json.optBoolean("ok")) return null
+    fun mv(key: String): Int? = (json.opt(key) as? Number)?.toInt()?.takeIf { it in 0..5000 }
+    fun stamp(key: String): String? = if (json.has(key) && !json.isNull(key)) json.optString(key).takeIf { it.isNotBlank() } else null
+    return CalibrationReading(
+        moistureSaved = json.optBoolean("moisture_saved"),
+        moistureMv = mv("moisture_mv"),
+        phMv = mv("ph_mv"),
+        moistureAt = stamp("moisture_at"),
+        phAt = stamp("ph_at"),
+    )
+}
+
+internal fun calibrationWindow(samples: List<Int>, latest: Int?): List<Int> =
+    if (latest == null) emptyList() else (samples + latest).takeLast(4)
+
+/** True when at least three consecutive 1-second ADC samples settle within [maxSpreadMv] mV. */
+internal fun isVoltageStable(samples: List<Int>, maxSpreadMv: Int = 15): Boolean =
+    samples.size >= 3 && (samples.max() - samples.min()) <= maxSpreadMv
+
+/** Reads live ADC millivolts and saved calibration state from GET /api/calibration. */
+internal suspend fun setupReadCalibration(network: Network): CalibrationReading? = withContext(Dispatchers.IO) {
     val connection = network.openConnection(URL("http://192.168.4.1/api/calibration")) as HttpURLConnection
     try {
         connection.instanceFollowRedirects = false
-        connection.connectTimeout = 8_000
-        connection.readTimeout = 8_000
-        connection.responseCode == 200 && JSONObject(connection.inputStream.bufferedReader().use { it.readText() }).optBoolean("moisture_saved")
-    } catch (_: Exception) { false } finally { connection.disconnect() }
+        connection.connectTimeout = 4_000
+        connection.readTimeout = 4_000
+        if (connection.responseCode != 200) return@withContext null
+        parseCalibrationReading(JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
+    } catch (_: Exception) { null } finally { connection.disconnect() }
 }
+
+/** Whether the probe already holds a dry/wet pair (GET /api/calibration). Unknown counts as not calibrated. */
+internal suspend fun setupHasMoistureCalibration(network: Network): Boolean =
+    setupReadCalibration(network)?.moistureSaved == true
 
 @Composable internal fun DeviceSetupSheet(onClose: () -> Unit) {
     val context = LocalContext.current
@@ -96,7 +140,36 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = wi
     // A new calibration changes the moisture scale, so the server restarts the pot's own pattern (7 days) from it.
     // Changing Wi-Fi on a calibrated probe must not force that.
     var calibrated by remember { mutableStateOf(false) }
-    LaunchedEffect(network) { calibrated = network?.let { setupHasMoistureCalibration(it) } ?: false }
+    var liveCal by remember { mutableStateOf<CalibrationReading?>(null) }
+    var moistureWindow by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var phWindow by remember { mutableStateOf<List<Int>>(emptyList()) }
+    var phOpen by remember { mutableStateOf(false) }
+    var ph4Done by remember { mutableStateOf(false) }
+    var phSaved by remember { mutableStateOf(false) }
+    LaunchedEffect(network) {
+        val snap = network?.let { setupReadCalibration(it) }
+        calibrated = snap?.moistureSaved == true
+        phSaved = snap?.phAt != null
+        moistureWindow = emptyList()
+        phWindow = emptyList()
+        ph4Done = false
+    }
+    LaunchedEffect(network, step, phOpen) {
+        val pinned = network ?: return@LaunchedEffect
+        val pollMoisture = step == 1 || step == 2
+        val pollPh = step == 3 && phOpen
+        if (!pollMoisture && !pollPh) return@LaunchedEffect
+        liveCal = null
+        moistureWindow = emptyList()
+        phWindow = emptyList()
+        while (true) {
+            val reading = setupReadCalibration(pinned)
+            liveCal = reading
+            moistureWindow = calibrationWindow(moistureWindow, reading?.moistureMv)
+            phWindow = calibrationWindow(phWindow, reading?.phMv)
+            delay(1_000)
+        }
+    }
     val browser = rememberSafeUriHandler()
     fun release() {
         callback?.let { runCatching { manager.unregisterNetworkCallback(it) } }
@@ -154,6 +227,30 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = wi
             finally { busy = false }
         }
     }
+    fun submitPh(point: String) {
+        val pinned = network ?: return
+        busy = true
+        message = null
+        scope.launch {
+            try {
+                val result = setupPost(pinned, "/api/calibration", mapOf("point" to point))
+                if (network != pinned) return@launch
+                if (point == "ph4") {
+                    ph4Done = true
+                    message = "Titik buffer pH 4,01 tercatat. Bilas elektroda, lalu celupkan ke buffer pH 6,86."
+                } else {
+                    check(result?.optBoolean("saved") == true) { "Kalibrasi pH belum tersimpan. Ukur buffer pH 4,01 terlebih dahulu." }
+                    phSaved = true
+                    ph4Done = false
+                    message = "Kalibrasi pH (4,01 & 6,86) tersimpan di alat."
+                }
+            } catch (_: java.io.IOException) { message = "Alat tidak menjawab. Pastikan HP masih tersambung ke jaringan alat." }
+            catch (cancelled: CancellationException) { throw cancelled }
+            catch (error: IllegalStateException) { message = error.message }
+            catch (_: Exception) { message = "Jawaban alat tidak terbaca. Ulangi langkah ini." }
+            finally { busy = false }
+        }
+    }
     AgroSheet("Siapkan alat", onClose) {
         if (Build.VERSION.SDK_INT < 29) {
             Footnote("Android 8-9: buka pengaturan Wi-Fi, sambung ke jaringan SmartAgro di label alat, lalu buka halaman alat. Ukur tanah kering dan basah dahulu, baru simpan Wi-Fi rumah.")
@@ -189,16 +286,83 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean = wi
                         1, 2 -> {
                             Footnote(if (now == 1) "Tancapkan sensor ke tanah kering, lalu tunggu sampai angkanya tenang."
                                 else "Pindahkan sensor ke tanah basah sesuai panduan alat, lalu tunggu sampai tenang. Jangan rendam bagian elektroniknya.")
+                            val mv = liveCal?.moistureMv
+                            val outOfRange = mv != null && (mv < 100 || mv >= 3000)
+                            val stable = isVoltageStable(moistureWindow)
+                            Panel(Modifier.padding(bottom = 8.dp)) {
+                                Text("Bacaan sensor langsung", style = T.subhead, color = p.secondary)
+                                Text(mv?.let { "$it mV" } ?: "Membaca sensor…", style = T.title2, color = if (outOfRange) p.warn else p.ink)
+                                Text(
+                                    when {
+                                        outOfRange -> "Di luar rentang (100–2999 mV). Periksa kabel sensor kelembapan."
+                                        stable -> "Angka sudah stabil — siap diukur."
+                                        mv != null -> "Menunggu angka tenang…"
+                                        else -> "Meminta tegangan dari alat…"
+                                    },
+                                    style = T.footnote,
+                                    color = when {
+                                        outOfRange -> p.warn
+                                        stable -> p.tint
+                                        else -> p.secondary
+                                    },
+                                )
+                            }
                             PrimaryButton(if (busy) "Mengukur…" else if (now == 1) "Ukur kering" else "Ukur basah", {
                                 submit("/api/calibration", mapOf("point" to if (now == 1) "dry" else "wet"), now + 1)
-                            }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy && network != null, indicator = false)
+                            }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !busy && network != null && !outOfRange, indicator = false)
                             if (now == 1 && calibrated) {
                                 Footnote("Alat ini sudah pernah diukur. Mengukur ulang membuat Tane mempelajari pola pot dari awal (7 hari).")
                                 PlainButton("Pakai ukuran tersimpan", { step = 3 }, enabled = !busy && network != null)
                             }
                         }
                         3 -> {
-                            Footnote("Wi-Fi rumah 2,4 GHz. Alat menyala ulang setelah menyimpan. pH diatur terpisah di halaman alat, sesuai panduan sensornya.")
+                            Footnote("Wi-Fi rumah 2,4 GHz. Alat menyala ulang setelah menyimpan. Bila memakai sensor pH, kalibrasi dulu sebelum menyimpan Wi-Fi.")
+                            Group {
+                                Cell(
+                                    "Kalibrasi sensor pH (opsional)",
+                                    value = if (phSaved) "Tersimpan" else if (phOpen) "Tutup" else "Atur",
+                                    subtitle = "Buffer 4,01 lalu 6,86 langsung dari aplikasi",
+                                    glyph = PhosphorPaths.Flask,
+                                    glyphColor = p.tint,
+                                    enabled = !busy && network != null,
+                                    onClick = { phOpen = !phOpen },
+                                )
+                            }
+                            if (phOpen) {
+                                val phMv = liveCal?.phMv
+                                val phOutOfRange = phMv != null && (phMv < 100 || phMv >= 3000)
+                                val phStable = isVoltageStable(phWindow)
+                                Panel(Modifier.padding(top = 8.dp)) {
+                                    Text("Tegangan pH langsung", style = T.subhead, color = p.secondary)
+                                    Text(phMv?.let { "$it mV" } ?: "Membaca sensor pH…", style = T.title3, color = if (phOutOfRange) p.warn else p.ink)
+                                    Text(
+                                        when {
+                                            phOutOfRange -> "Di luar rentang (100–2999 mV). Periksa sambungan modul pH."
+                                            phStable -> "Angka pH stabil — siap disimpan."
+                                            phMv != null -> "Tunggu angka pH tenang di larutan buffer…"
+                                            else -> "Meminta tegangan pH dari alat…"
+                                        },
+                                        style = T.footnote,
+                                        color = if (phOutOfRange) p.warn else if (phStable) p.tint else p.secondary,
+                                    )
+                                    Spacer(Modifier.height(10.dp))
+                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        TintedButton(
+                                            if (ph4Done) "pH 4,01 ✓" else "Ukur pH 4,01",
+                                            { submitPh("ph4") },
+                                            Modifier.weight(1f),
+                                            enabled = !busy && network != null && !phOutOfRange,
+                                        )
+                                        TintedButton(
+                                            "Ukur pH 6,86",
+                                            { submitPh("ph686") },
+                                            Modifier.weight(1f),
+                                            enabled = !busy && network != null && ph4Done && !phOutOfRange,
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(10.dp))
                             Group {
                                 FieldRow("Nama Wi-Fi", ssid, { ssid = it })
                                 FieldRow("Sandi Wi-Fi", pass, { pass = it }, secure = true)

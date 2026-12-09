@@ -125,7 +125,7 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
  * damped spring, so he comes back upright without swinging past it), lifts a little, smiles and looks where he goes. Let go
  * near the bar and he settles back onto it; anywhere else he stays. One tap: a line about the pot; two taps: ask him.
  */
-@Composable internal fun FloatingNagi(state: AppState, subject: String?, scrolled: () -> Float, visible: Boolean) {
+@Composable internal fun FloatingNagi(state: AppState, subject: String?, scrolled: () -> Float, visible: Boolean, model: AgroViewModel? = null) {
     val unit = (if (state.screen == Screen.Products) state.units.firstOrNull { it.id == subject } else null)
         ?: state.selectedUnit ?: state.units.firstOrNull { it.id == subject } ?: state.units.firstOrNull()
     val now = rememberNow()
@@ -304,7 +304,8 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 lookY = if (held || walkDir != 0f) null else activeGaze?.y,
                 draggable = false, greeting = greeting, dismissBubble = dismissBubble,
                 onActivity = { activity++; interestGaze = null },
-                onTalkingChange = { talking = it })
+                onTalkingChange = { talking = it },
+                onAskServer = if (model != null && !state.demo && unit != null) ({ q -> model.askMascotNow(unit.id, q) }) else null)
         }
     }
 }

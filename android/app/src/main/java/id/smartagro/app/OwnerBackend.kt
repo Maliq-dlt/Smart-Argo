@@ -9,6 +9,27 @@ data class EnergyPolicy(val version: String, val baseWh: Double, val era: Long, 
                         val dailyCap: Long, val halvingDays: Long?, val nextHalvingAt: Instant?)
 data class EnergySummary(val days: List<EnergyDay>, val policy: EnergyPolicy?)
 data class PublishedUnitProfile(val id: String, val species: String, val version: Long, val evidence: String)
+data class PublishedProfileDetails(
+    val id: String,
+    val species: String,
+    val contextScope: String,
+    val version: Long,
+    val evidenceLevel: String,
+    val sourceMethodLicense: String,
+    val evidenceRef: String,
+    val provenanceStatus: String,
+    val reviewReason: String?,
+    val publishedAt: Instant,
+    val media: String?,
+    val phase: String?,
+    val validated: Boolean,
+    val phValidated: Boolean,
+    val moistureLow: Double?,
+    val moistureHigh: Double?,
+    val hotC: Double?,
+    val phLow: Double?,
+    val phHigh: Double?,
+)
 data class MascotReply(val unitId: String, val text: String, val source: String)
 
 internal fun parseEnergySummary(json: JSONObject, count: Int): EnergySummary {
@@ -40,6 +61,56 @@ suspend fun AgroApi.publishedUnitProfiles(): List<PublishedUnitProfile> =
     careOk(rpc("published_profile_versions")).array("profiles").objects().map {
         PublishedUnitProfile(it.id("id"), it.text("species_variety"), it.whole("version", 1), it.text("evidence_level"))
     }
+
+private fun medianOf(array: org.json.JSONArray?): Double? {
+    if (array == null || array.length() == 0) return null
+    val values = (0 until array.length()).mapNotNull { (array.opt(it) as? Number)?.toDouble()?.takeIf(Double::isFinite) }.sorted()
+    if (values.isEmpty()) return null
+    val mid = values.size / 2
+    return if (values.size % 2 == 1) values[mid] else (values[mid - 1] + values[mid]) / 2.0
+}
+
+internal fun parsePublishedProfileDetails(json: JSONObject): PublishedProfileDetails {
+    careOk(json)
+    val p = json.getJSONObject("profile")
+    val params = p.optJSONObject("parameters_and_scope")
+    val phArr = params?.optJSONArray("ph_range")
+    val phLow = phArr?.takeIf { it.length() == 2 }?.let { (it.opt(0) as? Number)?.toDouble()?.takeIf(Double::isFinite) }
+    val phHigh = phArr?.takeIf { it.length() == 2 }?.let { (it.opt(1) as? Number)?.toDouble()?.takeIf(Double::isFinite) }
+    return PublishedProfileDetails(
+        id = p.id("id"),
+        species = p.text("species_variety", 160),
+        contextScope = p.text("context_scope", 1000),
+        version = p.whole("version", 1),
+        evidenceLevel = p.text("evidence_level", 240),
+        sourceMethodLicense = p.text("source_method_license", 1000),
+        evidenceRef = p.text("evidence_ref", 1000),
+        provenanceStatus = p.text("provenance_status", 40),
+        reviewReason = if (p.has("review_reason") && !p.isNull("review_reason")) p.text("review_reason", 1000) else null,
+        publishedAt = p.instant("published_at"),
+        media = params?.optString("media")?.takeIf { it.isNotBlank() },
+        phase = params?.optString("phase")?.takeIf { it.isNotBlank() },
+        validated = params?.optBoolean("validated", false) == true,
+        phValidated = params?.optBoolean("ph_validated", false) == true,
+        moistureLow = medianOf(params?.optJSONArray("needs_water")),
+        moistureHigh = medianOf(params?.optJSONArray("drained")),
+        hotC = params?.takeIf { it.has("hot_c") }?.nullableNumber("hot_c"),
+        phLow = phLow,
+        phHigh = phHigh,
+    )
+}
+
+suspend fun AgroApi.publishedProfileDetails(versionId: String): PublishedProfileDetails {
+    val cleanId = JSONObject().put("id", versionId).id("id")
+    return parsePublishedProfileDetails(rpc("published_profile_details", JSONObject().put("p_version_id", cleanId)))
+}
+
+suspend fun AgroApi.assignUnitProfile(unitId: String, profileVersionId: String) {
+    val uId = JSONObject().put("id", unitId).id("id")
+    val pId = JSONObject().put("id", profileVersionId).id("id")
+    val result = careOk(rpc("assign_unit_profile", JSONObject().put("p_unit_id", uId).put("p_profile_version_id", pId)))
+    require(result.id("unit_id") == uId && result.id("profile_version_id") == pId) { "Profil unit belum terkonfirmasi." }
+}
 
 suspend fun AgroApi.createSensorUnit(productId: String, profileId: String, label: String): String {
     val name = label.trim()

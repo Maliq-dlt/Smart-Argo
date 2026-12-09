@@ -67,13 +67,22 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
  */
 @Composable internal fun PlantDetail(state: AppState, model: AgroViewModel) {
     val p = palette
-    val unit = state.selectedUnit ?: return
+    val unit = state.selectedUnit
+    if (unit == null) {
+        TitledScreen("Detail tanaman", back = "Hari ini", onBack = model::back) {
+            item {
+                EmptyState("Belum ada unit dipilih", "Pilih pot dari Hari ini atau buat unit sensor terlebih dahulu.", "Kembali") { model.back() }
+            }
+        }
+        return
+    }
     val now = rememberNow()
     val h = health(state, unit, now)
     val product = state.products.find { it.id == unit.productId }
     var renaming by rememberSaveable(unit.id) { mutableStateOf(false) }
     var why by rememberSaveable(unit.id) { mutableStateOf(false) }
     var diagnostics by rememberSaveable(unit.id) { mutableStateOf(false) }
+    var inspectingProfile by rememberSaveable(unit.id) { mutableStateOf(false) }
     var practice by rememberSaveable { mutableStateOf(false) }
     var confirmingRise by remember(unit.id) { mutableStateOf<WateringRise?>(null) }
     var watering by rememberSaveable(unit.id) { mutableStateOf(false) }
@@ -82,7 +91,8 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
     val scope = rememberCoroutineScope()
     val cycle = state.garden?.plants?.firstOrNull { it.unitId == unit.id && it.endedOn == null }
     val species = remember(cycle?.species, unit.crop) { cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(unit.crop) }
-    val ref = if (state.demo && species.curated) referenceFor(species.speciesId) else null
+    val carePlant = state.carePlants.firstOrNull { it.unitId == unit.id }
+    val ref = liveReferenceFor(species, carePlant, state.demo)
     val today = remember(unit.id, cycle?.plantedOn, state.demo, LocalDate.now()) {
         (cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: practiceDay(unit.id).takeIf { state.demo })?.coerceAtMost(species.maxDay)
     }
@@ -256,15 +266,30 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                     }
                 }
             }
-            state.unitHealth?.takeIf { !state.demo && state.careDetailsUnit == unit.id }?.let { device ->
+            val unitIssues = if (state.demo) emptyList() else state.deviceIssues.filter { it.unitId == unit.id }
+            val unitOverview = state.overviews.find { it.id == unit.id }
+            val energyDeficit = !state.demo && "energy_deficit" in unitOverview?.alerts.orEmpty()
+            val showDeviceCard = !state.demo && (state.unitHealth != null && state.careDetailsUnit == unit.id || unitIssues.isNotEmpty() || energyDeficit)
+            if (showDeviceCard) {
+                val device = state.unitHealth?.takeIf { state.careDetailsUnit == unit.id }
                 item(key = "device") {
                     Sheet {
                         SectionTitle("Perangkat")
                         Group {
-                            Cell("Perkiraan daya", value = device.daysLeft?.let { "%.1f hari".format(it) } ?: "Belum cukup data", chevron = false)
-                            Cell("Jeda kiriman", value = "${device.gaps} dalam 7 hari", chevron = false)
-                            Cell("Kalibrasi kelembapan", value = device.moistureAt?.let(::time) ?: "Belum dikalibrasi", chevron = false)
-                            Cell("Kalibrasi pH", value = device.phAt?.let(::time) ?: "Belum dikalibrasi", chevron = false)
+                            unitIssues.forEach { issue ->
+                                val (issueTitle, issueHint) = deviceIssueLabel(issue)
+                                Cell(issueTitle, subtitle = issueHint, glyph = PhosphorPaths.WarningFill, glyphColor = p.warn, chevron = false)
+                            }
+                            if (energyDeficit) {
+                                Cell("Beban melebihi panen surya", subtitle = "Panel surya 24 jam terakhir menghasilkan energi lebih kecil dari pemakaian perangkat.",
+                                    glyph = PhosphorPaths.WarningFill, glyphColor = p.warn, chevron = false)
+                            }
+                            device?.let { dev ->
+                                Cell("Perkiraan daya", value = dev.daysLeft?.let { "%.1f hari".format(it) } ?: "Belum cukup data", chevron = false)
+                                Cell("Jeda kiriman", value = "${dev.gaps} dalam 7 hari", chevron = false)
+                                Cell("Kalibrasi kelembapan", value = dev.moistureAt?.let(::time) ?: "Belum dikalibrasi", chevron = false)
+                                Cell("Kalibrasi pH", value = dev.phAt?.let(::time) ?: "Belum dikalibrasi", chevron = false)
+                            }
                         }
                     }
                 }
@@ -318,6 +343,25 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                 Sheet {
                     Spacer(Modifier.height(20.dp))
                     Group(inset = 60.dp) {
+                        if (cycle != null) {
+                            Cell(
+                                "Siklus, panen & komunitas",
+                                subtitle = "${cycle.tag} · Ganti tanaman, lepas sensor, atau berbagi pola",
+                                glyph = PhosphorPaths.ArrowsLeftRight,
+                                glyphColor = p.tint,
+                                onClick = { model.openGardenFromDetail(cycle) },
+                            )
+                        }
+                        if (!state.demo) {
+                            Cell(
+                                "Profil agronomi",
+                                value = unit.profileVersion?.let { "v$it" },
+                                subtitle = "Lihat sumber bukti & ganti versi profil",
+                                glyph = PhosphorPaths.Leaf,
+                                glyphColor = p.tint,
+                                onClick = { inspectingProfile = true },
+                            )
+                        }
                         Cell("Kelola pot di website", glyph = PhosphorPaths.LinkSimple, glyphColor = p.secondary, onClick = { uri.openUri(WEB + "#simulasi") })
                     }
                 }
@@ -333,6 +377,7 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
     }
     chart?.let { s -> ChartSheet(state, model, s, ref) { chart = null } }
     if (diagnostics) SensorDiagnosticsSheet(unit, h, state.demo, state.demoScenarios[unit.id]) { diagnostics = false }
+    if (inspectingProfile) ProfileInspectAssignSheet(unit, state, model) { inspectingProfile = false }
     if (practice) PracticeSheet({ practice = false; model.logout() }) { practice = false }
     confirmingRise?.let { rise ->
         WaterSheet(unit.name, null, { confirmingRise = null }) { amount ->
