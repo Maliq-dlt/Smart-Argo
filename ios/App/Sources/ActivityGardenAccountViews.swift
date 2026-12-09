@@ -10,6 +10,9 @@ public struct ActivityView: View {
     @State private var activeUnitID: String?
     @State private var selectedSensor: SensorKind = .moisture
     @State private var rangeDays: Int = 7
+    @State private var rangeReadings: [SensorReading] = []
+    @State private var loadedRange: String?
+    private var rangeKey: String { "\(currentUnit?.id ?? "")-\(rangeDays)" }
     @State private var showAskRitsu = false
 
     public init(model: TaneAppModel) {
@@ -30,7 +33,7 @@ public struct ActivityView: View {
         IslandAwareScrollScaffold(
             title: "Aktivitas",
             subtitle: currentUnit?.name ?? "Ringkasan & tren kebun",
-            onRefresh: { await model.refreshDashboard() }
+            onRefresh: { await model.refreshDashboard(); await loadRange() }
         ) {
             if model.snapshot.units.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -59,10 +62,10 @@ public struct ActivityView: View {
                 let species = SpeciesCatalog.ofCrop(unit.crop)
                 let ref = CareRules.liveReference(species: species, plant: care, demo: model.isDemo)
                 let cutoff = Date().addingTimeInterval(-Double(rangeDays) * 86400)
-                let allReadings = model.histories[unit.id] ?? []
+                let allReadings = !model.isDemo && loadedRange == rangeKey ? rangeReadings : model.histories[unit.id] ?? []
                 let readings = allReadings.filter { $0.at >= cutoff }
                 let rises = model.risesByUnit[unit.id] ?? []
-                let entries = model.journalByUnit[unit.id] ?? []
+                let entries = (model.journalByUnit[unit.id] ?? []).filter { $0.observedAt >= cutoff }
                 let notes = HighlightsEngine.highlights(readings: readings, journal: entries, reference: ref)
                 let split = HighlightsEngine.zoneSplit(readings: readings, reference: ref)
 
@@ -214,6 +217,7 @@ public struct ActivityView: View {
                 }
             }
         }
+        .task(id: rangeKey) { await loadRange() }
         .task(id: currentUnit?.id) {
             if let id = currentUnit?.id { await model.loadUnitDetails(unitID: id) }
         }
@@ -225,6 +229,19 @@ public struct ActivityView: View {
             }
         }
     }
+    private func loadRange() async {
+        guard !model.isDemo, let backend = model.backend, let id = currentUnit?.id else { return }
+        let key = rangeKey
+        do {
+            let readings = try await backend.measurementHistory(unitID: id, days: rangeDays)
+            guard !Task.isCancelled, key == rangeKey else { return }
+            rangeReadings = readings
+            loadedRange = key
+        } catch {
+            if !Task.isCancelled { model.errorMessage = "Riwayat lengkap gagal dimuat. Menampilkan bacaan yang tersedia." }
+        }
+    }
+
 }
 
 /// "Akun" screen styled after iOS Settings: Appearance, Dynamic Island Live Activity, Care Alerts,

@@ -55,6 +55,8 @@ final class TaneBackendTests: XCTestCase {
         async let outlook = api.wateringOutlook(unitID: unit)
         let (readings, watering) = try await (history, outlook)
         XCTAssertTrue(readings.isEmpty)
+        let full = try await api.measurementHistory(unitID: unit, days: 30)
+        XCTAssertEqual(full.map(\.value), [52, 41])
         XCTAssertEqual(watering?.state, "learning")
         try await api.addSite(name: "Teras", kind: "pot", placement: "indoor")
         try await api.plantInSlot(slotID: unit, speciesID: 1, nickname: "Cabai")
@@ -135,6 +137,20 @@ private final class ContractHTTP: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual(body["code"] as? String, "123456")
                 XCTAssertEqual(body["challenge_id"] as? String, "challenge")
                 response = session("aal2")
+            case "/rest/v1/rpc/read_my_measurement_history":
+                let body = try readBody()
+                let after = body["p_cursor_id"] != nil
+                XCTAssertEqual(body["p_limit"] as? Int, 500)
+                if after {
+                    XCTAssertEqual(body["p_snapshot_as_of"] as? String, stamp)
+                    XCTAssertEqual(body["p_cursor_at"] as? String, stamp)
+                    XCTAssertEqual((body["p_cursor_id"] as? String)?.lowercased(), Self.factor)
+                }
+                let cursor: Any = after ? NSNull() as Any : ["id": Self.factor, "measured_at": stamp]
+                response = ["ok": true, "unit_id": Self.owner.uuidString.lowercased(), "snapshot_as_of": stamp,
+                            "next_cursor": cursor, "readings": [["id": after ? "older" : "newer", "measured_at": stamp,
+                            "sensor_id": "moisture", "quality_status": "ok", "clock_status": "synced", "source": "device",
+                            "value_nullable": after ? 41 : 52]]]
             case "/rest/v1/rpc/unit_measurements":
                 XCTAssertEqual(Set(try readBody().keys), ["p_unit_id"])
                 response = ["ok": true, "readings": []]

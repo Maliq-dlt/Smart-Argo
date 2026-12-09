@@ -310,7 +310,12 @@ public final class TaneLiveActivityController: ObservableObject {
     @Published public private(set) var isActive: Bool = false
     @Published public private(set) var activePotID: String?
 
-    public init() {}
+    public init() {
+        if #available(iOS 16.2, *), let activity = Activity<TanePlantActivityAttributes>.activities.first {
+            activePotID = activity.content.state.summary.unitID
+            isActive = true
+        }
+    }
 
     public var isSupportedBySystem: Bool {
         #if canImport(ActivityKit)

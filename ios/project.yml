@@ -33,6 +33,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane
         INFOPLIST_FILE: App/Info.plist
         CODE_SIGN_ENTITLEMENTS: App/Tane.entitlements
+        "CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]": Tests/Host/Host.entitlements
         TARGETED_DEVICE_FAMILY: '1,2'
         SUPPORTS_LIVE_ACTIVITIES: YES
     dependencies:
@@ -60,6 +61,7 @@ targets:
     deploymentTarget: '16.0'
     sources:
       - path: Tests/TaneCoreTests
+      - path: Tests/AppTests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane.tests

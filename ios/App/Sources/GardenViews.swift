@@ -12,7 +12,6 @@ public struct GardenPlantView: View {
     @State private var community: CommunityKnowledge?
     @State private var loadingExtra = false
     @State private var showSwitchSheet = false
-    @State private var sharingEnabled = false
 
     public init(model: TaneAppModel, cycle: Garden.Cycle) {
         self.model = model
@@ -103,19 +102,20 @@ public struct GardenPlantView: View {
             // Community sharing & aggregated knowledge.
             TaneSectionTitle("Komunitas & pola tanam")
             TaneCard {
-                Toggle("Bagikan hasil siklus selesai dari zona ini", isOn: $sharingEnabled)
-                    .font(TaneType.subhead)
-                    .tint(palette.tint)
-                    .onChange(of: sharingEnabled) { on in
-                        guard let sid = slot?.id else { return }
-                        Task { await model.setSlotSharing(slotID: sid.uuidString.lowercased(), share: on) }
+                Toggle("Bagikan hasil siklus selesai dari zona ini", isOn: Binding(
+                    get: { slot?.share ?? false },
+                    set: { share in
+                        if let id = slot?.id { Task { await model.setSlotSharing(slotID: id.uuidString.lowercased(), share: share) } }
                     }
+                ))
+                .font(TaneType.subhead)
+                .tint(palette.tint)
 
                 Divider().overlay(palette.separator)
 
                 if let community {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Ringkasan komunitas (\(community.sampleCount) siklus berhasil)")
+                        Text("Komunitas · \(community.zone ?? "") (\(community.sampleCount) siklus berhasil)")
                             .font(TaneType.subhead.weight(.semibold))
                             .foregroundStyle(palette.ink)
                         if let interval = community.medianIntervalDays {
@@ -124,7 +124,7 @@ public struct GardenPlantView: View {
                                 .foregroundStyle(palette.secondary)
                         }
                         if let lo = community.moistureLow, let hi = community.moistureHigh {
-                            Text("Pita lembap komunitas: \(Int(lo))–\(Int(hi))%")
+                            Text(String(format: "Pita lembap komunitas: %.0f–%.0f%%", lo, hi))
                                 .font(TaneType.footnote)
                                 .foregroundStyle(palette.secondary)
                         }
@@ -161,9 +161,6 @@ public struct GardenPlantView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            sharingEnabled = slot?.share ?? false
-        }
         .task {
             loadingExtra = true
             defer { loadingExtra = false }

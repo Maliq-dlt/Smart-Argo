@@ -314,11 +314,9 @@ public struct HomeView: View {
                 PotDetailView(model: model, unitID: unitID)
             }
         }
-        .onChange(of: model.deepLinkPotID) { newID in
-            guard let newID, !newID.isEmpty else { return }
-            path = [newID]
-            model.deepLinkPotID = nil
-        }
+        .onAppear { openLinkedPot() }
+        .onChange(of: model.deepLinkPotID) { _ in openLinkedPot() }
+        .onChange(of: model.snapshot.units) { _ in openLinkedPot() }
         .sheet(item: $creatingUnitProduct) { product in
             CreateUnitSheet(model: model, product: product)
                 .presentationDetents([.medium, .large])
@@ -363,6 +361,12 @@ public struct HomeView: View {
                     .presentationDragIndicator(.visible)
             }
         }
+    }
+
+    private func openLinkedPot() {
+        guard let id = model.deepLinkPotID, model.snapshot.units.contains(where: { $0.id == id }) else { return }
+        path = [id]
+        model.deepLinkPotID = nil
     }
 
     private func islandControlBar(summary: DynamicIslandSummary) -> some View {

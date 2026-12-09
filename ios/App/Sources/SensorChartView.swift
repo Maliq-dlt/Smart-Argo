@@ -22,9 +22,6 @@ public struct SensorChartView: View {
         CareRules.chartSegments(readings: readings, sensor: sensor)
     }
 
-    private var allPoints: [SensorReading] {
-        segments.flatMap { $0 }
-    }
 
     private var bandRange: ClosedRange<Double>? {
         guard let ref = reference else { return nil }
@@ -44,6 +41,8 @@ public struct SensorChartView: View {
     }
 
     public var body: some View {
+        let segments = self.segments
+        let allPoints = segments.flatMap { $0 }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 if let active = scrubbedReading ?? allPoints.last, let val = active.value {

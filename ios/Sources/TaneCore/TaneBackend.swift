@@ -59,6 +59,7 @@ public actor TaneBackend {
         "my_units",
         "my_unit_overview",
         "unit_measurements",
+        "read_my_measurement_history",
         "rename_my_unit",
         "archive_my_unit",
         "restore_my_unit",
@@ -333,6 +334,38 @@ public actor TaneBackend {
         return Array(try PayloadParsers.parseHistory(data).prefix(max(1, min(120, limit))))
     }
 
+    public func measurementHistory(unitID: String, days: Int, until: Date = Date()) async throws -> [SensorReading] {
+        try await begin()
+        defer { finish() }
+        guard (1...31).contains(days) else { throw TaneError.rejected(code: "invalid_range") }
+        _ = try await requireSignedIn()
+        var params = ["p_unit_id": AnyJSON.string(unitID),
+                      "p_from": .string(TaneDates.isoString(until.addingTimeInterval(-86400 * Double(days)))),
+                      "p_to": .string(TaneDates.isoString(until)), "p_limit": .integer(500)]
+        struct Page: Decodable {
+            struct Cursor: Decodable { let measured_at: String; let id: UUID }
+            let unit_id: String
+            let snapshot_as_of: String
+            let next_cursor: Cursor?
+        }
+        var readings: [SensorReading] = []
+        var seen = Set<UUID>()
+        repeat {
+            try Task.checkCancellation()
+            let data = try await rpc("read_my_measurement_history", params: params)
+            let page = try JSONDecoder().decode(Page.self, from: data)
+            guard page.unit_id == unitID,
+                  params["p_snapshot_as_of"] == nil || params["p_snapshot_as_of"] == .string(page.snapshot_as_of)
+            else { throw TaneError.invalidResponse }
+            readings += try PayloadParsers.parseHistory(data)
+            guard let cursor = page.next_cursor else { return readings }
+            guard seen.insert(cursor.id).inserted else { throw TaneError.invalidResponse }
+            params["p_snapshot_as_of"] = .string(page.snapshot_as_of)
+            params["p_cursor_at"] = .string(cursor.measured_at)
+            params["p_cursor_id"] = .string(cursor.id.uuidString)
+        } while true
+    }
+
     public func unitHealth(unitID: String) async throws -> UnitHealth? {
         try await begin()
         defer { finish() }
@@ -545,7 +578,7 @@ public actor TaneBackend {
                 let formatted = lastFert.observedAt.formatted(date: .abbreviated, time: .shortened)
                 return MascotReply(unitID: unitID, text: "Pemupukan terakhir dalam jurnal tercatat pada \(formatted).", source: "journal")
             }
-            return MascotReply(unitID: unitID, text: "Belum ada catatan pemupukan dalam 31 hari terakhir.", source: "journal")
+            return MascotReply(unitID: unitID, text: "Belum ada pemupukan di catatan jurnal yang dimuat.", source: "journal")
         }
 
         let devicesData = try await rpc("my_device_units")

@@ -55,8 +55,13 @@ struct TaneCareHomeWidget: Widget {
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: CareWidgetProvider()) { entry in
-            CareHomeWidgetView(summary: entry.summary)
-                .widgetURL(entry.summary?.deepLinkURL)
+            if #available(iOS 17.0, *) {
+                CareHomeWidgetView(summary: entry.summary)
+                    .containerBackground(for: .widget) { Color(.systemBackground) }
+                    .widgetURL(entry.summary?.deepLinkURL)
+            } else {
+                CareHomeWidgetView(summary: entry.summary).widgetURL(entry.summary?.deepLinkURL)
+            }
         }
         .configurationDisplayName("Kondisi Kebun Tane")
         .description("Pantau kelembapan dan pot paling butuh perhatian langsung dari Layar Utama.")

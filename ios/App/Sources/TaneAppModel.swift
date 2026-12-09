@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import WidgetKit
+import Combine
 import TaneCore
 
 public enum TaneTab: String, CaseIterable, Identifiable, Sendable {
@@ -86,6 +87,8 @@ public final class TaneAppModel: ObservableObject {
     private var journalSaving = Set<String>()
     private var undoTask: Task<Void, Never>?
 
+    private var observations = Set<AnyCancellable>()
+
     public init() {
         let info = Bundle.main.infoDictionary ?? [:]
         let rawURL = (info["TANE_SUPABASE_URL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -99,6 +102,9 @@ public final class TaneAppModel: ObservableObject {
             self.backend = nil
             self.backendConfigured = false
         }
+        liveActivity.objectWillChange.merge(with: notifications.objectWillChange)
+            .sink { [weak self] _ in self?.objectWillChange.send() }
+            .store(in: &observations)
     }
 
     public var hasSensitiveSecretVisible: Bool {
@@ -302,8 +308,8 @@ public final class TaneAppModel: ObservableObject {
                     route = .deletionPending(deletion)
                     return
                 }
-                if let email = profile?.userID.uuidString,
-                   let cached = OverviewCache.load(for: email) {
+                if let ownerKey = profile?.userID.uuidString,
+                   let cached = OverviewCache.load(for: ownerKey) {
                     snapshot = cached.toSnapshot()
                     cachedAt = cached.savedAt
                 }
@@ -337,33 +343,34 @@ public final class TaneAppModel: ObservableObject {
             await syncLiveActivityIfNeeded()
             return
         }
-        guard let backend else { return }
+        guard let backend, let owner = profile?.userID else { return }
         busy = true
         defer { busy = false }
         do {
-            let owner = profile?.userID
             let fresh = try await backend.loadDashboardSnapshot()
-            guard let owner, profile?.userID == owner, !isDemo else { return }
+            guard profile?.userID == owner, !isDemo else { return }
             snapshot = fresh
             cachedAt = nil
             if !fresh.units.contains(where: { $0.id == selectedUnitID }) {
                 selectedUnitID = fresh.units.first?.id
             }
             errorMessage = nil
-            if let email = profile?.userID.uuidString {
-                OverviewCache.save(CachedOverviewRecord(accountKey: email, snapshot: fresh))
+            if let ownerKey = profile?.userID.uuidString {
+                OverviewCache.save(CachedOverviewRecord(accountKey: ownerKey, snapshot: fresh))
             }
             OverviewCache.saveWidgetSummary(islandSummary)
             WidgetCenter.shared.reloadTimelines(ofKind: "TaneCareHomeWidget")
             await syncLiveActivityIfNeeded()
             await notifications.evaluateAndNotify(snapshot: fresh)
         } catch let err as TaneError {
-            if err == .sessionExpired || err == .signInRequired {
+            guard owner == profile?.userID else { return }
+            if err == .sessionExpired || err == .signInRequired || err == .rejected(code: "unauthorized") {
                 await signOut()
             }
             errorMessage = err.userMessage
         } catch {
-            if cachedAt == nil, let email = profile?.userID.uuidString, let cached = OverviewCache.load(for: email) {
+            guard owner == profile?.userID else { return }
+            if cachedAt == nil, let ownerKey = profile?.userID.uuidString, let cached = OverviewCache.load(for: ownerKey) {
                 snapshot = cached.toSnapshot()
                 cachedAt = cached.savedAt
             }
@@ -613,7 +620,9 @@ public final class TaneAppModel: ObservableObject {
     public func handleDeepLink(_ url: URL) {
         guard url.scheme == "tane", url.host == "pot" else { return }
         let potID = url.path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
-        guard !potID.isEmpty else { return }
+        guard !potID.isEmpty, potID.count <= 64, !potID.contains("/"),
+              url.query == nil, url.fragment == nil,
+              snapshot.units.isEmpty || snapshot.units.contains(where: { $0.id == potID }) else { return }
         selectedTab = .today
         selectedUnitID = potID
         deepLinkPotID = potID

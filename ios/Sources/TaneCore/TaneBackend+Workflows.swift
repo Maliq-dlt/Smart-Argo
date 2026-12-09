@@ -79,7 +79,7 @@ public extension TaneBackend {
         return try PayloadParsers.parseAccountDeletion(data)
     }
 
-    func requestAccountDeletion(reason: String? = nil) async throws -> AccountDeletion? {
+    func requestAccountDeletion() async throws -> AccountDeletion? {
         try await begin()
         defer { finish() }
         _ = try await requireSignedIn()

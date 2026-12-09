@@ -69,13 +69,15 @@ public extension TaneAppModel {
     }
 
     func requestAccountDeletion(password: String, totpCode: String?) async -> Bool {
-        guard let backend else { return false }
+        guard !isDemo, let backend else { return false }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
             if let totpCode { try await backend.verifyCurrentTOTP(totpCode) }
             else { try await backend.reauthenticateCurrentOwner(password: password) }
             if let deletion = try await backend.requestAccountDeletion() {
-                route = .deletionPending(deletion)
+                await signOut()
+                noticeMessage = "Penghapusan dijadwalkan. Masuk kembali untuk memeriksa atau membatalkannya."
+                if route != .welcome { route = .deletionPending(deletion) }
             } else {
                 await signOut()
             }
@@ -358,7 +360,7 @@ public extension TaneAppModel {
     }
 
     func reverifyAndCreateTransfer(productID: String, password: String?, totpCode: String?) async -> Bool {
-        guard let backend else { return false }
+        guard !isDemo, let backend else { return false }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
             if let code = totpCode {
