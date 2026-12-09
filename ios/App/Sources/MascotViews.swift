@@ -394,7 +394,7 @@ enum MascotGeometry {
 }
 
 /// Frame-interpolated Canvas wrapper so facial morphs, caping slides, eye tracking, and blinks ease at 60/120Hz with zero snap.
-private struct AnimatableMascotCanvas: View, Animatable {
+private nonisolated struct AnimatableMascotCanvas: View, Animatable {
     let isRitsu: Bool
     let isDark: Bool
     var pose: MascotPose
@@ -413,7 +413,8 @@ private struct AnimatableMascotCanvas: View, Animatable {
     }
 
     var body: some View {
-        Canvas { ctx, size in
+        Canvas { context, size in
+            var ctx = context
             if isRitsu {
                 MascotGeometry.drawRitsuPose(in: &ctx, size: size, pose: pose, lookX: lookX, lookY: lookY, blink: blink, isDark: isDark)
             } else {

@@ -4,8 +4,10 @@ import TaneCore
 /// Full-bleed Welcome screen: WelcomeGardenView extends smoothly behind Dynamic Island with zero Frame-0 blink.
 public struct WelcomeScreen: View {
     @Environment(\.tanePalette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject var model: TaneAppModel
 
+    @StateObject private var beat = WelcomeBeatModel()
     @State private var showSignIn = false
     @State private var showSignUp = false
 
@@ -17,7 +19,9 @@ public struct WelcomeScreen: View {
         GeometryReader { geo in
             let metrics = IslandMetrics(insets: geo.safeAreaInsets)
             ZStack {
-                WelcomeGardenView()
+                WelcomeGardenView { normX in
+                    beat.lookTowardTap(normalizedX: normX)
+                }
 
                 VStack(spacing: 0) {
                     Spacer().frame(height: metrics.chromeTopInset + 18)
@@ -35,12 +39,16 @@ public struct WelcomeScreen: View {
 
                     Spacer(minLength: 24)
 
-                    // Interactive mascots resting right above the sage hills.
-                    HStack(alignment: .bottom, spacing: 26) {
-                        NagiView(face: .neutral, lookX: 0.35, interactive: true)
-                            .frame(width: 112)
-                        RitsuView(face: .happy, lookX: -0.35, interactive: true)
-                            .frame(width: 82)
+                    // Interactive mascots + blooming WaterSprout resting on the hills (1:1 Android WelcomeBeat).
+                    HStack(alignment: .bottom, spacing: 14) {
+                        NagiView(face: beat.nagiFace, lookX: beat.nagiLook, interactive: true)
+                            .frame(width: 110)
+                        RitsuView(face: beat.ritsuFace, lookX: beat.ritsuLook, interactive: true, onTap: {
+                            beat.requestWatering()
+                        })
+                        .frame(width: 78)
+                        WelcomeWaterSproutView(beat: beat)
+                            .padding(.bottom, 4)
                     }
                     .padding(.bottom, 22)
 
@@ -78,6 +86,9 @@ public struct WelcomeScreen: View {
                     )
                 }
             }
+        }
+        .task(id: reduceMotion) {
+            await beat.runLoop(reduced: reduceMotion)
         }
         .sheet(isPresented: $showSignIn) {
             SignInSheet(model: model)

@@ -63,7 +63,7 @@ private struct TaneRootView: View {
 
             // Opsi 3: Login -> Dashboard frosted morning fog curtain + 8 randomized Nagi & Ritsu mini-gameplays.
             if let playSet = model.loginPlaySet {
-                LoginGardenCurtainView(playSet: playSet) {
+                LoginGardenCurtainView(playSet: playSet, firstName: model.displayName, isDemo: model.isDemo) {
                     model.loginPlaySet = nil
                 }
                 .zIndex(20)
