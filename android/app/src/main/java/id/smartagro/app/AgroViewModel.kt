@@ -129,6 +129,11 @@ class AgroViewModel @JvmOverloads internal constructor(
     var restoringSession by mutableStateOf(config.valid)
         private set
 
+    var overviewLoadingSince by mutableStateOf<Long?>(null)
+        private set
+    private var pendingJob: kotlinx.coroutines.Job? = null
+    private var pendingRequestId: String? = null
+
     init {
         if (config.valid) run {
             try {
@@ -238,8 +243,6 @@ class AgroViewModel @JvmOverloads internal constructor(
         state = state.copy(auth = AuthStep.SignIn, resetCodeRequested = false, message = if (result == PasswordResetResult.PasswordChanged) "Kata sandi diganti. Masuk dengan sandi baru."
             else "Kata sandi diganti. Sesi reset di server akan berakhir sendiri. Masuk dengan sandi baru.")
     }
-    var overviewLoadingSince by mutableStateOf<Long?>(null)
-        private set
 
     private suspend fun load(successMessage: String? = null) {
         overviewLoadingSince = android.os.SystemClock.elapsedRealtime()
@@ -810,10 +813,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         }
     }
 
-    private var pendingJob: kotlinx.coroutines.Job? = null
     private fun careDrafts() = CareDraftStore(getApplication<Application>().getSharedPreferences("pending-journal",0), config.url, requireNotNull(careOwnerId) { "Muat ulang akun sebelum mencatat perawatan." })
-
-    private var pendingRequestId: String? = null
 
     private fun clearPendingCare(id: String?) {
         if (pendingRequestId != id) return
