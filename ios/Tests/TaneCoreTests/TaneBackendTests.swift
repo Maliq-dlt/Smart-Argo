@@ -150,6 +150,9 @@ private final class ContractHTTP: URLProtocol, @unchecked Sendable {
             case "/rest/v1/rpc/read_my_measurement_history":
                 let body = try readBody()
                 let after = body["p_cursor_id"] != nil
+                let from = try XCTUnwrap((body["p_from"] as? String).flatMap(TaneDates.parseISO))
+                let to = try XCTUnwrap((body["p_to"] as? String).flatMap(TaneDates.parseISO))
+                XCTAssertEqual(to.timeIntervalSince(from), 30 * 86_400, accuracy: 0.001)
                 XCTAssertEqual(body["p_limit"] as? Int, 500)
                 if after {
                     XCTAssertEqual(body["p_snapshot_as_of"] as? String, stamp)

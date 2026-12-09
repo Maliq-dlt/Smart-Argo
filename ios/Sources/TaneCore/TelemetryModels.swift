@@ -37,7 +37,7 @@ public enum TaneDates: Sendable {
     }
 
     public static func isoString(_ date: Date) -> String {
-        date.formatted(.iso8601.time(includingFractionalSeconds: true))
+        Date.ISO8601FormatStyle(includingFractionalSeconds: true).format(date)
     }
 
     public static func ianaTimeZoneID(_ zone: TimeZone = .current) -> String {
