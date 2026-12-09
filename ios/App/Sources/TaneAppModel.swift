@@ -251,8 +251,9 @@ public final class TaneAppModel: ObservableObject {
     }
 
     public func signOut() async {
+        var revoked = true
         if !isDemo, let backend {
-            do { try await backend.signOut() }
+            do { revoked = try await backend.signOut() }
             catch { errorMessage = (error as? TaneError)?.userMessage ?? "Gagal keluar dari akun. Coba lagi."; return }
         }
         await liveActivity.endAll()
@@ -267,7 +268,7 @@ public final class TaneAppModel: ObservableObject {
         availableProfiles = []
         recoveryCodeStatus = nil
         selectedTab = .today
-        noticeMessage = nil
+        noticeMessage = revoked ? nil : "Sesi di iPhone sudah ditutup. Server belum mengonfirmasi logout."
         errorMessage = nil
         loginPlaySet = nil
         pendingJournal.removeAll()

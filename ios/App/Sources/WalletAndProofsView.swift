@@ -221,12 +221,24 @@ public struct RewardsWalletView: View {
                         Text("Energi tidak tercatat").tag("energy_missing")
                         Text("Masalah penukaran").tag("redemption_issue")
                     }
-                    TextField(appealKind == "energy_missing" ? "ID bukti energi" : "ID penukaran", text: $appealSubject)
-                        .textInputAutocapitalization(.never)
+                    if appealKind == "redemption_issue", let rows = model.rewardWorkspace?.redemptions, !rows.isEmpty {
+                        Picker("Penukaran", selection: $appealSubject) {
+                            Text("Pilih penukaran").tag("")
+                            ForEach(rows) { r in
+                                Text("\(r.title) · \(r.at.formatted(date: .abbreviated, time: .shortened))").tag(r.id)
+                            }
+                        }
+                    } else {
+                        TextField(appealKind == "energy_missing" ? "ID bukti energi" : "ID penukaran", text: $appealSubject)
+                            .textInputAutocapitalization(.never)
+                    }
                     if let error = model.errorMessage { Text(error) }
                     TextField("Jelaskan kendala (min. 10 karakter)", text: $appealText, axis: .vertical)
                         .lineLimit(3...6)
                 }
+                .onChange(of: appealKind) { _ in appealSubject = ""; appealRequestID = UUID() }
+                .onChange(of: appealSubject) { _ in appealRequestID = UUID() }
+                .onChange(of: appealText) { _ in appealRequestID = UUID() }
                 .navigationTitle("Banding Sinar")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {

@@ -35,6 +35,7 @@ public struct ActivityView: View {
             subtitle: currentUnit?.name ?? "Ringkasan & tren kebun",
             onRefresh: { await model.refreshDashboard(); await loadRange() }
         ) {
+            if let error = model.errorMessage { Text(error).font(TaneType.footnote).foregroundStyle(palette.warn) }
             if model.snapshot.units.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
@@ -351,6 +352,7 @@ public struct AccountView: View {
                 }
 
                 // Appearance selector (Otomatis / Terang / Gelap).
+                if let error = model.errorMessage { Text(error).font(TaneType.footnote).foregroundStyle(palette.warn) }
                 TaneSectionTitle("Tampilan & iPhone")
                 TaneCard {
                     VStack(alignment: .leading, spacing: 10) {

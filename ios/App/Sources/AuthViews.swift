@@ -54,6 +54,9 @@ public struct WelcomeScreen: View {
 
                     // Action deck in comfortable one-handed thumb zone (HIG designing-for-ios.md).
                     VStack(spacing: 11) {
+                        if let notice = model.noticeMessage {
+                            Text(notice).font(TaneType.footnote).foregroundStyle(palette.ink)
+                        }
                         TanePrimaryButton("Masuk", systemImage: "person.fill") {
                             showSignIn = true
                         }

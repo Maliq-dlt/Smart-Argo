@@ -24,8 +24,14 @@ public extension TaneBackend {
         }
         guard (8...256).contains(newPassword.count) else { throw TaneError.invalidCredentials }
         _ = try await client.auth.verifyOTP(email: clean, token: code, type: .recovery)
-        _ = try await client.auth.update(user: UserAttributes(password: newPassword))
-        try? await client.auth.signOut(scope: .local)
+        do {
+            _ = try await client.auth.update(user: UserAttributes(password: newPassword))
+        } catch {
+            try? await client.auth.signOut(scope: .local)
+            throw error
+        }
+        do { try await client.auth.signOut(scope: .local) }
+        catch { guard client.auth.currentSession == nil else { throw error } }
         cachedProfile = nil
         ensuredUserID = nil
     }

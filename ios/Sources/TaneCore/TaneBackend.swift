@@ -240,12 +240,23 @@ public actor TaneBackend {
         return clean
     }
 
-    public func signOut() async throws {
+    /// False when Keychain is clear but the server did not confirm session revocation.
+    @discardableResult
+    public func signOut() async throws -> Bool {
         try await begin()
         defer { finish() }
-        if client.auth.currentSession != nil { try await client.auth.signOut(scope: .local) }
+        var revoked = true
+        if client.auth.currentSession != nil {
+            do { try await client.auth.signOut(scope: .local) }
+            catch {
+                guard client.auth.currentSession == nil else { throw error }
+                revoked = false
+            }
+        }
+        guard client.auth.currentSession == nil else { throw TaneError.sessionStorageUnavailable }
         ensuredUserID = nil
         cachedProfile = nil
+        return revoked
     }
 
     // MARK: - Garden & Dashboard

@@ -72,6 +72,16 @@ final class TaneBackendTests: XCTestCase {
         try await api.signOut()
     }
 
+    func testOfflineLogoutClearsKeychainAndReportsUnconfirmedRevocation() async throws {
+        let url = try XCTUnwrap(URL(string: "https://offline-\(UUID()).example.invalid"))
+        let api = try client(url)
+        _ = try await api.signIn(email: "owner@example.test", password: "fixture", captchaToken: "test-challenge")
+        let revoked = try await api.signOut()
+        XCTAssertFalse(revoked)
+        let state = try await client(url).restoreSession()
+        XCTAssertEqual(state, .signedOut)
+    }
+
     func testTOTPRequiredBeforeReadingGarden() async throws {
         let url = try XCTUnwrap(URL(string: "https://totp-\(UUID()).example.invalid"))
         let api = try client(url)
@@ -188,6 +198,7 @@ private final class ContractHTTP: URLProtocol, @unchecked Sendable {
                                             "code": 1_000_001, "nickname": "Cabai", "planted_on": "2026-01-01", "shared": false]]]
                 }
             case "/auth/v1/logout":
+                if url.host?.hasPrefix("offline-") == true { throw URLError(.notConnectedToInternet) }
                 XCTAssertEqual(url.query, "scope=local")
                 response = [:]
             default: throw URLError(.unsupportedURL)
