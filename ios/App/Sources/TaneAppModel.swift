@@ -80,6 +80,9 @@ public final class TaneAppModel: ObservableObject {
     public let backendConfigured: Bool
     public let turnstileSiteKey: String?
     internal let backend: TaneBackend?
+    private var pendingJournal: [String: (kind: String, note: String, amount: Double?, observed: Date?, id: UUID, at: Date)] = [:]
+    private var pendingCreation: [String: (profile: String, label: String, id: UUID)] = [:]
+    private var journalSaving = Set<String>()
     private var undoTask: Task<Void, Never>?
 
     public init() {
@@ -187,7 +190,7 @@ public final class TaneAppModel: ObservableObject {
         defer { busy = false }
         do {
             let state = try await backend.signUp(email: email, password: password, displayName: name)
-            if case .signedIn = state {
+            if state != .signedOut {
                 await applyAccountState(state, triggerCurtain: true)
                 return false
             }
@@ -239,13 +242,25 @@ public final class TaneAppModel: ObservableObject {
     }
 
     public func signOut() async {
+        if !isDemo, let backend {
+            do { try await backend.signOut() }
+            catch { errorMessage = (error as? TaneError)?.userMessage ?? "Gagal keluar dari akun. Coba lagi."; return }
+        }
         await liveActivity.endAll()
         undoTask?.cancel()
         pendingUndoUnitID = nil
         OverviewCache.clear()
-        if let backend, !isDemo {
-            try? await backend.signOut()
-        }
+        outlookByUnit = [:]
+        risesByUnit = [:]
+        healthByUnit = [:]
+        availableProfiles = []
+        recoveryCodeStatus = nil
+        selectedTab = .today
+        noticeMessage = nil
+        errorMessage = nil
+        loginPlaySet = nil
+        pendingJournal.removeAll()
+        pendingCreation.removeAll()
         profile = nil
         snapshot = DashboardSnapshot()
         histories = [:]
@@ -282,7 +297,7 @@ public final class TaneAppModel: ObservableObject {
                     route = .deletionPending(deletion)
                     return
                 }
-                if let email = profile?.email, !email.isEmpty,
+                if let email = profile?.userID.uuidString,
                    let cached = OverviewCache.load(for: email) {
                     snapshot = cached.toSnapshot()
                     cachedAt = cached.savedAt
@@ -320,14 +335,16 @@ public final class TaneAppModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
+            let owner = profile?.userID
             let fresh = try await backend.loadDashboardSnapshot()
+            guard let owner, profile?.userID == owner, !isDemo else { return }
             snapshot = fresh
             cachedAt = nil
-            if selectedUnitID == nil {
+            if !fresh.units.contains(where: { $0.id == selectedUnitID }) {
                 selectedUnitID = fresh.units.first?.id
             }
             errorMessage = nil
-            if let email = profile?.email, !email.isEmpty {
+            if let email = profile?.userID.uuidString {
                 OverviewCache.save(CachedOverviewRecord(accountKey: email, snapshot: fresh))
             }
             OverviewCache.saveWidgetSummary(islandSummary)
@@ -339,7 +356,7 @@ public final class TaneAppModel: ObservableObject {
             }
             errorMessage = err.userMessage
         } catch {
-            if cachedAt == nil, let email = profile?.email, let cached = OverviewCache.load(for: email) {
+            if cachedAt == nil, let email = profile?.userID.uuidString, let cached = OverviewCache.load(for: email) {
                 snapshot = cached.toSnapshot()
                 cachedAt = cached.savedAt
             }
@@ -349,33 +366,41 @@ public final class TaneAppModel: ObservableObject {
 
     public func loadUnitDetails(unitID: String) async {
         selectedUnitID = unitID
-        if isDemo { return }
-        guard let backend else { return }
+        guard !isDemo, let backend, let owner = profile?.userID else { return }
         do {
-            histories[unitID] = try await backend.unitMeasurements(unitID: unitID)
-            if let outlook = try await backend.wateringOutlook(unitID: unitID) {
-                outlookByUnit[unitID] = outlook
-            }
-            risesByUnit[unitID] = try await backend.unloggedRises(unitID: unitID)
-            if let health = try await backend.unitHealth(unitID: unitID) {
-                healthByUnit[unitID] = health
-            }
-            journalByUnit[unitID] = try await backend.readCareJournal(unitID: unitID)
+            let history = try await backend.unitMeasurements(unitID: unitID)
+            guard profile?.userID == owner, !Task.isCancelled else { return }
+            histories[unitID] = history
+            let entries = try await backend.readCareJournal(unitID: unitID)
+            guard profile?.userID == owner, !Task.isCancelled else { return }
+            journalByUnit[unitID] = entries
+            let outlook = try await backend.wateringOutlook(unitID: unitID)
+            let rises = try await backend.unloggedRises(unitID: unitID)
+            let health = try await backend.unitHealth(unitID: unitID)
+            guard profile?.userID == owner, !Task.isCancelled else { return }
+            outlookByUnit[unitID] = outlook
+            risesByUnit[unitID] = rises
+            healthByUnit[unitID] = health
         } catch {
-            // Keep cached overview readings visible if secondary telemetry calls fail.
+            guard profile?.userID == owner, !Task.isCancelled else { return }
+            errorMessage = (error as? TaneError)?.userMessage ?? "Sebagian data pot gagal dimuat."
         }
     }
 
     // MARK: - Care Actions
 
-    public func recordWateringWithUndo(unitID: String) {
-        undoTask?.cancel()
+    public func recordWateringWithUndo(unitID: String, amountML: Double) {
+        guard pendingUndoUnitID == nil else { errorMessage = "Selesaikan atau urungkan catatan siram sebelumnya."; return }
+        let observed = Date()
         pendingUndoUnitID = unitID
         TaneHaptics.success()
 
-        if isDemo {
-            let entry = CareJournalEntry(id: UUID().uuidString, kind: "watering", note: "Dicatat dari Hari ini", observedAt: Date())
-            journalByUnit[unitID, default: []].insert(entry, at: 0)
+        undoTask = Task {
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled else { return }
+            pendingUndoUnitID = nil
+            guard await appendCareNote(unitID: unitID, kind: "watering", note: "", amountML: amountML, observedAt: observed) else { return }
+            if isDemo {
             // Bump demo moisture slightly for immediate fluid feedback.
             var updatedOverviews = snapshot.overviews
             if let idx = updatedOverviews.firstIndex(where: { $0.id == unitID }) {
@@ -393,18 +418,10 @@ public final class TaneAppModel: ObservableObject {
                     demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
                 )
             }
-        }
-
-        undoTask = Task {
-            try? await Task.sleep(for: .seconds(5))
-            guard !Task.isCancelled else { return }
-            if !isDemo, let backend {
-                try? await backend.appendCareJournal(unitID: unitID, kind: "watering", note: nil)
-                await refreshDashboard()
-            } else {
                 await syncLiveActivityIfNeeded()
+            } else {
+                await refreshDashboard()
             }
-            pendingUndoUnitID = nil
         }
     }
 
@@ -415,30 +432,51 @@ public final class TaneAppModel: ObservableObject {
         TaneHaptics.tick()
     }
 
-    public func appendCareNote(unitID: String, kind: String, note: String) async {
-        if isDemo {
-            let entry = CareJournalEntry(id: UUID().uuidString, kind: kind, note: note.isEmpty ? nil : note, observedAt: Date())
-            journalByUnit[unitID, default: []].insert(entry, at: 0)
-            TaneHaptics.success()
-            return
+    @discardableResult
+    public func appendCareNote(unitID: String, kind: String, note: String, amountML: Double? = nil, observedAt: Date? = nil) async -> Bool {
+        guard journalSaving.insert(unitID).inserted else { return false }
+        defer { journalSaving.remove(unitID) }
+        let clean = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        let wireKind = kind == "pruning" ? "note" : (kind == "observation" ? "inspection" : kind)
+        let notes = kind == "pruning" ? (clean.isEmpty ? "Pangkas" : "Pangkas: " + clean) : clean
+        guard kind != "watering" || (amountML.map { $0 > 0 && $0 <= 100000 } == true) else {
+            errorMessage = "Masukkan jumlah air dalam mL (maksimal 100.000)."
+            return false
         }
-        guard let backend else { return }
-        do {
-            try await backend.appendCareJournal(unitID: unitID, kind: kind, note: note)
-            journalByUnit[unitID] = try await backend.readCareJournal(unitID: unitID)
+        if isDemo {
+            journalByUnit[unitID, default: []].insert(CareJournalEntry(id: UUID().uuidString, kind: kind,
+                note: clean.isEmpty ? nil : clean, observedAt: observedAt ?? Date(), amountML: amountML), at: 0)
             TaneHaptics.success()
-        } catch let err as TaneError {
-            errorMessage = err.userMessage
+            return true
+        }
+        guard let backend, let owner = profile?.userID else { return false }
+        let previous = pendingJournal[unitID]
+        if previous?.kind != wireKind || previous?.note != notes || previous?.amount != amountML || previous?.observed != observedAt {
+            pendingJournal[unitID] = (wireKind, notes, amountML, observedAt, UUID(), observedAt ?? Date())
+        }
+        guard let request = pendingJournal[unitID] else { return false }
+        do {
+            let entry = try await backend.appendCareJournal(unitID: unitID, kind: wireKind, note: notes,
+                amountML: amountML, requestID: request.id, observedAt: request.at)
+            guard profile?.userID == owner else { return false }
+            pendingJournal[unitID] = nil
+            journalByUnit[unitID]?.removeAll { $0.id == entry.id }
+            journalByUnit[unitID, default: []].insert(entry, at: 0)
+            errorMessage = nil
+            TaneHaptics.success()
+            return true
         } catch {
-            errorMessage = "Catatan gagal disimpan."
+            errorMessage = (error as? TaneError)?.userMessage ?? "Catatan gagal disimpan."
+            return false
         }
     }
 
     public func dismissRise(unitID: String, rise: WateringRise) async {
-        risesByUnit[unitID]?.removeAll { $0.id == rise.id }
         if !isDemo, let backend {
-            try? await backend.dismissRise(unitID: unitID, from: rise.from, to: rise.to)
+            do { try await backend.dismissRise(unitID: unitID, from: rise.from, to: rise.to) }
+            catch { errorMessage = "Gagal mengabaikan kenaikan kelembapan."; return }
         }
+        risesByUnit[unitID]?.removeAll { $0.id == rise.id }
         TaneHaptics.tick()
     }
 
@@ -498,7 +536,11 @@ public final class TaneAppModel: ObservableObject {
         busy = true
         defer { busy = false }
         do {
-            _ = try await backend.createSensorUnit(productID: productID, profileVersionID: profileID, label: label)
+            let prior = pendingCreation[productID]
+            let id = prior?.label == label && prior?.profile == profileID ? (prior?.id ?? UUID()) : UUID()
+            pendingCreation[productID] = (profileID, label, id)
+            _ = try await backend.createSensorUnit(productID: productID, profileVersionID: profileID, label: label, requestID: id)
+            pendingCreation[productID] = nil
             await refreshDashboard()
             TaneHaptics.success()
             return true
@@ -529,7 +571,11 @@ public final class TaneAppModel: ObservableObject {
     }
 
     public func updateAlertPreferences(emailEnabled: Bool, kinds: Set<String>) async {
-        let next = AlertPreferences(emailEnabled: emailEnabled, kinds: kinds)
+        var next = AlertPreferences(emailEnabled: emailEnabled, kinds: kinds)
+        if !isDemo, let backend {
+            do { next = try await backend.setAlertPreferences(emailEnabled: emailEnabled, kinds: kinds) }
+            catch { errorMessage = "Preferensi peringatan gagal disimpan."; return }
+        }
         snapshot = DashboardSnapshot(
             garden: snapshot.garden, products: snapshot.products, units: snapshot.units,
             overviews: snapshot.overviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
@@ -537,9 +583,6 @@ public final class TaneAppModel: ObservableObject {
             alertPreferences: next, demo: snapshot.demo, demoAdvice: snapshot.demoAdvice,
             demoScenarios: snapshot.demoScenarios, fetchedAt: snapshot.fetchedAt
         )
-        if !isDemo, let backend {
-            _ = try? await backend.setAlertPreferences(emailEnabled: emailEnabled, kinds: kinds)
-        }
         TaneHaptics.tick()
     }
 

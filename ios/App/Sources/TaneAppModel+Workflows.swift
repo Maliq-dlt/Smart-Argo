@@ -47,10 +47,11 @@ public extension TaneAppModel {
     // MARK: - Profile Avatar & Deletion
 
     func uploadAvatar(_ jpeg: Data) async {
-        avatarData = jpeg
-        guard !isDemo, let backend else { TaneHaptics.success(); return }
+        if isDemo { avatarData = jpeg; return }
+        guard let backend else { return }
         do {
             try await backend.setAvatar(jpegData: jpeg)
+            avatarData = jpeg
             TaneHaptics.success()
         } catch let err as TaneError {
             errorMessage = err.userMessage
@@ -60,9 +61,10 @@ public extension TaneAppModel {
     }
 
     func clearAvatar() async {
+        if !isDemo, let backend {
+            do { try await backend.clearAvatar() } catch { errorMessage = "Gagal menghapus foto profil."; return }
+        }
         avatarData = nil
-        guard !isDemo, let backend else { TaneHaptics.tick(); return }
-        try? await backend.clearAvatar()
         TaneHaptics.tick()
     }
 
@@ -173,7 +175,7 @@ public extension TaneAppModel {
         }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
-            try await backend.addSite(name: name, kind: kind, placement: placement)
+            try await backend.addSite(name: name, kind: kind == "pot" ? "pot" : "garden", placement: placement, zones: kind == "pot" ? [] : [name])
             await refreshDashboard()
             TaneHaptics.success()
             return true
@@ -242,7 +244,7 @@ public extension TaneAppModel {
             await loadOwnedUnitsWorkspace()
             await refreshDashboard()
             TaneHaptics.success()
-        } catch let err as TaneError { errorMessage = err.userMessage } catch {}
+        } catch let err as TaneError { errorMessage = err.userMessage } catch { errorMessage = "Permintaan gagal. Coba lagi." }
     }
 
     func archiveUnit(unitID: String) async {
@@ -252,7 +254,7 @@ public extension TaneAppModel {
             await loadOwnedUnitsWorkspace()
             await refreshDashboard()
             TaneHaptics.tick()
-        } catch let err as TaneError { errorMessage = err.userMessage } catch {}
+        } catch let err as TaneError { errorMessage = err.userMessage } catch { errorMessage = "Permintaan gagal. Coba lagi." }
     }
 
     func restoreUnit(unitID: String) async {
@@ -262,7 +264,7 @@ public extension TaneAppModel {
             await loadOwnedUnitsWorkspace()
             await refreshDashboard()
             TaneHaptics.success()
-        } catch let err as TaneError { errorMessage = err.userMessage } catch {}
+        } catch let err as TaneError { errorMessage = err.userMessage } catch { errorMessage = "Permintaan gagal. Coba lagi." }
     }
 
     func placeDevice(deviceID: String, unitID: String?) async {
@@ -272,7 +274,7 @@ public extension TaneAppModel {
             await loadOwnedUnitsWorkspace()
             await refreshDashboard()
             TaneHaptics.success()
-        } catch let err as TaneError { errorMessage = err.userMessage } catch {}
+        } catch let err as TaneError { errorMessage = err.userMessage } catch { errorMessage = "Permintaan gagal. Coba lagi." }
     }
 
     func loadPublishedProfileDetails(versionID: String) async -> PublishedProfileDetails? {
@@ -359,7 +361,7 @@ public extension TaneAppModel {
         busy = true; errorMessage = nil; defer { busy = false }
         do {
             if let code = totpCode {
-                _ = try await backend.verifyTOTP(code)
+                try await backend.verifyCurrentTOTP(code)
             } else if let pass = password {
                 try await backend.reauthenticateCurrentOwner(password: pass)
             }
@@ -381,7 +383,7 @@ public extension TaneAppModel {
 
     func cancelProductTransfer(productID: String) async {
         guard !isDemo, let backend else { return }
-        try? await backend.cancelTransferOffer(productID: productID)
+        do { try await backend.cancelTransferOffer(productID: productID) } catch { errorMessage = "Gagal membatalkan transfer."; return }
         activeTransferOffer = nil
         activeTransferProductID = nil
         TaneHaptics.tick()
@@ -449,21 +451,24 @@ public extension TaneAppModel {
 
     func cancelRedemption(id: String) async {
         guard !isDemo, let backend else { return }
-        try? await backend.cancelRedemption(redemptionID: id)
+        do { try await backend.cancelRedemption(redemptionID: id) } catch { errorMessage = "Gagal membatalkan penukaran."; return }
         await loadRewardsWorkspace()
         await refreshDashboard()
         TaneHaptics.tick()
     }
 
-    func submitRewardAppeal(kind: String, statement: String) async {
-        guard !isDemo, let backend else { return }
+    func submitRewardAppeal(kind: String, statement: String, subjectID: String, requestID: UUID) async -> Bool {
+        guard !isDemo, let backend, !busy else { return false }
+        busy = true
+        defer { busy = false }
         do {
-            try await backend.openRewardAppeal(kind: kind, statement: statement)
+            try await backend.openRewardAppeal(kind: kind, statement: statement, subjectID: subjectID, requestID: requestID)
             noticeMessage = "Banding Sinar berhasil dikirim."
-            TaneHaptics.success()
-        } catch let err as TaneError {
-            errorMessage = err.userMessage
-        } catch {}
+            return true
+        } catch {
+            errorMessage = (error as? TaneError)?.userMessage ?? "Gagal mengirim banding."
+            return false
+        }
     }
 
     func loadChainProofs() async {

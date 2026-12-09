@@ -161,8 +161,8 @@ public actor TaneBackend {
     // MARK: - Auth
 
     public func signIn(email: String, password: String, captchaToken: String? = nil) async throws -> AccountState {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard email.contains("@"), email.utf8.count <= 320, !password.isEmpty, password.count <= 256 else {
             throw TaneError.invalidCredentials
@@ -174,8 +174,8 @@ public actor TaneBackend {
     }
 
     public func signUp(email: String, password: String, displayName: String? = nil, captchaToken: String? = nil) async throws -> AccountState {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cleanEmail.contains("@"), cleanEmail.utf8.count <= 320, password.count >= 8, password.count <= 256 else {
             throw TaneError.invalidCredentials
@@ -198,8 +198,8 @@ public actor TaneBackend {
     }
 
     public func verifySignupOTP(email: String, code: String) async throws -> AccountState {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let cleanEmail = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cleanEmail.contains("@"), code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
             throw TaneError.invalidCode
@@ -210,14 +210,14 @@ public actor TaneBackend {
     }
 
     public func restoreSession() async throws -> AccountState {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         return try await verifiedState()
     }
 
     public func verifyTOTP(_ code: String) async throws -> AccountState {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else { throw TaneError.invalidCode }
         guard case let .needsTOTP(factorID) = try await verifiedState() else { throw TaneError.verificationRequired }
         try await client.auth.mfa.challengeAndVerify(params: .init(factorId: factorID, code: code))
@@ -225,8 +225,8 @@ public actor TaneBackend {
     }
 
     public func updateDisplayName(_ raw: String) async throws -> String {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: \.isWhitespace)
             .joined(separator: " ")
@@ -240,18 +240,18 @@ public actor TaneBackend {
     }
 
     public func signOut() async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
+        if client.auth.currentSession != nil { try await client.auth.signOut(scope: .local) }
         ensuredUserID = nil
         cachedProfile = nil
-        try await client.auth.signOut(scope: .local)
     }
 
     // MARK: - Garden & Dashboard
 
     public func garden() async throws -> Garden {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let userID = try await requireSignedIn()
         try await ensureAccountOnce(for: userID)
         return try JSONDecoder().decode(Garden.self, from: await rpc("my_garden"))
@@ -260,8 +260,8 @@ public actor TaneBackend {
     /// Loads the full owner dashboard snapshot matching Android's startup & pull-to-refresh flow.
     /// Optional newer RPCs degrade cleanly on HTTP 404 / `PGRST202` without failing the whole screen.
     public func loadDashboardSnapshot(energyDays: Int = 7) async throws -> DashboardSnapshot {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let userID = try await requireSignedIn()
         try await ensureAccountOnce(for: userID)
 
@@ -325,17 +325,17 @@ public actor TaneBackend {
     // MARK: - Unit Telemetry, Care & Agronomy
 
     public func unitMeasurements(unitID: String, limit: Int = 120) async throws -> [SensorReading] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_unit_id: String; let p_limit: Int }
-        let data = try await rpc("unit_measurements", params: Params(p_unit_id: unitID, p_limit: max(1, min(120, limit))))
-        return try PayloadParsers.parseHistory(data)
+        struct Params: Encodable, Sendable { let p_unit_id: String }
+        let data = try await rpc("unit_measurements", params: Params(p_unit_id: unitID))
+        return Array(try PayloadParsers.parseHistory(data).prefix(max(1, min(120, limit))))
     }
 
     public func unitHealth(unitID: String) async throws -> UnitHealth? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String }
         guard let data = try await optionalRPC("my_unit_health", params: Params(p_unit_id: unitID)) else { return nil }
@@ -343,19 +343,19 @@ public actor TaneBackend {
     }
 
     public func wateringOutlook(unitID: String) async throws -> WateringOutlook? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_unit_id: String; let p_tz: String }
-        guard let data = try await optionalRPC("my_watering_outlook", params: Params(p_unit_id: unitID, p_tz: TaneDates.ianaTimeZoneID())) else {
+        struct Params: Encodable, Sendable { let p_unit_id: String; let p_timezone: String }
+        guard let data = try await optionalRPC("my_watering_outlook", params: Params(p_unit_id: unitID, p_timezone: TaneDates.ianaTimeZoneID())) else {
             return nil
         }
         return try PayloadParsers.parseWateringOutlook(data)
     }
 
     public func unloggedRises(unitID: String) async throws -> [WateringRise] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String }
         guard let data = try await optionalRPC("my_unlogged_rises", params: Params(p_unit_id: unitID)) else { return [] }
@@ -363,37 +363,40 @@ public actor TaneBackend {
     }
 
     public func dismissRise(unitID: String, from: Date, to: Date) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_unit_id: String; let p_from: String; let p_to: String }
-        _ = try await rpc("dismiss_my_rise", params: Params(p_unit_id: unitID, p_from: TaneDates.isoString(from), p_to: TaneDates.isoString(to)))
+        struct Params: Encodable, Sendable { let p_unit_id: String; let p_at: String }
+        _ = try await rpc("dismiss_my_rise", params: Params(p_unit_id: unitID, p_at: TaneDates.isoString(to)))
     }
 
-    public func appendCareJournal(unitID: String, kind: String, note: String? = nil) async throws {
-        try begin()
-        defer { busy = false }
+    public func appendCareJournal(unitID: String, kind: String, note: String? = nil, amountML: Double? = nil,
+                                  requestID: UUID = UUID(), observedAt: Date = Date()) async throws -> CareJournalEntry {
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable {
             let p_request_id: String
             let p_unit_id: String
             let p_kind: String
-            let p_note: String?
+            let p_notes: String
+            let p_amount_ml: Double?
             let p_observed_at: String
         }
         let cleanNote = note?.trimmingCharacters(in: .whitespacesAndNewlines)
-        _ = try await rpc("append_my_care_journal", params: Params(
-            p_request_id: UUID().uuidString.lowercased(),
+        let data = try await rpc("append_my_care_journal", params: Params(
+            p_request_id: requestID.uuidString,
             p_unit_id: unitID,
             p_kind: kind,
-            p_note: cleanNote?.isEmpty == true ? nil : cleanNote,
-            p_observed_at: TaneDates.isoString(Date())
+            p_notes: cleanNote ?? "", p_amount_ml: amountML,
+            p_observed_at: TaneDates.isoString(observedAt)
         ))
+        return try PayloadParsers.parseJournalReceipt(data, unitID: unitID)
     }
 
     public func readCareJournal(unitID: String, limit: Int = 50) async throws -> [CareJournalEntry] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String; let p_limit: Int }
         let data = try await rpc("read_my_care_journal", params: Params(p_unit_id: unitID, p_limit: max(1, min(100, limit))))
@@ -401,8 +404,8 @@ public actor TaneBackend {
     }
 
     public func setAlertPreferences(emailEnabled: Bool, kinds: Set<String>) async throws -> AlertPreferences {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_email_enabled: Bool; let p_kinds: [String] }
         let data = try await rpc("set_my_alert_preferences", params: Params(p_email_enabled: emailEnabled, p_kinds: Array(kinds).sorted()))
@@ -411,29 +414,27 @@ public actor TaneBackend {
 
     // MARK: - Garden Sites, Units & Agronomy Profiles
 
-    public func addSite(name: String, kind: String, placement: String, latitude: Double? = nil, longitude: Double? = nil) async throws {
-        try begin()
-        defer { busy = false }
+    public func addSite(name: String, kind: String, placement: String, latitude: Double? = nil, longitude: Double? = nil, zones: [String] = [], requestID: UUID = UUID()) async throws {
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable {
-            let p_name: String; let p_kind: String; let p_placement: String
-            let p_latitude: Double?; let p_longitude: Double?
-        }
-        _ = try await rpc("add_my_site", params: Params(
-            p_name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-            p_kind: kind,
-            p_placement: placement,
-            p_latitude: latitude,
-            p_longitude: longitude
-        ))
+        let params: [String: AnyJSON] = [
+            "p_request_id": .string(requestID.uuidString), "p_kind": .string(kind),
+            "p_name": .string(name.trimmingCharacters(in: .whitespacesAndNewlines)),
+            "p_placement": .string(placement), "p_zones": .array(zones.map { .string($0) }),
+            "p_latitude": latitude.map { .double($0) } ?? .null,
+            "p_longitude": longitude.map { .double($0) } ?? .null
+        ]
+        _ = try await rpc("add_my_site", params: params)
     }
 
-    public func plantInSlot(slotID: String, speciesID: Int, nickname: String) async throws {
-        try begin()
-        defer { busy = false }
+    public func plantInSlot(slotID: String, speciesID: Int, nickname: String, plantedOn: Date = Date(), requestID: UUID = UUID()) async throws {
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_slot_id: String; let p_species_id: Int; let p_nickname: String }
+        struct Params: Encodable, Sendable { let p_request_id: UUID; let p_planted_on: String; let p_slot_id: String; let p_species_id: Int; let p_nickname: String }
         _ = try await rpc("plant_in_my_slot", params: Params(
+            p_request_id: requestID, p_planted_on: TaneDates.localDay(plantedOn),
             p_slot_id: slotID,
             p_species_id: speciesID,
             p_nickname: nickname.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -441,31 +442,31 @@ public actor TaneBackend {
     }
 
     public func publishedUnitProfiles() async throws -> [PublishedUnitProfile] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         return try PayloadParsers.parsePublishedProfiles(await rpc("published_profile_versions"))
     }
 
     public func publishedProfileDetails(versionID: String) async throws -> PublishedProfileDetails {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_version_id: String }
         return try PayloadParsers.parsePublishedProfileDetails(await rpc("published_profile_details", params: Params(p_version_id: versionID)))
     }
 
     public func assignUnitProfile(unitID: String, profileVersionID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String; let p_profile_version_id: String }
         _ = try await rpc("assign_unit_profile", params: Params(p_unit_id: unitID, p_profile_version_id: profileVersionID))
     }
 
-    public func createSensorUnit(productID: String, profileVersionID: String, label: String) async throws -> String {
-        try begin()
-        defer { busy = false }
+    public func createSensorUnit(productID: String, profileVersionID: String, label: String, requestID: UUID = UUID()) async throws -> String {
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         let clean = label.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !clean.isEmpty, clean.count <= 120 else { throw TaneError.rejected(code: "invalid_label") }
@@ -473,7 +474,7 @@ public actor TaneBackend {
             let p_request_id: String; let p_product_id: String; let p_profile_version_id: String; let p_label: String
         }
         let data = try await rpc("create_my_unit_once", params: Params(
-            p_request_id: UUID().uuidString.lowercased(),
+            p_request_id: requestID.uuidString,
             p_product_id: productID,
             p_profile_version_id: profileVersionID,
             p_label: clean
@@ -485,16 +486,16 @@ public actor TaneBackend {
     }
 
     public func renameUnit(unitID: String, label: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String; let p_label: String }
         _ = try await rpc("rename_my_unit", params: Params(p_unit_id: unitID, p_label: label.trimmingCharacters(in: .whitespacesAndNewlines)))
     }
 
     public func placeDevice(deviceID: String, unitID: String?) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable {
             let p_device_id: String
@@ -517,8 +518,8 @@ public actor TaneBackend {
     // MARK: - Edge Functions (Weather & Mascot Explanation)
 
     public func weatherForecast(latitude: Double, longitude: Double) async throws -> WeatherSnapshot {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         guard latitude.isFinite, longitude.isFinite, (-90.0...90.0).contains(latitude), (-180.0...180.0).contains(longitude) else {
             throw TaneError.rejected(code: "invalid_coordinates")
         }
@@ -529,8 +530,8 @@ public actor TaneBackend {
     }
 
     public func askMascot(unitID: String, question: String) async throws -> MascotReply {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let clean = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard (1...500).contains(clean.count) else { throw TaneError.rejected(code: "invalid_question") }
         _ = try await requireSignedIn()
@@ -566,14 +567,28 @@ public actor TaneBackend {
             "question": clean,
         ]
         let responseData = try await edgeFunction("unit-explanation", body: body, timeout: 45)
-        return try PayloadParsers.parseExplanation(responseData, unitID: unitID)
+        return try PayloadParsers.parseExplanation(responseData, unitID: unitID, deviceID: deviceID)
     }
 
     // MARK: - Internal Helpers
 
-    internal func begin() throws {
-        guard !busy else { throw TaneError.operationInProgress }
-        busy = true
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    internal func begin() async throws {
+        let owner = client.auth.currentSession?.user.id
+        if busy {
+            await withCheckedContinuation { waiters.append($0) }
+        } else {
+            busy = true
+        }
+        guard !Task.isCancelled, owner == client.auth.currentSession?.user.id else {
+            finish()
+            throw CancellationError()
+        }
+    }
+
+    internal func finish() {
+        if waiters.isEmpty { busy = false } else { waiters.removeFirst().resume() }
     }
 
     internal func requireSignedIn() async throws -> UUID {

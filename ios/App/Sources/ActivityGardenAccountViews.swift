@@ -40,7 +40,6 @@ public struct ActivityView: View {
                             Button {
                                 TaneHaptics.tick()
                                 activeUnitID = u.id
-                                Task { await model.loadUnitDetails(unitID: u.id) }
                             } label: {
                                 Text(u.name)
                                     .font(TaneType.footnote.weight(.semibold))
@@ -161,12 +160,7 @@ public struct ActivityView: View {
                                         .foregroundStyle(palette.secondary)
                                 }
                                 Spacer()
-                                Button("Catat siram") {
-                                    Task {
-                                        await model.appendCareNote(unitID: unit.id, kind: "watering", note: "Terkonfirmasi dari kenaikan sensor")
-                                        await model.dismissRise(unitID: unit.id, rise: rise)
-                                    }
-                                }
+                                WateringButton(model: model, unitID: unit.id, rise: rise)
                                 .font(TaneType.caption.weight(.semibold))
                                 .foregroundStyle(palette.onTint)
                                 .padding(.horizontal, 12)
@@ -219,6 +213,9 @@ public struct ActivityView: View {
                         .foregroundStyle(palette.secondary)
                 }
             }
+        }
+        .task(id: currentUnit?.id) {
+            if let id = currentUnit?.id { await model.loadUnitDetails(unitID: id) }
         }
         .sheet(isPresented: $showAskRitsu) {
             if let uid = currentUnit?.id {

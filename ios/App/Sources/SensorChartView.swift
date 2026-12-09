@@ -80,7 +80,7 @@ public struct SensorChartView: View {
                     let yMax = min(sensor.validRange.upperBound, hiVal + pad)
                     let ySpan = max(1.0, yMax - yMin)
 
-                    func point(for reading: SensorReading) -> CGPoint {
+                    let point: (SensorReading) -> CGPoint = { reading in
                         let x = CGFloat((reading.at.timeIntervalSince1970 - minT) / (maxT - minT)) * geo.size.width
                         let y = geo.size.height - CGFloat(((reading.value ?? yMin) - yMin) / ySpan) * geo.size.height
                         return CGPoint(x: x, y: y)
@@ -107,13 +107,13 @@ public struct SensorChartView: View {
                         // Discontinuous telemetry segments.
                         for seg in segments where !seg.isEmpty {
                             if seg.count == 1 {
-                                let p = point(for: seg[0])
+                                let p = point(seg[0])
                                 ctx.fill(Path(ellipseIn: CGRect(x: p.x - 3, y: p.y - 3, width: 6, height: 6)), with: .color(lineColor))
                                 continue
                             }
                             var path = Path()
                             for (i, item) in seg.enumerated() {
-                                let pt = point(for: item)
+                                let pt = point(item)
                                 if i == 0 { path.move(to: pt) } else { path.addLine(to: pt) }
                             }
                             ctx.stroke(path, with: .color(lineColor), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
@@ -121,7 +121,7 @@ public struct SensorChartView: View {
 
                         // Active scrub reticle.
                         if let scrubbed = scrubbedReading {
-                            let pt = point(for: scrubbed)
+                            let pt = point(scrubbed)
                             var vLine = Path()
                             vLine.move(to: CGPoint(x: pt.x, y: 0))
                             vLine.addLine(to: CGPoint(x: pt.x, y: size.height))

@@ -225,7 +225,7 @@ public struct DeviceSetupSheet: View {
         req.timeoutInterval = 8
         req.setValue("application/x-www-form-urlencoded; charset=UTF-8", forHTTPHeaderField: "Content-Type")
         req.setValue("1", forHTTPHeaderField: "X-Smart-Agro-Setup")
-        req.httpBody = Data("step=\(stepName)".utf8)
+        req.httpBody = Data("point=\(stepName)".utf8)
 
         do {
             let (data, resp) = try await URLSession.shared.data(for: req)
@@ -235,7 +235,13 @@ public struct DeviceSetupSheet: View {
                 TaneHaptics.error()
                 return false
             }
-            statusNote = "Kalibrasi \(stepName) tersimpan di alat."
+            guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  reply["ok"] as? Bool == true, let saved = reply["saved"] as? Bool,
+                  saved || ["dry", "ph4"].contains(stepName) else {
+                errorMessage = "Alat belum mengonfirmasi pasangan titik kalibrasi."
+                return false
+            }
+            statusNote = saved ? "Kalibrasi tersimpan di alat." : "Titik pertama diterima. Lanjutkan ke titik kedua."
             TaneHaptics.success()
             return true
         } catch {

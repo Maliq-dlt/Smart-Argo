@@ -11,6 +11,8 @@ public struct RewardsWalletView: View {
     @State private var otpCode = ""
     @State private var showAppealSheet = false
     @State private var appealText = ""
+    @State private var appealSubject = ""
+    @State private var appealRequestID = UUID()
     @State private var appealKind = "energy_missing"
 
     public init(model: TaneAppModel) { self.model = model }
@@ -219,6 +221,9 @@ public struct RewardsWalletView: View {
                         Text("Energi tidak tercatat").tag("energy_missing")
                         Text("Masalah penukaran").tag("redemption_issue")
                     }
+                    TextField(appealKind == "energy_missing" ? "ID bukti energi" : "ID penukaran", text: $appealSubject)
+                        .textInputAutocapitalization(.never)
+                    if let error = model.errorMessage { Text(error) }
                     TextField("Jelaskan kendala (min. 10 karakter)", text: $appealText, axis: .vertical)
                         .lineLimit(3...6)
                 }
@@ -229,12 +234,14 @@ public struct RewardsWalletView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Kirim") {
                             Task {
-                                await model.submitRewardAppeal(kind: appealKind, statement: appealText)
+                                guard await model.submitRewardAppeal(kind: appealKind, statement: appealText, subjectID: appealSubject, requestID: appealRequestID) else { return }
+                                appealSubject = ""
+                                appealRequestID = UUID()
                                 appealText = ""
                                 showAppealSheet = false
                             }
                         }
-                        .disabled(appealText.trimmingCharacters(in: .whitespaces).count < 10)
+                        .disabled(model.busy || UUID(uuidString: appealSubject) == nil || appealText.trimmingCharacters(in: .whitespaces).count < 10)
                     }
                 }
             }
@@ -251,9 +258,9 @@ public struct ChainProofsView: View {
     public init(model: TaneAppModel) { self.model = model }
 
     public var body: some View {
-        IslandAwareScrollScaffold(title: "Bukti Integritas", subtitle: "Hash Merkle telemetri & energi") {
+        IslandAwareScrollScaffold(title: "Bukti Integritas", subtitle: "Bukti kepemilikan produk") {
             TaneCard {
-                Text("Telemetri perangkat ditandatangani Ed25519 dan diringkas berkala menjadi root Merkle untuk audit terbuka.")
+                Text("Setiap bukti memuat hash artefak dan status pencatatan klaim, transfer, atau pemulihan produk.")
                     .font(TaneType.footnote)
                     .foregroundStyle(palette.secondary)
             }

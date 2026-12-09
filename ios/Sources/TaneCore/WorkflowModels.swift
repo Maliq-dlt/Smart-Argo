@@ -495,6 +495,7 @@ public extension PayloadParsers {
         }
         guard (obj["ok"] as? Bool) == true else { throw TaneError.rejected(code: (obj["code"] as? String) ?? "unknown") }
         guard let req = obj["deletion"] as? [String: Any] ?? (obj["requested_at"] != nil ? obj : nil),
+              req["pending"] as? Bool == true,
               let reqStr = req["requested_at"] as? String,
               let purgeStr = req["purge_after"] as? String,
               let requestedAt = TaneDates.parseISO(reqStr),
@@ -627,16 +628,16 @@ public extension PayloadParsers {
         let redemptions: [Redemption] = ((obj["redemptions"] as? [[String: Any]]) ?? []).compactMap { row in
             guard let id = row["id"] as? String,
                   let title = row["title"] as? String,
-                  let pts = row["points"] as? Int ?? row["point_cost"] as? Int,
+                  let pts = row["reserved_points"] as? Int,
                   let status = row["status"] as? String,
                   let atStr = (row["created_at"] as? String) ?? (row["requested_at"] as? String),
                   let at = TaneDates.parseISO(atStr)
             else { return nil }
-            return Redemption(id: id, title: title, points: pts, status: status, at: at, reference: row["reference"] as? String, reason: row["reason"] as? String)
+            return Redemption(id: id, title: title, points: pts, status: status, at: at, reference: row["fulfillment_reference"] as? String, reason: row["compensation_reason"] as? String)
         }
         let ledger: [LedgerEntry] = ((obj["ledger"] as? [[String: Any]]) ?? []).compactMap { row in
             guard let id = row["id"] as? String,
-                  let pts = row["points"] as? Int,
+                  let pts = row["signed_points"] as? Int,
                   let atStr = row["created_at"] as? String,
                   let at = TaneDates.parseISO(atStr)
             else { return nil }
@@ -651,16 +652,17 @@ public extension PayloadParsers {
         else { throw TaneError.invalidResponse }
         let rows = (obj["proofs"] as? [[String: Any]]) ?? []
         return rows.compactMap { row in
-            guard let id = row["id"] as? String,
-                  let root = (row["merkle_root"] as? String) ?? (row["root_hash"] as? String),
+            guard let id = row["event_key"] as? String,
+                  let root = row["artifact_sha256"] as? String,
+                  let kind = row["kind"] as? String, let status = row["status"] as? String,
                   let atStr = row["created_at"] as? String,
                   let at = TaneDates.parseISO(atStr)
             else { return nil }
             return ChainProof(
                 id: id,
-                batchKind: (row["batch_kind"] as? String) ?? "energy",
+                batchKind: kind,
                 rootHash: root,
-                status: (row["status"] as? String) ?? "anchored",
+                status: status,
                 createdAt: at
             )
         }
@@ -670,15 +672,12 @@ public extension PayloadParsers {
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               (obj["ok"] as? Bool) == true
         else { throw TaneError.invalidResponse }
-        let count = (obj["count"] as? Int) ?? (obj["sample_count"] as? Int) ?? 0
-        guard count > 0 else { return nil }
-        return CommunityKnowledge(
-            speciesID: speciesID,
-            sampleCount: count,
-            medianIntervalDays: obj["watering_interval_days"] as? Double ?? obj["median_interval_days"] as? Double,
-            moistureLow: obj["moisture_low"] as? Double,
-            moistureHigh: obj["moisture_high"] as? Double,
-            zone: obj["zone"] as? String
-        )
+        guard let zones = obj["zones"] as? [[String: Any]], obj["species_id"] as? Int == speciesID else { throw TaneError.invalidResponse }
+        guard let zone = zones.max(by: { ($0["cycles"] as? Int ?? 0) < ($1["cycles"] as? Int ?? 0) }),
+              let count = zone["cycles"] as? Int, count > 0 else { return nil }
+        let moisture = zone["moisture"] as? [String: Any]
+        return CommunityKnowledge(speciesID: speciesID, sampleCount: count,
+            medianIntervalDays: (zone["watering_interval_days"] as? [String: Any])?["median"] as? Double,
+            moistureLow: moisture?["low"] as? Double, moistureHigh: moisture?["high"] as? Double, zone: zone["zone"] as? String)
     }
 }

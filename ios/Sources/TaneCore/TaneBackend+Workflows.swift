@@ -8,16 +8,16 @@ public extension TaneBackend {
     // MARK: - Password Reset & Step-Up Re-Auth
 
     func requestPasswordReset(email: String, captchaToken: String? = nil) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.contains("@"), clean.utf8.count <= 320 else { throw TaneError.invalidCredentials }
         try await client.auth.resetPasswordForEmail(clean, captchaToken: captchaToken)
     }
 
     func verifyResetOTPAndSetPassword(email: String, code: String, newPassword: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let clean = email.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.contains("@"), code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else {
             throw TaneError.invalidCode
@@ -32,8 +32,8 @@ public extension TaneBackend {
 
     /// Re-verifies current owner password (used for step-up transfer & account deletion when MFA is off).
     func reauthenticateCurrentOwner(password: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let email = cachedProfile?.email, !email.isEmpty else { throw TaneError.invalidSession }
         guard !password.isEmpty, password.count <= 256 else { throw TaneError.invalidCredentials }
@@ -44,53 +44,52 @@ public extension TaneBackend {
     // MARK: - Profile Avatar & Account Deletion
 
     func myAvatar() async throws -> Data? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let data = try await optionalRPC("my_avatar"),
               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let b64 = obj["avatar_base64"] as? String ?? (obj["avatar"] as? [String: Any])?["data_base64"] as? String,
+              let b64 = obj["avatar_base64"] as? String ?? (obj["avatar"] as? [String: Any])?["data"] as? String,
               !b64.isEmpty
         else { return nil }
         return Data(base64Encoded: b64)
     }
 
     func setAvatar(jpegData: Data) async throws {
-        try begin()
-        defer { busy = false }
-        guard jpegData.count <= 512_000 else { throw TaneError.rejected(code: "avatar_too_large") }
+        try await begin()
+        defer { finish() }
+        guard jpegData.count <= 262_144 else { throw TaneError.rejected(code: "avatar_too_large") }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_content_type: String; let p_data_base64: String }
-        _ = try await rpc("set_my_avatar", params: Params(p_content_type: "image/jpeg", p_data_base64: jpegData.base64EncodedString()))
+        struct Params: Encodable, Sendable { let p_mime: String; let p_data: String }
+        _ = try await rpc("set_my_avatar", params: Params(p_mime: "image/jpeg", p_data: jpegData.base64EncodedString()))
     }
 
     func clearAvatar() async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         _ = try await rpc("clear_my_avatar")
     }
 
     func myAccountDeletion() async throws -> AccountDeletion? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let data = try await optionalRPC("my_account_deletion") else { return nil }
         return try PayloadParsers.parseAccountDeletion(data)
     }
 
     func requestAccountDeletion(reason: String? = nil) async throws -> AccountDeletion? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_reason: String? }
-        let data = try await rpc("request_account_deletion", params: Params(p_reason: reason?.trimmingCharacters(in: .whitespacesAndNewlines)))
+        let data = try await rpc("request_account_deletion")
         return try PayloadParsers.parseAccountDeletion(data)
     }
 
     func cancelAccountDeletion() async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         _ = try await rpc("cancel_account_deletion")
     }
@@ -98,16 +97,27 @@ public extension TaneBackend {
     // MARK: - Security, TOTP Enrollment & Recovery Codes
 
     func securityWorkspace() async throws -> AccountSecurity {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         let data = try await rpc("security_workspace")
         return try PayloadParsers.parseAccountSecurity(data)
     }
 
+    func verifyCurrentTOTP(_ code: String) async throws {
+        try await begin()
+        defer { finish() }
+        guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else { throw TaneError.invalidCode }
+        let user = try await client.auth.user()
+        guard let factor = user.factors?.first(where: { $0.status == .verified && $0.factorType == "totp" }) else {
+            throw TaneError.verificationRequired
+        }
+        try await client.auth.mfa.challengeAndVerify(params: .init(factorId: factor.id, code: code))
+    }
+
     func enrollTOTP(friendlyName: String = "Tane iPhone") async throws -> TotpEnrollment {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         let session = try await client.auth.session
         var request = URLRequest(url: baseURL.appendingPathComponent("auth/v1/factors"))
@@ -133,16 +143,16 @@ public extension TaneBackend {
     }
 
     func verifyTOTPEnrollment(factorID: String, code: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         guard code.utf8.count == 6, code.utf8.allSatisfy({ (48...57).contains($0) }) else { throw TaneError.invalidCode }
         _ = try await requireSignedIn()
         try await client.auth.mfa.challengeAndVerify(params: .init(factorId: factorID, code: code))
     }
 
     func createRecoveryCodes() async throws -> [String] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         let data = try await rpc("create_my_recovery_codes")
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -152,8 +162,8 @@ public extension TaneBackend {
     }
 
     func recoveryCodesStatus() async throws -> RecoveryCodeStatus? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let data = try await optionalRPC("my_recovery_codes_status") else { return nil }
         return try PayloadParsers.parseRecoveryCodeStatus(data)
@@ -168,8 +178,8 @@ public extension TaneBackend {
         newNickname: String,
         onDateSQL: String
     ) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         guard ["berhasil", "gagal", "dihentikan"].contains(outcome) else { throw TaneError.rejected(code: "invalid_outcome") }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable {
@@ -177,7 +187,7 @@ public extension TaneBackend {
             let p_slot_id: String
             let p_outcome: String
             let p_species_id: Int
-            let p_planted_on: String
+            let p_on: String
             let p_nickname: String
         }
         _ = try await rpc("switch_my_plant", params: Params(
@@ -185,22 +195,22 @@ public extension TaneBackend {
             p_slot_id: slotID,
             p_outcome: outcome,
             p_species_id: newSpeciesID,
-            p_planted_on: onDateSQL,
+            p_on: onDateSQL,
             p_nickname: newNickname.trimmingCharacters(in: .whitespacesAndNewlines)
         ))
     }
 
     func setSlotSharing(slotID: String, share: Bool) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_slot_id: String; let p_share: Bool }
         _ = try await rpc("set_slot_sharing", params: Params(p_slot_id: slotID, p_share: share))
     }
 
     func shareCycle(cycleID: String, wateringIntervalDays: Double, moistureLow: Double, moistureHigh: Double) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable {
             let p_request_id: String
@@ -219,16 +229,16 @@ public extension TaneBackend {
     }
 
     func unshareCycle(cycleID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_cycle_id: String }
         _ = try await rpc("unshare_my_cycle", params: Params(p_cycle_id: cycleID))
     }
 
     func communityKnowledge(speciesID: Int) async throws -> CommunityKnowledge? {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_species_id: Int }
         guard let data = try await optionalRPC("community_knowledge", params: Params(p_species_id: speciesID)) else { return nil }
@@ -238,31 +248,31 @@ public extension TaneBackend {
     // MARK: - Owned Units Lifecycle, Product Claim, Transfer & Recovery
 
     func ownedUnitsWorkspace() async throws -> OwnedUnitsWorkspace {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         return try PayloadParsers.parseOwnedUnitsWorkspace(await rpc("my_units"))
     }
 
     func archiveUnit(unitID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String }
         _ = try await rpc("archive_my_unit", params: Params(p_unit_id: unitID))
     }
 
     func restoreUnit(unitID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String }
         _ = try await rpc("restore_my_unit", params: Params(p_unit_id: unitID))
     }
 
     func unitHistory(unitID: String) async throws -> [UnitLifecycleEvent] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_unit_id: String }
         let data = try await rpc("my_unit_history", params: Params(p_unit_id: unitID))
@@ -279,8 +289,8 @@ public extension TaneBackend {
     }
 
     func productPublicStatus(serial: String) async throws -> ProductPublicStatus {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_serial: String }
         let data = try await rpc("product_public_status", params: Params(p_serial: serial.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
@@ -288,8 +298,8 @@ public extension TaneBackend {
     }
 
     func issueActivationNonce(serial: String) async throws -> ActivationChallenge {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_serial: String }
         let data = try await rpc("issue_activation_nonce", params: Params(p_serial: serial.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()))
@@ -303,8 +313,8 @@ public extension TaneBackend {
     }
 
     func claimProduct(nonceID: String, sealedCode: String, signature: String) async throws -> OwnershipReceipt {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         let body: [String: Any] = [
             "nonce_id": nonceID,
@@ -319,8 +329,8 @@ public extension TaneBackend {
     }
 
     func createTransferOffer(productID: String) async throws -> TransferOffer {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_product_id: String }
         let data = try await rpc("create_transfer_offer", params: Params(p_product_id: productID))
@@ -334,16 +344,16 @@ public extension TaneBackend {
     }
 
     func cancelTransferOffer(productID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_product_id: String }
         _ = try await rpc("cancel_transfer_offer", params: Params(p_product_id: productID))
     }
 
     func acceptTransfer(serial: String, code: String) async throws -> OwnershipReceipt {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let cleanCode = code.uppercased().replacingOccurrences(of: " ", with: "").replacingOccurrences(of: "-", with: "")
         guard cleanCode.count == 32 else { throw TaneError.rejected(code: "invalid_transfer_code") }
         _ = try await requireSignedIn()
@@ -356,8 +366,8 @@ public extension TaneBackend {
     }
 
     func openOwnershipRecovery(serial: String, statement: String, evidence: [RecoveryEvidence]) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         let cleanStmt = statement.trimmingCharacters(in: .whitespacesAndNewlines)
         guard cleanStmt.count >= 20, cleanStmt.count <= 2000 else { throw TaneError.rejected(code: "statement_too_short") }
         guard !evidence.isEmpty else { throw TaneError.rejected(code: "evidence_required") }
@@ -378,8 +388,8 @@ public extension TaneBackend {
     }
 
     func ownershipRecoveries() async throws -> [OwnershipRecovery] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let data = try await optionalRPC("my_ownership_recoveries"),
               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -398,8 +408,8 @@ public extension TaneBackend {
     }
 
     func withdrawOwnershipRecovery(caseID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_case_id: String }
         _ = try await rpc("withdraw_ownership_recovery", params: Params(p_case_id: caseID))
@@ -408,15 +418,15 @@ public extension TaneBackend {
     // MARK: - Rewards, Appeals & Chain Proofs
 
     func rewardsWorkspace() async throws -> RewardWorkspace {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         return try PayloadParsers.parseRewardsWorkspace(await rpc("reward_workspace"))
     }
 
     func reserveReward(itemID: String, otp: String? = nil) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_item_id: String; let p_request_id: String }
         let params = Params(p_item_id: itemID, p_request_id: UUID().uuidString.lowercased())
@@ -437,36 +447,33 @@ public extension TaneBackend {
     }
 
     func cancelRedemption(redemptionID: String) async throws {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         struct Params: Encodable, Sendable { let p_id: String }
         _ = try await rpc("cancel_my_redemption", params: Params(p_id: redemptionID))
     }
 
-    func openRewardAppeal(kind: String, statement: String, redemptionID: String? = nil) async throws {
-        try begin()
-        defer { busy = false }
+    func openRewardAppeal(kind: String, statement: String, subjectID: String, requestID: UUID) async throws {
+        try await begin()
+        defer { finish() }
         let clean = statement.trimmingCharacters(in: .whitespacesAndNewlines)
         guard clean.count >= 10 else { throw TaneError.rejected(code: "statement_too_short") }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable {
-            let p_request_id: String
-            let p_kind: String
-            let p_statement: String
-            let p_redemption_id: String?
+        guard let subjectID = UUID(uuidString: subjectID), ["energy_missing", "redemption_issue"].contains(kind) else {
+            throw TaneError.rejected(code: "invalid_subject")
         }
-        _ = try await rpc("open_reward_appeal", params: Params(
-            p_request_id: UUID().uuidString.lowercased(),
-            p_kind: kind,
-            p_statement: clean,
-            p_redemption_id: redemptionID
-        ))
+        let params: [String: AnyJSON] = [
+            "p_request_id": .string(requestID.uuidString), "p_statement": .string(clean),
+            "p_energy_window_id": kind == "energy_missing" ? .string(subjectID.uuidString) : .null,
+            "p_redemption_id": kind == "redemption_issue" ? .string(subjectID.uuidString) : .null
+        ]
+        _ = try await rpc("open_reward_appeal", params: params)
     }
 
     func rewardCases() async throws -> [RewardCase] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let data = try await optionalRPC("my_reward_cases"),
               let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
@@ -485,8 +492,8 @@ public extension TaneBackend {
     }
 
     func chainProofs() async throws -> [ChainProof] {
-        try begin()
-        defer { busy = false }
+        try await begin()
+        defer { finish() }
         _ = try await requireSignedIn()
         guard let data = try await optionalRPC("my_chain_proofs") else { return [] }
         return try PayloadParsers.parseChainProofs(data)

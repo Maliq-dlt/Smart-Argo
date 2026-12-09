@@ -480,9 +480,7 @@ public struct HomeView: View {
                         model.undoPendingWatering()
                     }
                 } else if pot.attention == .needsWater {
-                    TanePrimaryButton("Sudah disiram", systemImage: "drop.fill") {
-                        model.recordWateringWithUndo(unitID: pot.id)
-                    }
+                    WateringButton(model: model, unitID: pot.id)
                 } else {
                     TaneSoftButton("Tanya Nagi", systemImage: "bubble.left.and.bubble.right") {
                         askingUnitID = pot.id
@@ -536,6 +534,7 @@ public struct PotDetailView: View {
     @State private var weather: WeatherSnapshot?
     @State private var noteText = ""
     @State private var noteKind = "watering"
+    @State private var waterML: Double?
 
     public init(model: TaneAppModel, unitID: String) {
         self.model = model
@@ -665,9 +664,7 @@ public struct PotDetailView: View {
 
                                 // Actions.
                                 HStack(spacing: 10) {
-                                    TanePrimaryButton("Sudah disiram", systemImage: "drop.fill") {
-                                        model.recordWateringWithUndo(unitID: unitID)
-                                    }
+                                    WateringButton(model: model, unitID: unitID)
                                     TaneSoftButton("Tanya Nagi", systemImage: "bubble.left.and.bubble.right") {
                                         showAskSheet = true
                                     }
@@ -774,6 +771,10 @@ public struct PotDetailView: View {
                         Text("Pangkas").tag("pruning")
                         Text("Pengamatan").tag("observation")
                     }
+                    if noteKind == "watering" {
+                        TextField("Jumlah air (mL)", value: $waterML, format: .number).keyboardType(.decimalPad)
+                    }
+                    if let message = model.errorMessage { Text(message) }
                     TextField("Catatan singkat (opsional)", text: $noteText, axis: .vertical)
                         .lineLimit(3...6)
                 }
@@ -784,7 +785,8 @@ public struct PotDetailView: View {
                     ToolbarItem(placement: .confirmationAction) {
                         Button("Simpan") {
                             Task {
-                                await model.appendCareNote(unitID: unitID, kind: noteKind, note: noteText)
+                                guard await model.appendCareNote(unitID: unitID, kind: noteKind, note: noteText, amountML: noteKind == "watering" ? waterML : nil) else { return }
+                                waterML = nil
                                 noteText = ""
                                 showNoteSheet = false
                             }
@@ -847,5 +849,41 @@ public struct PotDetailView: View {
                 .foregroundStyle(palette.tertiary)
         }
         .padding(.vertical, 4)
+    }
+}
+
+struct WateringButton: View {
+    @ObservedObject var model: TaneAppModel
+    let unitID: String
+    var rise: WateringRise? = nil
+    @State private var showingAmount = false
+    @State private var volume: Double?
+
+    var body: some View {
+        Group {
+            if model.pendingUndoUnitID == unitID && rise == nil {
+                TaneSoftButton("Urungkan siram", systemImage: "arrow.uturn.backward") { model.undoPendingWatering() }
+            } else if rise != nil {
+                Button("Catat siram") { showingAmount = true }
+            } else {
+                TanePrimaryButton("Sudah disiram", systemImage: "drop.fill") { showingAmount = true }
+            }
+        }
+        .alert("Jumlah air yang diberikan", isPresented: $showingAmount) {
+            TextField("Jumlah air (mL)", value: $volume, format: .number).keyboardType(.decimalPad)
+            Button("Batal", role: .cancel) {}
+            Button("Catat") {
+                guard let ml = volume else { return }
+                if let rise {
+                    Task {
+                        if await model.appendCareNote(unitID: unitID, kind: "watering", note: "Terkonfirmasi dari kenaikan sensor",
+                                                      amountML: ml, observedAt: rise.to) {
+                            model.risesByUnit[unitID]?.removeAll { $0.id == rise.id }
+                        }
+                    }
+                } else { model.recordWateringWithUndo(unitID: unitID, amountML: ml) }
+                volume = nil
+            }.disabled(volume.map { $0 > 0 && $0 <= 100000 } != true)
+        }
     }
 }

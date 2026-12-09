@@ -33,8 +33,15 @@ public enum TaneDates: Sendable {
         return components.date
     }
 
+    public static func localDay(_ date: Date) -> String {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = .current
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year!, c.month!, c.day!)
+    }
+
     public static func isoString(_ date: Date) -> String {
-        date.formatted(.iso8601)
+        date.formatted(.iso8601.time(includingFractionalSeconds: true))
     }
 
     public static func ianaTimeZoneID(_ zone: TimeZone = .current) -> String {
@@ -492,7 +499,10 @@ public struct CareJournalEntry: Identifiable, Equatable, Codable, Sendable {
     public let note: String?
     public let observedAt: Date
 
-    public init(id: String, kind: String, note: String?, observedAt: Date) {
+    public let amountML: Double?
+
+    public init(id: String, kind: String, note: String?, observedAt: Date, amountML: Double? = nil) {
+        self.amountML = amountML
         self.id = id
         self.kind = kind
         self.note = note
@@ -504,7 +514,8 @@ public struct CareJournalEntry: Identifiable, Equatable, Codable, Sendable {
         case "watering": return "Siram"
         case "fertilizing": return "Pupuk"
         case "pruning": return "Pangkas"
-        case "observation": return "Catatan"
+        case "observation", "inspection": return "Pengamatan"
+        case "note": return "Catatan"
         default: return kind.capitalized
         }
     }
@@ -524,8 +535,8 @@ public struct MascotReply: Equatable, Sendable {
     public var sourceLabel: String {
         switch source {
         case "journal": return "Dari jurnal perawatan 31 hari"
-        case "ai_and_rules", "ai": return "Berdasarkan data pot & penjelasan AI"
-        case "rules", "rules_only": return "Berdasarkan data sensor & aturan Tane"
+        case "ai_and_rules", "ai", "ai_explained": return "Berdasarkan data pot & penjelasan AI"
+        case "rules", "rules_only", "rule_fallback": return "Berdasarkan data sensor & aturan Tane"
         case "demo": return "Data latihan offline"
         default: return "Berdasarkan data pot"
         }

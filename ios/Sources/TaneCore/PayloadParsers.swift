@@ -30,20 +30,13 @@ public enum PayloadParsers: Sendable {
     }
 
     private static func doubleVal(_ raw: Any?) -> Double? {
-        if let d = raw as? Double, d.isFinite { return d }
-        if let i = raw as? Int { return Double(i) }
-        if let n = raw as? NSNumber {
-            // Reject booleans masquerading as NSNumber.
-            if CFGetTypeID(n) == CFBooleanGetTypeID() { return nil }
-            let d = n.doubleValue
-            return d.isFinite ? d : nil
-        }
-        return nil
+        guard let n = raw as? NSNumber, CFGetTypeID(n) != CFBooleanGetTypeID(), n.doubleValue.isFinite else { return nil }
+        return n.doubleValue
     }
 
     private static func intVal(_ raw: Any?) -> Int? {
         guard let d = doubleVal(raw), d == floor(d) else { return nil }
-        return Int(d)
+        return Int(exactly: d)
     }
 
     private static func dateVal(_ obj: [String: Any], _ key: String) -> Date? {
@@ -150,8 +143,8 @@ public enum PayloadParsers: Sendable {
         try requireOK(obj)
         guard let rows = obj["readings"] as? [[String: Any]] else { throw TaneError.invalidResponse }
         return rows.compactMap { row in
-            let source = (row["source"] as? String) ?? "device"
-            let clock = (row["clock_status"] as? String) ?? "synced"
+            let source = row["source"] as? String
+            guard let clock = row["clock_status"] as? String else { return nil }
             guard source == "device", ["synced", "unsynced"].contains(clock) else { return nil }
             return parseReading(row)
         }
@@ -371,14 +364,20 @@ public enum PayloadParsers: Sendable {
     public static func parseCareJournal(_ data: Data) throws -> [CareJournalEntry] {
         let obj = try rootObject(data)
         try requireOK(obj)
-        let rows = (obj["entries"] as? [[String: Any]]) ?? []
-        return rows.compactMap { row in
-            guard let id = optionalString(row, "id", max: 64),
-                  let kind = optionalString(row, "kind", max: 40),
-                  let at = dateVal(row, "observed_at")
-            else { return nil }
-            return CareJournalEntry(id: id, kind: kind, note: optionalString(row, "note", max: 500), observedAt: at)
-        }
+        guard let rows = obj["entries"] as? [[String: Any]] else { throw TaneError.invalidResponse }
+        return try rows.map(parseJournalEntry)
+    }
+
+    static func parseJournalReceipt(_ data: Data, unitID: String) throws -> CareJournalEntry {
+        let obj = try rootObject(data)
+        guard let row = obj["entry"] as? [String: Any], row["unit_id"] as? String == unitID.lowercased() else { throw TaneError.invalidResponse }
+        return try parseJournalEntry(row)
+    }
+
+    private static func parseJournalEntry(_ row: [String: Any]) throws -> CareJournalEntry {
+        guard let at = dateVal(row, "observed_at") else { throw TaneError.invalidResponse }
+        return CareJournalEntry(id: try nonEmptyString(row, "id"), kind: try nonEmptyString(row, "kind"),
+                                note: optionalString(row, "notes", max: 2000), observedAt: at, amountML: doubleVal(row["amount_ml"]))
     }
 
     public static func parseWeather(_ data: Data) throws -> WeatherSnapshot {
@@ -386,7 +385,7 @@ public enum PayloadParsers: Sendable {
         try requireOK(obj)
         guard let w = obj["weather"] as? [String: Any],
               let cond = optionalString(w, "condition", max: 80),
-              let temp = doubleVal(w["temperature_c"]) ?? doubleVal(w["temp_c"])
+              let temp = doubleVal(w["tempC"]), (-100...70).contains(temp)
         else { throw TaneError.invalidResponse }
         return WeatherSnapshot(
             condition: cond,
@@ -395,16 +394,18 @@ public enum PayloadParsers: Sendable {
         )
     }
 
-    public static func parseExplanation(_ data: Data, unitID: String) throws -> MascotReply {
+    public static func parseExplanation(_ data: Data, unitID: String, deviceID: String? = nil) throws -> MascotReply {
         let obj = try rootObject(data)
         try requireOK(obj)
-        guard let snap = obj["snapshot"] as? [String: Any] else { throw TaneError.invalidResponse }
-        let ai = snap["ai_explanation"] as? [String: Any] ?? snap["ai"] as? [String: Any]
-        let text = optionalString(ai ?? [:], "answer", max: 2000)
+        guard let snap = obj["snapshot"] as? [String: Any],
+              let evidence = snap["evidence_ref"] as? [String: Any], evidence["unit_id"] as? String == unitID,
+              deviceID == nil || evidence["device_id"] as? String == deviceID,
+              let decision = snap["decision_payload"] as? [String: Any] else { throw TaneError.invalidResponse }
+        let source = try nonEmptyString(decision, "source_mode")
+        let ai = source == "ai_explained" ? decision["ai"] as? [String: Any] : nil
+        let text = try optionalString(ai ?? [:], "answer", max: 1000)
             ?? optionalString(ai ?? [:], "explanation", max: 2000)
-            ?? optionalString(snap, "explanation", max: 2000)
-            ?? "Data unit sudah diperiksa."
-        let source = optionalString(snap, "source_mode", max: 40) ?? "rules_only"
+            ?? nonEmptyString(decision, "explanation", max: 8000)
         return MascotReply(unitID: unitID, text: text, source: source)
     }
 }
