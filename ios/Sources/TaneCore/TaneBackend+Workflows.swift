@@ -37,13 +37,13 @@ public extension TaneBackend {
     }
 
     /// Re-verifies current owner password (used for step-up transfer & account deletion when MFA is off).
-    func reauthenticateCurrentOwner(password: String) async throws {
+    func reauthenticateCurrentOwner(password: String, captchaToken: String? = nil) async throws {
         try await begin()
         defer { finish() }
         _ = try await requireSignedIn()
         guard let email = cachedProfile?.email, !email.isEmpty else { throw TaneError.invalidSession }
         guard !password.isEmpty, password.count <= 256 else { throw TaneError.invalidCredentials }
-        let session = try await client.auth.signIn(email: email, password: password)
+        let session = try await client.auth.signIn(email: email, password: password, captchaToken: captchaToken)
         guard session.user.id == cachedProfile?.userID else { throw TaneError.invalidSession }
     }
 

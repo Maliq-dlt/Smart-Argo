@@ -68,12 +68,12 @@ public extension TaneAppModel {
         TaneHaptics.tick()
     }
 
-    func requestAccountDeletion(password: String, totpCode: String?) async -> Bool {
+    func requestAccountDeletion(password: String, totpCode: String?, captchaToken: String? = nil) async -> Bool {
         guard !isDemo, let backend else { return false }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
             if let totpCode { try await backend.verifyCurrentTOTP(totpCode) }
-            else { try await backend.reauthenticateCurrentOwner(password: password) }
+            else { try await backend.reauthenticateCurrentOwner(password: password, captchaToken: captchaToken) }
             if let deletion = try await backend.requestAccountDeletion() {
                 await signOut()
                 noticeMessage = "Penghapusan dijadwalkan. Masuk kembali untuk memeriksa atau membatalkannya."
@@ -359,15 +359,15 @@ public extension TaneAppModel {
         }
     }
 
-    func reverifyAndCreateTransfer(productID: String, password: String?, totpCode: String?) async -> Bool {
+    func reverifyAndCreateTransfer(productID: String, password: String?, totpCode: String?, captchaToken: String? = nil) async -> Bool {
         guard !isDemo, let backend else { return false }
         busy = true; errorMessage = nil; defer { busy = false }
         do {
             if let code = totpCode {
                 try await backend.verifyCurrentTOTP(code)
             } else if let pass = password {
-                try await backend.reauthenticateCurrentOwner(password: pass)
-            }
+                try await backend.reauthenticateCurrentOwner(password: pass, captchaToken: captchaToken)
+            } else { throw TaneError.invalidCredentials }
             let offer = try await backend.createTransferOffer(productID: productID)
             activeTransferOffer = offer
             activeTransferProductID = productID

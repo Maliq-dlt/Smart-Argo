@@ -416,7 +416,15 @@ private struct TransferReauthSheet: View {
     @State private var password = ""
     @State private var totpCode = ""
 
+    @State private var showChallenge = false
     private var needsTOTP: Bool { model.accountSecurity?.mfaEnabled == true }
+
+    private func submit(_ token: String?) {
+        Task {
+            _ = await model.reverifyAndCreateTransfer(productID: productID, password: needsTOTP ? nil : password,
+                                                      totpCode: needsTOTP ? totpCode : nil, captchaToken: token)
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -435,20 +443,20 @@ private struct TransferReauthSheet: View {
                         .padding(14).background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
 
+                if let error = model.errorMessage { Text(error).foregroundStyle(palette.warn) }
                 TanePrimaryButton("Verifikasi & buat transfer", disabled: (needsTOTP ? totpCode.count != 6 : password.isEmpty) || model.busy) {
-                    Task {
-                        let ok = await model.reverifyAndCreateTransfer(
-                            productID: productID,
-                            password: needsTOTP ? nil : password,
-                            totpCode: needsTOTP ? totpCode : nil
-                        )
-                        if ok { dismiss() }
-                    }
+                    if !needsTOTP && model.turnstileSiteKey != nil { showChallenge = true }
+                    else { submit(nil) }
                 }
                 Spacer()
             }
             .padding(20)
             .background(palette.canvas.ignoresSafeArea())
+            .sheet(isPresented: $showChallenge) {
+                if let key = model.turnstileSiteKey {
+                    TurnstileChallengeSheet(siteKey: key, actionName: "login") { submit($0) }
+                }
+            }
             .navigationTitle("Verifikasi transfer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

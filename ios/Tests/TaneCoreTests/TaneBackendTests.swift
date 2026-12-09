@@ -36,6 +36,7 @@ final class TaneBackendTests: XCTestCase {
         let reopened = try client(url)
         let restored = try await reopened.restoreSession()
         XCTAssertEqual(restored, signedIn)
+        try await reopened.reauthenticateCurrentOwner(password: "step-up", captchaToken: "fresh-challenge")
         let garden = try await reopened.garden()
         XCTAssertEqual(garden.sites.first?.id, garden.slots.first?.siteID)
         XCTAssertEqual(garden.slots.first?.id, garden.cycles.first?.slotID)
@@ -137,7 +138,8 @@ private final class ContractHTTP: URLProtocol, @unchecked Sendable {
                 XCTAssertEqual(request.httpMethod, "POST")
                 XCTAssertEqual(url.query, "grant_type=password")
                 let body = try readBody()
-                XCTAssertEqual((body["gotrue_meta_security"] as? [String: String])?["captcha_token"], "test-challenge")
+                let expected = body["password"] as? String == "step-up" ? "fresh-challenge" : "test-challenge"
+                XCTAssertEqual((body["gotrue_meta_security"] as? [String: String])?["captcha_token"], expected)
                 response = session("aal1")
             case "/auth/v1/user": response = user
             case "/auth/v1/factors/\(Self.factor)/challenge":

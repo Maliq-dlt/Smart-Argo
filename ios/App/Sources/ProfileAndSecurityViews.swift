@@ -129,6 +129,14 @@ private struct DeleteAccountSheet: View {
     @State private var password = ""
     @State private var code = ""
     @State private var confirmed = false
+    @State private var showChallenge = false
+
+    private func submit(_ token: String?) {
+        Task {
+            let ok = await model.requestAccountDeletion(password: password, totpCode: model.accountSecurity?.mfaEnabled == true ? code : nil, captchaToken: token)
+            if ok { dismiss() }
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -145,15 +153,18 @@ private struct DeleteAccountSheet: View {
                 }
                 Section {
                     Button("Jadwalkan penghapusan akun", role: .destructive) {
-                        Task {
-                            let ok = await model.requestAccountDeletion(password: password, totpCode: model.accountSecurity?.mfaEnabled == true ? code : nil)
-                            if ok { dismiss() }
-                        }
+                        if model.accountSecurity?.mfaEnabled == false && model.turnstileSiteKey != nil { showChallenge = true }
+                        else { submit(nil) }
                     }
                     .disabled(!confirmed || model.accountSecurity == nil || (model.accountSecurity?.mfaEnabled == true ? code.count != 6 : password.isEmpty) || model.busy)
                 }
             }
             .task { await model.loadSecurityWorkspace() }
+            .sheet(isPresented: $showChallenge) {
+                if let key = model.turnstileSiteKey {
+                    TurnstileChallengeSheet(siteKey: key, actionName: "login") { submit($0) }
+                }
+            }
             .navigationTitle("Hapus akun")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
