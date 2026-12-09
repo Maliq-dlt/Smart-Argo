@@ -760,3 +760,18 @@ private fun sentTo(before: String, email: String, after: String) =
     val uri = LocalUriHandler.current
     PlainButton("Atur ulang lewat website", { uri.openUri(WEB + "#masuk") }, Modifier.padding(top = 2.dp), enabled = enabled)
 }
+
+@Composable
+internal fun ReverifyButton(label: String, mfa: Boolean, busy: Boolean, password: String, code: String, verify: (String?) -> Unit) {
+    val siteKey = BuildConfig.TURNSTILE_SITE_KEY.trim()
+    val needsCaptcha = !mfa && siteKey.isNotEmpty()
+    var token by remember(mfa) { mutableStateOf<String?>(null) }
+    var reset by remember { mutableIntStateOf(0) }
+    if (needsCaptcha) TurnstileChallenge(siteKey, "signin", reset, { token = it }, Modifier.padding(horizontal = 16.dp))
+    PrimaryButton(if (busy) "Memeriksa…" else label, {
+        verify(if (needsCaptcha) token else null)
+        if (needsCaptcha) { token = null; reset++ }
+    }, Modifier.padding(16.dp).fillMaxWidth(),
+        enabled = !busy && (if (mfa) code.length == 6 else password.isNotEmpty()) && (!needsCaptcha || token != null),
+        busy = busy)
+}

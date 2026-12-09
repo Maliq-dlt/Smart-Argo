@@ -106,6 +106,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
     }
     suspend fun login(email: String, password: String, captchaToken: String? = null): Boolean {
         cancelMfa()
+        if (session != null) refresh()
         require(Regex("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$").matches(email) && email.length <= 320) { "Isi alamat email yang valid." }
         require(password.length in 1..256) { "Isi kata sandi, maksimal 256 karakter." }
         val version = authenticationVersion()
@@ -114,6 +115,7 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
     }
     suspend fun loginIdToken(idToken: String, nonce: String): Boolean {
         cancelMfa()
+        if (session != null) refresh()
         require(idToken.length in 1..8192 && idToken.none(Char::isWhitespace) && Regex("[A-Za-z0-9_-]{43}").matches(nonce)) { "Respons Google tidak valid. Coba masuk kembali." }
         val version = authenticationVersion()
         return acceptLogin(request("/auth/v1/token?grant_type=id_token",JSONObject().put("provider","google").put("id_token",idToken).put("nonce",nonce)), version)
@@ -124,10 +126,17 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
         val user = request("/auth/v1/user", token = candidate.accessToken, method = "GET")
         val verified = Session.parse(candidate.toJson().put("user",user))
         require(candidate.email.isBlank() || candidate.email.equals(verified.email,ignoreCase=true)) { "Identitas akun tidak sesuai dengan sesi." }
+        val active = session
+        if (active != null) {
+            val owner = request("/auth/v1/user", token = active.accessToken, method = "GET")
+            require(owner.id("id") == user.id("id")) { "Gunakan akun yang sedang dibuka untuk verifikasi ulang." }
+        }
         val factor = user.optJSONArray("factors")?.objects(30)?.firstOrNull {
             it.optString("factor_type") == "totp" && it.optString("status") == "verified"
         }
         if (factor != null) {
+            // The active session can complete its own TOTP challenge.
+            if (active != null) return false
             synchronized(authLock) {
                 check(authVersion == expectedVersion) { "Proses masuk sudah berubah." }
                 pending = verified

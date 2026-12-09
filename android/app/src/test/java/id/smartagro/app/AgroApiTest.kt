@@ -553,6 +553,26 @@ class AgroApiTest {
         reply("/auth/v1/factors/$factor/verify",token("google-aal2"))
         api.verifyMfa("123456");assertEquals("google-aal2",store.read()!!.accessToken)
     }
+    @Test fun reauthenticationKeepsTheSignedInOwner() = runBlocking {
+        val original = Session.parse(token("existing"))
+        api.save(original)
+        val verifiedOwner = user().put("id", unitId)
+        val differentOwner = user().put("id", factor)
+        for (account in listOf(differentOwner, verifiedOwner)) {
+            reply("/auth/v1/token?grant_type=id_token", token("replacement"))
+            reply("/auth/v1/user", account, "GET")
+            reply("/auth/v1/user", verifiedOwner, "GET")
+            val result = runCatching { api.loginIdToken("google-signed-token", "n".repeat(43)) }
+            if (account === differentOwner) {
+                assertTrue(result.exceptionOrNull() is IllegalArgumentException)
+                assertEquals(original, store.read())
+                assertNull(api.pendingSession)
+            } else {
+                assertTrue(result.getOrThrow())
+                assertEquals("replacement", store.read()?.accessToken)
+            }
+        }
+    }
     @Test fun googleRejectionDoesNotCreateSession() = runBlocking {
         reply("/auth/v1/token?grant_type=id_token",JSONObject().put("error_code","bad_jwt"),status=400)
         try { api.loginIdToken("rejected-google-token","n".repeat(43));fail("Rejected token") } catch(_: ApiFailure) { }

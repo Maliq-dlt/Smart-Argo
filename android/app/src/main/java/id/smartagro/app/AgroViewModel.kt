@@ -505,10 +505,10 @@ class AgroViewModel @JvmOverloads internal constructor(
         state = state.copy(avatar = null, message = "Foto dihapus. Inisial dipakai lagi.")
     }
     /** Re-verification for deleting the account: a fresh authenticator code with 2FA, otherwise signing in again. */
-    fun reverifyForDeletion(password: String?, code: String?, onDone: () -> Unit) = run {
+    fun reverifyForDeletion(password: String?, code: String?, captchaToken: String?, onDone: () -> Unit) = run {
         when {
             code != null -> api.verifyMfa(code)
-            password != null -> require(api.login(state.email, password)) { "Akun ini memakai autentikator: masukkan kodenya." }
+            password != null -> require(api.login(state.email, password, captchaToken)) { "Akun ini memakai autentikator: masukkan kodenya." }
             else -> error("Verifikasi belum diisi.")
         }
         onDone()
@@ -998,8 +998,8 @@ class AgroViewModel @JvmOverloads internal constructor(
     fun claimScannedProduct(nonceId: String, sealedCode: String, signature: String, onDone: () -> Unit = {}) = run {
         api.claimProduct(nonceId, sealedCode, signature.trim())
         state = state.copy(activationChallenge = null, publicStatus = null)
-        load("Produk berhasil diklaim ke akun Anda.")
         onDone()
+        load("Produk berhasil diklaim ke akun Anda.")
     }
 
     fun archiveUnit(unitId: String) = run {
@@ -1064,11 +1064,11 @@ class AgroViewModel @JvmOverloads internal constructor(
 
     fun dismissTransferReauth() { state = state.copy(transferReauthProductId = null) }
 
-    fun reverifyForTransfer(productId: String, password: String?, code: String?) = run {
+    fun reverifyForTransfer(productId: String, password: String?, code: String?, captchaToken: String?) = run {
         require(!state.demo)
         when {
             code != null -> api.verifyMfa(code)
-            password != null -> require(api.login(state.email, password)) { "Akun ini memakai autentikator: masukkan kodenya." }
+            password != null -> require(api.login(state.email, password, captchaToken)) { "Akun ini memakai autentikator: masukkan kodenya." }
             else -> error("Verifikasi belum diisi.")
         }
         val offer = api.createTransferOffer(productId)
@@ -1095,8 +1095,8 @@ class AgroViewModel @JvmOverloads internal constructor(
     fun acceptProductTransfer(serial: String, code: String, onDone: () -> Unit = {}) = run {
         require(!state.demo)
         api.acceptTransfer(serial, code)
-        load("Produk ${serial.trim().uppercase()} berhasil dipindahkan ke akun Anda.")
         onDone()
+        load("Produk ${serial.trim().uppercase()} berhasil dipindahkan ke akun Anda.")
     }
 
     fun loadRecoveries() = run {

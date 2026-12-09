@@ -33,6 +33,10 @@ class DeviceSetupTest {
         assertNull(parsed.phAt)
         assertNull(parseCalibrationReading(org.json.JSONObject("""{"ok":false}""")))
 
+        var window = listOf(1478, 1482, 1485)
+        window = calibrationWindow(window, null)
+        assertTrue(window.isEmpty())
+        assertFalse(isVoltageStable(calibrationWindow(window, 1480)))
         assertFalse(isVoltageStable(listOf(1480, 1482)))
         assertFalse(isVoltageStable(listOf(1450, 1480, 1482)))
         assertTrue(isVoltageStable(listOf(1478, 1482, 1485)))

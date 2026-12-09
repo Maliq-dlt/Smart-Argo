@@ -229,9 +229,10 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
                     if (mfa) FieldRow("Kode autentikator", code, { code = it.filter(Char::isDigit).take(6) }, "6 angka", keyboard = KeyboardType.NumberPassword, ime = ImeAction.Done, enabled = !state.busy)
                     else FieldRow("Kata sandi", password, { password = it.take(256) }, "Kata sandi akun", secure = true, ime = ImeAction.Done, enabled = !state.busy)
                 }
-                PrimaryButton(if (state.busy) "Memeriksa…" else "Verifikasi", {
-                    model.reverifyForDeletion(password.takeUnless { mfa }, code.takeIf { mfa }) { step = 3 }; password = ""; code = ""
-                }, Modifier.padding(16.dp).fillMaxWidth(), enabled = !state.busy && (if (mfa) code.length == 6 else password.length >= 8), busy = state.busy)
+                ReverifyButton("Verifikasi", mfa, state.busy, password, code) { captcha ->
+                    model.reverifyForDeletion(password.takeUnless { mfa }, code.takeIf { mfa }, captcha) { step = 3 }
+                    password = ""; code = ""
+                }
                 if (!mfa && google) BrandButton("Masuk ulang dengan Google", R.drawable.ic_google_g,
                     { model.reverifyGoogleForDeletion(context) { step = 3 } }, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), enabled = !state.busy)
             }

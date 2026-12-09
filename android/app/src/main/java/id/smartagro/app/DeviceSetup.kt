@@ -101,6 +101,9 @@ internal fun parseCalibrationReading(json: JSONObject): CalibrationReading? {
     )
 }
 
+internal fun calibrationWindow(samples: List<Int>, latest: Int?): List<Int> =
+    if (latest == null) emptyList() else (samples + latest).takeLast(4)
+
 /** True when at least three consecutive 1-second ADC samples settle within [maxSpreadMv] mV. */
 internal fun isVoltageStable(samples: List<Int>, maxSpreadMv: Int = 15): Boolean =
     samples.size >= 3 && (samples.max() - samples.min()) <= maxSpreadMv
@@ -145,7 +148,6 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean =
     var phSaved by remember { mutableStateOf(false) }
     LaunchedEffect(network) {
         val snap = network?.let { setupReadCalibration(it) }
-        liveCal = snap
         calibrated = snap?.moistureSaved == true
         phSaved = snap?.phAt != null
         moistureWindow = emptyList()
@@ -157,15 +159,14 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean =
         val pollMoisture = step == 1 || step == 2
         val pollPh = step == 3 && phOpen
         if (!pollMoisture && !pollPh) return@LaunchedEffect
+        liveCal = null
         moistureWindow = emptyList()
         phWindow = emptyList()
         while (true) {
             val reading = setupReadCalibration(pinned)
-            if (reading != null) {
-                liveCal = reading
-                reading.moistureMv?.let { mv -> moistureWindow = (moistureWindow + mv).takeLast(4) }
-                reading.phMv?.let { mv -> phWindow = (phWindow + mv).takeLast(4) }
-            }
+            liveCal = reading
+            moistureWindow = calibrationWindow(moistureWindow, reading?.moistureMv)
+            phWindow = calibrationWindow(phWindow, reading?.phMv)
             delay(1_000)
         }
     }

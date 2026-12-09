@@ -108,8 +108,8 @@ internal fun ProductsManageScreen(
         initialSerial?.let { serialInput = it; tab = 1; if (!state.demo) model.checkPublicProduct(it); onSerialUsed() }
     }
 
-    LaunchedEffect(tab, state.demo, state.email, state.recoveriesLoaded, state.busy) {
-        if (tab == 2 && !state.demo && state.email.isNotBlank() && !state.recoveriesLoaded && !state.busy) {
+    LaunchedEffect(tab, state.demo, state.email) {
+        if (tab == 2 && !state.demo && state.email.isNotBlank() && !state.recoveriesLoaded) {
             model.loadRecoveries()
         }
     }
@@ -340,15 +340,15 @@ internal fun ProductsManageScreen(
                             Text(ch.challenge, style = T.footnote.copy(fontFamily = FontFamily.Monospace), color = p.ink, modifier = Modifier.padding(vertical = 8.dp))
                             PlainButton("Salin challenge", { copySensitiveText(context, "Challenge Tane", ch.challenge) }, path = PhosphorPaths.Copy)
                             Group(Modifier.padding(horizontal = 0.dp, vertical = 6.dp)) {
-                                FieldRow("Kode tersegel", sealedCode, { sealedCode = it.take(256) }, "Dari kemasan", secure = true)
-                                FieldRow("Tanda tangan", signature, { signature = it.take(96) }, "Base64 Ed25519", ime = ImeAction.Done)
+                                FieldRow("Kode tersegel", sealedCode, { sealedCode = it.take(256) }, "Dari kemasan", secure = true, enabled = !state.busy)
+                                FieldRow("Tanda tangan", signature, { signature = it.take(96) }, "Base64 Ed25519", ime = ImeAction.Done, enabled = !state.busy)
                             }
                             PrimaryButton(
                                 "Verifikasi & klaim produk",
                                 {
-                                    val c = sealedCode; val s = signature
-                                    sealedCode = ""; signature = ""
-                                    model.claimScannedProduct(ch.nonceId, c, s) { tab = 0 }
+                                    model.claimScannedProduct(ch.nonceId, sealedCode, signature) {
+                                        sealedCode = ""; signature = ""; tab = 0
+                                    }
                                 },
                                 Modifier.padding(top = 8.dp).fillMaxWidth(),
                                 enabled = sealedCode.isNotBlank() && signature.isNotBlank() && !state.busy,
@@ -390,15 +390,15 @@ internal fun ProductsManageScreen(
                 item(key = "transfer-in") {
                     SectionTitle("Terima transfer produk")
                     Group {
-                        FieldRow("Nomor seri", transferInSerial, { transferInSerial = it.take(120) }, "SA-...", keyboard = KeyboardType.Ascii, capitalize = true)
-                        FieldRow("Kode 32 hex", transferInCode, { transferInCode = it.take(64) }, "Kode satu kali", secure = true, ime = ImeAction.Done)
+                        FieldRow("Nomor seri", transferInSerial, { transferInSerial = it.take(120) }, "SA-...", keyboard = KeyboardType.Ascii, capitalize = true, enabled = !state.busy)
+                        FieldRow("Kode 32 hex", transferInCode, { transferInCode = it.take(64) }, "Kode satu kali", secure = true, ime = ImeAction.Done, enabled = !state.busy)
                     }
                     PrimaryButton(
                         "Terima kepemilikan",
                         {
-                            val s = transferInSerial; val c = transferInCode
-                            transferInSerial = ""; transferInCode = ""
-                            model.acceptProductTransfer(s, c)
+                            model.acceptProductTransfer(transferInSerial, transferInCode) {
+                                transferInSerial = ""; transferInCode = ""
+                            }
                         },
                         Modifier.padding(16.dp).fillMaxWidth(),
                         enabled = transferInSerial.isNotBlank() && transferInCode.isNotBlank() && !state.busy,
@@ -535,7 +535,7 @@ internal fun ProductsManageScreen(
             productLabel = prod?.let { "${it.label} · ${it.serial}" } ?: "produk ini",
             state = state,
             google = google,
-            onVerify = { pwd, code -> model.reverifyForTransfer(prodId, pwd, code) },
+            onVerify = { pwd, code, captcha -> model.reverifyForTransfer(prodId, pwd, code, captcha) },
             onGoogle = { model.reverifyGoogleForTransfer(prodId, context) },
             onDismiss = model::dismissTransferReauth,
         )
@@ -549,7 +549,7 @@ internal fun CreateUnitSheet(product: Product, state: AppState, model: AgroViewM
     var label by rememberSaveable(product.id) { mutableStateOf("") }
     var selectedProfileId by rememberSaveable(product.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(product.id, state.unitProfilesLoaded) {
-        if (!state.demo && !state.unitProfilesLoaded && !state.busy) model.loadUnitProfiles()
+        if (!state.demo && !state.unitProfilesLoaded) model.loadUnitProfiles()
     }
     LaunchedEffect(state.unitProfiles) {
         if (selectedProfileId == null) selectedProfileId = state.unitProfiles.firstOrNull()?.id
@@ -599,7 +599,7 @@ internal fun ProfileInspectAssignSheet(unit: PlantUnit, state: AppState, model: 
     val p = palette
     var inspectedId by rememberSaveable(unit.id) { mutableStateOf(unit.profileVersionId) }
     LaunchedEffect(unit.id, state.unitProfilesLoaded) {
-        if (!state.demo && !state.unitProfilesLoaded && !state.busy) model.loadUnitProfiles()
+        if (!state.demo && !state.unitProfilesLoaded) model.loadUnitProfiles()
     }
     LaunchedEffect(inspectedId) {
         val targetId = inspectedId ?: return@LaunchedEffect
@@ -668,7 +668,7 @@ private fun TransferReauthSheet(
     productLabel: String,
     state: AppState,
     google: Boolean,
-    onVerify: (password: String?, code: String?) -> Unit,
+    onVerify: (password: String?, code: String?, captcha: String?) -> Unit,
     onGoogle: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -686,18 +686,10 @@ private fun TransferReauthSheet(
                     secure = true, ime = ImeAction.Done, enabled = !state.busy)
             }
         }
-        PrimaryButton(
-            if (state.busy) "Memeriksa…" else "Verifikasi & buat kode",
-            {
-                val p = password.takeUnless { mfa }
-                val c = code.takeIf { mfa }
-                password = ""; code = ""
-                onVerify(p, c)
-            },
-            Modifier.padding(16.dp).fillMaxWidth(),
-            enabled = !state.busy && (if (mfa) code.length == 6 else password.length >= 8),
-            busy = state.busy,
-        )
+        ReverifyButton("Verifikasi & buat kode", mfa, state.busy, password, code) { captcha ->
+            onVerify(password.takeUnless { mfa }, code.takeIf { mfa }, captcha)
+            password = ""; code = ""
+        }
         if (!mfa && google) {
             BrandButton(
                 "Masuk ulang dengan Google",
