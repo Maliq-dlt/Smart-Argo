@@ -7,9 +7,115 @@ import WidgetKit
 @available(iOS 16.2, *)
 struct TaneWidgetsBundle: WidgetBundle {
     var body: some Widget {
+        TaneCareHomeWidget()
         TanePlantLiveActivity()
     }
 }
+
+// MARK: - Home Screen Widget (Parity with Android `CareWidget.kt`)
+
+private struct CareWidgetEntry: TimelineEntry {
+    let date: Date
+    let summary: DynamicIslandSummary?
+}
+
+private struct CareWidgetProvider: TimelineProvider {
+    func placeholder(in context: Context) -> CareWidgetEntry {
+        CareWidgetEntry(
+            date: Date(),
+            summary: DynamicIslandSummary(
+                unitID: "placeholder",
+                potName: "Cabai balkon",
+                cropName: "Cabai",
+                moisturePercent: 56,
+                temperatureC: 27.5,
+                statusShort: "Aman",
+                statusSentence: "Semua aman hari ini.",
+                compactValue: "56%",
+                tone: .ok,
+                updatedAt: Date()
+            )
+        )
+    }
+
+    func getSnapshot(in context: Context, completion: @escaping (CareWidgetEntry) -> Void) {
+        completion(CareWidgetEntry(date: Date(), summary: OverviewCache.loadWidgetSummary() ?? placeholder(in: context).summary))
+    }
+
+    func getTimeline(in context: Context, completion: @escaping (Timeline<CareWidgetEntry>) -> Void) {
+        let entry = CareWidgetEntry(date: Date(), summary: OverviewCache.loadWidgetSummary())
+        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
+        completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
+    }
+}
+
+@available(iOS 16.2, *)
+struct TaneCareHomeWidget: Widget {
+    let kind = "TaneCareHomeWidget"
+
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: kind, provider: CareWidgetProvider()) { entry in
+            CareHomeWidgetView(summary: entry.summary)
+                .widgetURL(entry.summary?.deepLinkURL)
+        }
+        .configurationDisplayName("Kondisi Kebun Tane")
+        .description("Pantau kelembapan dan pot paling butuh perhatian langsung dari Layar Utama.")
+        .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+private struct CareHomeWidgetView: View {
+    @Environment(\.colorScheme) private var scheme
+    let summary: DynamicIslandSummary?
+
+    private var bg: Color { scheme == .dark ? Color(red: 0.10, green: 0.11, blue: 0.10) : Color(red: 0.96, green: 0.97, blue: 0.95) }
+    private var ink: Color { scheme == .dark ? Color(red: 0.93, green: 0.93, blue: 0.93) : Color(red: 0.09, green: 0.13, blue: 0.11) }
+    private var secondary: Color { scheme == .dark ? Color(red: 0.69, green: 0.71, blue: 0.68) : Color(red: 0.33, green: 0.38, blue: 0.35) }
+    private var tint: Color { scheme == .dark ? Color(red: 0.71, green: 0.77, blue: 0.64) : Color(red: 0.18, green: 0.35, blue: 0.24) }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            bg.ignoresSafeArea()
+            if let summary {
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("Tane")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(tint)
+                        Spacer()
+                        Text(summary.statusShort)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(tint)
+                    }
+                    Spacer(minLength: 2)
+                    Text(summary.compactValue)
+                        .font(.system(size: 32, weight: .semibold).monospacedDigit())
+                        .foregroundStyle(ink)
+                    Text(summary.potName)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(ink)
+                        .lineLimit(1)
+                    Text(summary.statusSentence)
+                        .font(.system(size: 11))
+                        .foregroundStyle(secondary)
+                        .lineLimit(2)
+                }
+                .padding(14)
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Tane").font(.system(size: 13, weight: .semibold)).foregroundStyle(tint)
+                    Spacer()
+                    Text("Buka Tane untuk sinkronkan kebunmu.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(secondary)
+                }
+                .padding(14)
+            }
+        }
+    }
+}
+
+// MARK: - Dynamic Island & Lock Screen Live Activity
 
 /// Native Dynamic Island & Lock Screen Live Activity for iPhone 14 Pro / 15 / 15 Pro / 16 / 16 Pro / 17+.
 /// Follows Apple HIG (`live-activities.md`):
@@ -122,12 +228,12 @@ struct TanePlantLiveActivity: Widget {
 
     private func islandAccent(for tone: DynamicIslandTone) -> Color {
         switch tone {
-        case .dry: return Color(red: 0.84, green: 0.69, blue: 0.48)       // Ochre dryInk (dark-safe)
-        case .hot: return Color(red: 0.85, green: 0.56, blue: 0.48)       // Warm terracotta warn
-        case .wet: return Color(red: 0.56, green: 0.70, blue: 0.75)       // Ritsu water
+        case .dry: return Color(red: 0.84, green: 0.69, blue: 0.48)
+        case .hot: return Color(red: 0.85, green: 0.56, blue: 0.48)
+        case .wet: return Color(red: 0.56, green: 0.70, blue: 0.75)
         case .batteryLow: return Color(red: 0.84, green: 0.74, blue: 0.51)
         case .stale: return Color(red: 0.69, green: 0.71, blue: 0.68)
-        case .ok: return Color(red: 0.71, green: 0.77, blue: 0.64)        // Tane sage tint
+        case .ok: return Color(red: 0.71, green: 0.77, blue: 0.64)
         }
     }
 

@@ -47,46 +47,77 @@ public enum TaneError: Error, Equatable, Sendable {
 /// Keep one instance per app. The actor rejects overlapping auth mutations and serializes RPC access
 /// so a response cannot arrive under a different account after a concurrent sign-out or sign-in.
 public actor TaneBackend {
-    private static let allowedRPCs: Set<String> = [
+    internal static let allowedRPCs: Set<String> = [
         "ensure_my_account",
-        "my_garden",
+        "my_account_deletion",
+        "request_account_deletion",
+        "cancel_account_deletion",
+        "my_avatar",
+        "set_my_avatar",
+        "clear_my_avatar",
         "my_products",
         "my_units",
         "my_unit_overview",
-        "my_overview",
         "unit_measurements",
-        "my_unit_health",
-        "my_watering_outlook",
-        "my_unlogged_rises",
-        "dismiss_my_rise",
-        "my_energy_summary",
+        "rename_my_unit",
+        "archive_my_unit",
+        "restore_my_unit",
+        "place_my_device",
+        "my_unit_history",
+        "product_public_status",
         "reward_workspace",
-        "my_alert_preferences",
-        "set_my_alert_preferences",
-        "append_my_care_journal",
-        "read_my_care_journal",
+        "reserve_my_reward",
+        "cancel_my_redemption",
+        "my_chain_proofs",
+        "my_garden",
+        "my_device_units",
+        "unit_explanations",
         "add_my_site",
         "plant_in_my_slot",
         "switch_my_plant",
+        "append_my_care_journal",
+        "read_my_care_journal",
+        "read_my_measurement_history",
+        "compare_my_measurement_history",
+        "security_workspace",
+        "create_my_recovery_codes",
+        "my_recovery_codes_status",
+        "issue_activation_nonce",
+        "create_transfer_offer",
+        "cancel_transfer_offer",
+        "accept_transfer",
+        "open_ownership_recovery",
+        "withdraw_ownership_recovery",
+        "my_ownership_recoveries",
+        "open_reward_appeal",
+        "my_reward_cases",
+        "energy_workspace",
+        "set_slot_sharing",
+        "share_my_cycle",
+        "unshare_my_cycle",
+        "community_knowledge",
+        "my_overview",
+        "my_alert_preferences",
+        "set_my_alert_preferences",
+        "my_watering_outlook",
+        "my_unlogged_rises",
+        "dismiss_my_rise",
+        "my_unit_health",
+        "set_my_slot_unit",
+        "my_energy_summary",
         "published_profile_versions",
         "published_profile_details",
         "assign_unit_profile",
         "create_my_unit_once",
-        "rename_my_unit",
-        "place_my_device",
-        "my_device_units",
-        "security_workspace",
-        "create_transfer_offer",
-        "cancel_transfer_offer",
     ]
 
-    private let client: SupabaseClient
-    private let baseURL: URL
-    private let publicKey: String
-    private let transport: URLSession
-    private var busy = false
-    private var ensuredUserID: UUID?
-    private var cachedProfile: AccountProfile?
+    internal let client: SupabaseClient
+    internal let baseURL: URL
+    internal let publicKey: String
+    internal let transport: URLSession
+    internal var busy = false
+    internal var ensuredUserID: UUID?
+    internal var cachedProfile: AccountProfile?
 
     public init(url: URL, publicKey: String) throws {
         try self.init(url: url, publicKey: publicKey, transport: URLSession(configuration: .ephemeral))
@@ -540,12 +571,12 @@ public actor TaneBackend {
 
     // MARK: - Internal Helpers
 
-    private func begin() throws {
+    internal func begin() throws {
         guard !busy else { throw TaneError.operationInProgress }
         busy = true
     }
 
-    private func requireSignedIn() async throws -> UUID {
+    internal func requireSignedIn() async throws -> UUID {
         switch try await verifiedState() {
         case .signedOut: throw TaneError.signInRequired
         case .needsTOTP: throw TaneError.verificationRequired
@@ -553,13 +584,13 @@ public actor TaneBackend {
         }
     }
 
-    private func ensureAccountOnce(for userID: UUID) async throws {
+    internal func ensureAccountOnce(for userID: UUID) async throws {
         guard ensuredUserID != userID else { return }
         _ = try await rpc("ensure_my_account")
         ensuredUserID = userID
     }
 
-    private func verifiedState() async throws -> AccountState {
+    internal func verifiedState() async throws -> AccountState {
         let session: Session
         do { session = try await client.auth.session }
         catch AuthError.sessionMissing {
@@ -605,19 +636,19 @@ public actor TaneBackend {
         return ""
     }
 
-    private func rpc(_ name: String) async throws -> Data {
+    internal func rpc(_ name: String) async throws -> Data {
         guard Self.allowedRPCs.contains(name) else { throw TaneError.unsupportedRPC }
         let response = try await client.rpc(name).execute()
         return try validateRPCData(response.data)
     }
 
-    private func rpc<P: Encodable & Sendable>(_ name: String, params: P) async throws -> Data {
+    internal func rpc<P: Encodable & Sendable>(_ name: String, params: P) async throws -> Data {
         guard Self.allowedRPCs.contains(name) else { throw TaneError.unsupportedRPC }
         let response = try await client.rpc(name, params: params).execute()
         return try validateRPCData(response.data)
     }
 
-    private func optionalRPC(_ name: String) async throws -> Data? {
+    internal func optionalRPC(_ name: String) async throws -> Data? {
         do {
             return try await rpc(name)
         } catch let error as PostgrestError where error.code == "PGRST202" || error.code == "404" {
@@ -625,7 +656,7 @@ public actor TaneBackend {
         }
     }
 
-    private func optionalRPC<P: Encodable & Sendable>(_ name: String, params: P) async throws -> Data? {
+    internal func optionalRPC<P: Encodable & Sendable>(_ name: String, params: P) async throws -> Data? {
         do {
             return try await rpc(name, params: params)
         } catch let error as PostgrestError where error.code == "PGRST202" || error.code == "404" {
@@ -633,7 +664,7 @@ public actor TaneBackend {
         }
     }
 
-    private func validateRPCData(_ data: Data) throws -> Data {
+    internal func validateRPCData(_ data: Data) throws -> Data {
         struct Status: Decodable { let ok: Bool; let code: String? }
         let status = try JSONDecoder().decode(Status.self, from: data)
         guard status.ok else {
@@ -642,8 +673,8 @@ public actor TaneBackend {
         return data
     }
 
-    private func edgeFunction(_ name: String, body: [String: Any], timeout: TimeInterval) async throws -> Data {
-        guard ["weather-forecast", "unit-explanation"].contains(name) else { throw TaneError.unsupportedRPC }
+    internal func edgeFunction(_ name: String, body: [String: Any], timeout: TimeInterval) async throws -> Data {
+        guard ["weather-forecast", "unit-explanation", "product-claim"].contains(name) else { throw TaneError.unsupportedRPC }
         let session = try await client.auth.session
         var request = URLRequest(url: baseURL.appendingPathComponent("functions/v1/\(name)"))
         request.httpMethod = "POST"

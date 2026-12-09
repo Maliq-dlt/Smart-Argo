@@ -111,6 +111,8 @@ private struct SignInSheet: View {
     @State private var email = ""
     @State private var password = ""
     @State private var revealPassword = false
+    @State private var showResetSheet = false
+    @State private var showTurnstile = false
     @FocusState private var field: Field?
 
     private enum Field { case email, password }
@@ -189,11 +191,23 @@ private struct SignInSheet: View {
                     }
 
                     TanePrimaryButton(model.busy ? "Memeriksa…" : "Masuk", disabled: model.busy || email.isEmpty || password.isEmpty) {
-                        Task {
-                            await model.signIn(email: email, password: password)
-                            if model.route != .welcome { dismiss() }
+                        if let key = model.turnstileSiteKey, !key.isEmpty {
+                            showTurnstile = true
+                        } else {
+                            Task {
+                                await model.signIn(email: email, password: password, captchaToken: nil)
+                                if model.route != .welcome { dismiss() }
+                            }
                         }
                     }
+
+                    Button("Lupa kata sandi?") {
+                        TaneHaptics.tick()
+                        showResetSheet = true
+                    }
+                    .font(TaneType.footnote.weight(.medium))
+                    .foregroundStyle(palette.tint)
+                    .padding(.top, 4)
                 }
                 .padding(20)
             }
@@ -204,6 +218,85 @@ private struct SignInSheet: View {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Tutup") { dismiss() }
                 }
+            }
+            .sheet(isPresented: $showResetSheet) {
+                ResetPasswordSheet(model: model, initialEmail: email)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showTurnstile) {
+                if let key = model.turnstileSiteKey {
+                    TurnstileChallengeSheet(siteKey: key, actionName: "login") { token in
+                        Task {
+                            await model.signIn(email: email, password: password, captchaToken: token)
+                            if model.route != .welcome { dismiss() }
+                        }
+                    }
+                    .presentationDetents([.medium])
+                }
+            }
+        }
+    }
+}
+
+private struct ResetPasswordSheet: View {
+    @Environment(\.tanePalette) private var palette
+    @Environment(\.dismiss) private var dismiss
+    @ObservedObject var model: TaneAppModel
+
+    @State private var email: String
+    @State private var otpCode = ""
+    @State private var newPassword = ""
+    @State private var step = 0
+
+    init(model: TaneAppModel, initialEmail: String) {
+        self.model = model
+        self._email = State(initialValue: initialEmail)
+    }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 16) {
+                    NagiView(face: step == 0 ? .focus : .hidden, interactive: false, draggable: false).frame(width: 84)
+                    if let err = model.errorMessage {
+                        Text(err).font(TaneType.footnote).foregroundStyle(palette.warn).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    if step == 0 {
+                        Text("Kami akan mengirim kode reset 6 angka ke email akun Anda.")
+                            .font(TaneType.subhead).foregroundStyle(palette.secondary)
+                        TextField("Email akun", text: $email)
+                            .textContentType(.emailAddress).keyboardType(.emailAddress)
+                            .textInputAutocapitalization(.never).autocorrectionDisabled()
+                            .padding(14).background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        TanePrimaryButton(model.busy ? "Mengirim…" : "Kirim kode reset", disabled: email.isEmpty || model.busy) {
+                            Task {
+                                if await model.requestPasswordReset(email: email) { step = 1 }
+                            }
+                        }
+                    } else {
+                        TextField("Kode 6 angka dari email", text: $otpCode)
+                            .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                            .padding(14).background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        SecureField("Kata sandi baru (minimal 8 karakter)", text: $newPassword)
+                            .textContentType(.newPassword)
+                            .padding(14).background(palette.raised, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        TanePrimaryButton(model.busy ? "Menyimpan…" : "Simpan sandi baru", disabled: otpCode.count != 6 || newPassword.count < 8 || model.busy) {
+                            Task {
+                                if await model.completePasswordReset(email: email, code: otpCode, newPassword: newPassword) {
+                                    dismiss()
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(20)
+            }
+            .background(palette.canvas.ignoresSafeArea())
+            .navigationTitle("Reset kata sandi")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Tutup") { dismiss() } }
             }
         }
     }

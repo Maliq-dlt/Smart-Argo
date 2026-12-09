@@ -1,6 +1,7 @@
 // Default empty values for CI and offline practice builds.
-// Create ios/Config/Local.xcconfig (gitignored) to bind a real Supabase project.
+// Create ios/Config/Local.xcconfig (gitignored) to bind a real Supabase project and optional Turnstile site key.
 TANE_SUPABASE_URL =
 TANE_SUPABASE_ANON_KEY =
+TANE_TURNSTILE_SITE_KEY =
 
 #include? "Local.xcconfig"

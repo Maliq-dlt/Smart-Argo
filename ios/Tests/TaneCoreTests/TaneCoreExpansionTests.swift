@@ -146,4 +146,91 @@ final class TaneCoreExpansionTests: XCTestCase {
         XCTAssertEqual(island?.unitID, "case-0")
         XCTAssertEqual(island?.tone, .dry)
     }
+
+    func testProductScanParsesSerialAndRejectsMalformedQR() throws {
+        let direct = try ProductScan.parse("sa-pot-0001")
+        XCTAssertEqual(direct.serial, "SA-POT-0001")
+        XCTAssertFalse(direct.hasExtraParameters)
+
+        let url = try ProductScan.parse("https://live.smart-agro-demo.pages.dev/?serial=SA-POT-99&ref=box")
+        XCTAssertEqual(url.serial, "SA-POT-99")
+        XCTAssertTrue(url.hasExtraParameters)
+
+        XCTAssertThrowsError(try ProductScan.parse("https://live.smart-agro-demo.pages.dev/?foo=bar"))
+        XCTAssertThrowsError(try ProductScan.parse("javascript:alert(1)"))
+    }
+
+    func testSoftAPCalibrationStabilityAndWifiValidation() {
+        XCTAssertNil(SoftAPRules.wifiFormError(ssid: "KebunRumah", password: "password123"))
+        XCTAssertNil(SoftAPRules.wifiFormError(ssid: "OpenNet", password: ""))
+        XCTAssertNotNil(SoftAPRules.wifiFormError(ssid: "", password: "password123"))
+        XCTAssertNotNil(SoftAPRules.wifiFormError(ssid: "KebunRumah", password: "short"))
+
+        XCTAssertFalse(SoftAPRules.isVoltageStable([1800, 1805]))
+        XCTAssertTrue(SoftAPRules.isVoltageStable([1800, 1805, 1812]))
+        XCTAssertFalse(SoftAPRules.isVoltageStable([1800, 1825, 1810]))
+
+        let calJSON = #"{"ok":true,"moisture_saved":false,"moisture_mv":2410,"ph_mv":1520,"moisture_at":null,"ph_at":null}"#
+        let parsed = SoftAPCalibrationReading.parse(Data(calJSON.utf8))
+        XCTAssertEqual(parsed?.moistureMv, 2410)
+        XCTAssertEqual(parsed?.phMv, 1520)
+
+        let errMsg = SoftAPRules.friendlySetupError(statusCode: 422, responseData: Data(#"{"code":"adc_out_of_range"}"#.utf8))
+        XCTAssertTrue(errMsg.contains("100–2999 mV"))
+    }
+
+    func testHighlightsEngineZoneSplitAndSummaryLines() {
+        let base = Date()
+        let ref = MoistureReference(low: 40, wet: 75, hotC: 35, ph: nil)
+        let readings: [SensorReading] = [
+            SensorReading(sensor: .moisture, quality: "ok", value: 30, at: base),
+            SensorReading(sensor: .moisture, quality: "ok", value: 55, at: base.addingTimeInterval(600)),
+            SensorReading(sensor: .moisture, quality: "ok", value: 60, at: base.addingTimeInterval(1200)),
+            SensorReading(sensor: .moisture, quality: "ok", value: 80, at: base.addingTimeInterval(1800)),
+            SensorReading(sensor: .temperature, quality: "ok", value: 36.5, at: base.addingTimeInterval(1800)),
+        ]
+        let split = HighlightsEngine.zoneSplit(readings: readings, reference: ref)
+        XCTAssertEqual(split?.totalSamples, 4)
+        XCTAssertEqual(split?.dryPercent ?? -1, 0.25, accuracy: 0.001)
+        XCTAssertEqual(split?.okPercent ?? -1, 0.50, accuracy: 0.001)
+        XCTAssertEqual(split?.wetPercent ?? -1, 0.25, accuracy: 0.001)
+
+        let journal = [CareJournalEntry(id: "j1", kind: "watering", note: nil, observedAt: base)]
+        let notes = HighlightsEngine.highlights(readings: readings, journal: journal, reference: ref)
+        XCTAssertTrue(notes.contains { $0.contains("35 °C") })
+        XCTAssertTrue(notes.contains { $0.contains("1 kali siram") })
+    }
+
+    func testOverviewCacheRoundTripIsolatesAccounts() throws {
+        let tempURL = FileManager.default.temporaryDirectory.appendingPathComponent("tane-cache-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+        let snap = DashboardSnapshot(
+            products: [Product(id: "p1", serial: "SA-1", variant: "single_pot")],
+            units: [PlantUnit(id: "u1", productID: "p1", name: "Cabai teras", crop: "Cabai")]
+        )
+        OverviewCache.save(CachedOverviewRecord(accountKey: "owner@example.test", snapshot: snap), to: tempURL)
+
+        let loaded = OverviewCache.load(for: "owner@example.test", from: tempURL)
+        XCTAssertEqual(loaded?.units.first?.name, "Cabai teras")
+        XCTAssertNil(OverviewCache.load(for: "other@example.test", from: tempURL))
+    }
+
+    func testOwnedUnitsWorkspaceSeparatesActiveAndArchived() throws {
+        let json = """
+        {
+          "ok": true,
+          "units": [
+            {"unit_id": "u1", "product_id": "p1", "location_label": "Cabai aktif", "species_variety": "Cabai", "archived_at": null},
+            {"unit_id": "u2", "product_id": "p1", "location_label": "Cabai lama", "species_variety": "Cabai", "archived_at": "2026-12-01T00:00:00Z"}
+          ],
+          "devices": [
+            {"device_id": "d1", "product_id": "p1", "unit_id": "u1", "status": "active", "placed_at": "2026-12-01T00:00:00Z"}
+          ]
+        }
+        """
+        let ws = try PayloadParsers.parseOwnedUnitsWorkspace(Data(json.utf8))
+        XCTAssertEqual(ws.active.map(\.id), ["u1"])
+        XCTAssertEqual(ws.archived.map(\.id), ["u2"])
+        XCTAssertEqual(ws.devices.first?.unitID, "u1")
+    }
 }

@@ -29,6 +29,8 @@ public enum TaneTab: String, CaseIterable, Identifiable, Sendable {
 public enum RootRoute: Equatable, Sendable {
     case welcome
     case mfa(factorID: String)
+    case intro
+    case deletionPending(AccountDeletion)
     case main
 }
 
@@ -51,6 +53,21 @@ public final class TaneAppModel: ObservableObject {
     @Published public var risesByUnit: [String: [WateringRise]] = [:]
     @Published public var healthByUnit: [String: UnitHealth] = [:]
     @Published public var availableProfiles: [PublishedUnitProfile] = []
+    @Published public var cachedAt: Date?
+
+    // Group B & C workflow states
+    @Published public var avatarData: Data?
+    @Published public var accountSecurity: AccountSecurity?
+    @Published public var totpEnrollment: TotpEnrollment?
+    @Published public var generatedRecoveryCodes: [String]?
+    @Published public var recoveryCodeStatus: RecoveryCodeStatus?
+    @Published public var ownedUnitsWorkspace: OwnedUnitsWorkspace?
+    @Published public var activeTransferOffer: TransferOffer?
+    @Published public var activeTransferProductID: String?
+    @Published public var transferReauthProductID: String?
+    @Published public var activationChallenge: ActivationChallenge?
+    @Published public var rewardWorkspace: RewardWorkspace?
+    @Published public var chainProofs: [ChainProof] = []
 
     @Published public var busy = false
     @Published public var errorMessage: String?
@@ -59,14 +76,18 @@ public final class TaneAppModel: ObservableObject {
     @Published public var pendingUndoUnitID: String?
 
     public let liveActivity = TaneLiveActivityController()
+    public let notifications = CareNotificationsManager()
     public let backendConfigured: Bool
-    private let backend: TaneBackend?
+    public let turnstileSiteKey: String?
+    internal let backend: TaneBackend?
     private var undoTask: Task<Void, Never>?
 
     public init() {
         let info = Bundle.main.infoDictionary ?? [:]
         let rawURL = (info["TANE_SUPABASE_URL"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         let rawKey = (info["TANE_SUPABASE_ANON_KEY"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let rawTurnstile = (info["TANE_TURNSTILE_SITE_KEY"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        self.turnstileSiteKey = rawTurnstile.isEmpty ? nil : rawTurnstile
         if let url = URL(string: rawURL), let api = try? TaneBackend(url: url, publicKey: rawKey) {
             self.backend = api
             self.backendConfigured = true
@@ -74,6 +95,15 @@ public final class TaneAppModel: ObservableObject {
             self.backend = nil
             self.backendConfigured = false
         }
+    }
+
+    public var hasSensitiveSecretVisible: Bool {
+        if case .mfa = route { return true }
+        return totpEnrollment != nil ||
+            !(generatedRecoveryCodes ?? []).isEmpty ||
+            activeTransferOffer != nil ||
+            transferReauthProductID != nil ||
+            activationChallenge != nil
     }
 
     public var isDemo: Bool { snapshot.demo }
@@ -126,7 +156,7 @@ public final class TaneAppModel: ObservableObject {
         TaneHaptics.success()
     }
 
-    public func signIn(email: String, password: String) async {
+    public func signIn(email: String, password: String, captchaToken: String? = nil) async {
         guard let backend else {
             errorMessage = "Backend Supabase belum dikonfigurasi pada build ini. Gunakan \"Coba tanpa akun\" atau isi Config/Local.xcconfig."
             TaneHaptics.warning()
@@ -136,7 +166,7 @@ public final class TaneAppModel: ObservableObject {
         errorMessage = nil
         defer { busy = false }
         do {
-            let state = try await backend.signIn(email: email, password: password)
+            let state = try await backend.signIn(email: email, password: password, captchaToken: captchaToken)
             await applyAccountState(state, triggerCurtain: true)
         } catch let err as TaneError {
             errorMessage = err.userMessage
@@ -212,6 +242,7 @@ public final class TaneAppModel: ObservableObject {
         await liveActivity.endAll()
         undoTask?.cancel()
         pendingUndoUnitID = nil
+        OverviewCache.clear()
         if let backend, !isDemo {
             try? await backend.signOut()
         }
@@ -219,6 +250,18 @@ public final class TaneAppModel: ObservableObject {
         snapshot = DashboardSnapshot()
         histories = [:]
         journalByUnit = [:]
+        avatarData = nil
+        accountSecurity = nil
+        totpEnrollment = nil
+        generatedRecoveryCodes = nil
+        ownedUnitsWorkspace = nil
+        activeTransferOffer = nil
+        activeTransferProductID = nil
+        transferReauthProductID = nil
+        activationChallenge = nil
+        rewardWorkspace = nil
+        chainProofs = []
+        cachedAt = nil
         selectedUnitID = nil
         deepLinkPotID = nil
         nagiBubble = nil
@@ -226,7 +269,7 @@ public final class TaneAppModel: ObservableObject {
         TaneHaptics.tick()
     }
 
-    private func applyAccountState(_ state: AccountState, triggerCurtain: Bool) async {
+    internal func applyAccountState(_ state: AccountState, triggerCurtain: Bool) async {
         switch state {
         case .signedOut:
             route = .welcome
@@ -235,19 +278,41 @@ public final class TaneAppModel: ObservableObject {
         case .signedIn:
             if let backend {
                 profile = await backend.currentProfile()
+                if let deletion = try? await backend.myAccountDeletion() {
+                    route = .deletionPending(deletion)
+                    return
+                }
+                if let email = profile?.email, !email.isEmpty,
+                   let cached = OverviewCache.load(for: email) {
+                    snapshot = cached.toSnapshot()
+                    cachedAt = cached.savedAt
+                }
             }
-            if triggerCurtain {
-                loginPlaySet = MascotPlayRotation.shared.next()
+            if profile?.isNew == true && triggerCurtain {
+                route = .intro
+            } else {
+                if triggerCurtain {
+                    loginPlaySet = MascotPlayRotation.shared.next()
+                }
+                route = .main
             }
-            route = .main
             await refreshDashboard()
+            if let backend {
+                avatarData = try? await backend.myAvatar()
+            }
         }
+    }
+
+    public func finishIntroduction() {
+        loginPlaySet = MascotPlayRotation.shared.next()
+        route = .main
     }
 
     // MARK: - Data Loading
 
     public func refreshDashboard() async {
         if isDemo {
+            OverviewCache.saveWidgetSummary(islandSummary)
             await syncLiveActivityIfNeeded()
             return
         }
@@ -257,17 +322,27 @@ public final class TaneAppModel: ObservableObject {
         do {
             let fresh = try await backend.loadDashboardSnapshot()
             snapshot = fresh
+            cachedAt = nil
             if selectedUnitID == nil {
                 selectedUnitID = fresh.units.first?.id
             }
             errorMessage = nil
+            if let email = profile?.email, !email.isEmpty {
+                OverviewCache.save(CachedOverviewRecord(accountKey: email, snapshot: fresh))
+            }
+            OverviewCache.saveWidgetSummary(islandSummary)
             await syncLiveActivityIfNeeded()
+            await notifications.evaluateAndNotify(snapshot: fresh)
         } catch let err as TaneError {
             if err == .sessionExpired || err == .signInRequired {
                 await signOut()
             }
             errorMessage = err.userMessage
         } catch {
+            if cachedAt == nil, let email = profile?.email, let cached = OverviewCache.load(for: email) {
+                snapshot = cached.toSnapshot()
+                cachedAt = cached.savedAt
+            }
             errorMessage = "Gagal memuat data kebun."
         }
     }

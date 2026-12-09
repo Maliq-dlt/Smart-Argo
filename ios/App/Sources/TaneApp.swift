@@ -42,8 +42,7 @@ private struct TaneRootView: View {
     }
 
     private var isSensitiveScreen: Bool {
-        if case .mfa = model.route { return true }
-        return false
+        model.hasSensitiveSecretVisible
     }
 
     var body: some View {
@@ -54,6 +53,12 @@ private struct TaneRootView: View {
                     WelcomeScreen(model: model)
                 case .mfa:
                     MFAChallengeView(model: model)
+                case .intro:
+                    IntroductionView(displayName: model.displayName) {
+                        model.finishIntroduction()
+                    }
+                case .deletionPending(let deletion):
+                    DeletionPendingView(model: model, deletion: deletion)
                 case .main:
                     mainTabShell
                 }

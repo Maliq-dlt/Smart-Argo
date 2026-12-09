@@ -1,5 +1,6 @@
 import SwiftUI
 import TaneCore
+import UIKit
 
 /// "Aktivitas" tab with Ritsu summary card, multi-pot scrubbable charts, unlogged watering rises, and care journal.
 public struct ActivityView: View {
@@ -8,6 +9,7 @@ public struct ActivityView: View {
 
     @State private var activeUnitID: String?
     @State private var selectedSensor: SensorKind = .moisture
+    @State private var rangeDays: Int = 7
     @State private var showAskRitsu = false
 
     public init(model: TaneAppModel) {
@@ -57,9 +59,13 @@ public struct ActivityView: View {
                 let care = model.snapshot.carePlants.first { $0.unitID == unit.id }
                 let species = SpeciesCatalog.ofCrop(unit.crop)
                 let ref = CareRules.liveReference(species: species, plant: care, demo: model.isDemo)
-                let readings = model.histories[unit.id] ?? []
+                let cutoff = Date().addingTimeInterval(-Double(rangeDays) * 86400)
+                let allReadings = model.histories[unit.id] ?? []
+                let readings = allReadings.filter { $0.at >= cutoff }
                 let rises = model.risesByUnit[unit.id] ?? []
                 let entries = model.journalByUnit[unit.id] ?? []
+                let notes = HighlightsEngine.highlights(readings: readings, journal: entries, reference: ref)
+                let split = HighlightsEngine.zoneSplit(readings: readings, reference: ref)
 
                 // Ritsu insight card.
                 TaneCard {
@@ -81,15 +87,63 @@ public struct ActivityView: View {
                     }
                 }
 
-                // Multi-sensor trend chart.
+                // Multi-sensor trend chart with range selector (`7 hari` / `30 hari`).
                 TaneCard {
-                    Picker("Sensor", selection: $selectedSensor) {
-                        ForEach(SensorKind.allCases, id: \.self) { kind in
-                            Text(kind.label).tag(kind)
+                    HStack {
+                        Picker("Sensor", selection: $selectedSensor) {
+                            ForEach(SensorKind.allCases, id: \.self) { kind in
+                                Text(kind.label).tag(kind)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                    }
+                    Picker("Rentang", selection: $rangeDays) {
+                        Text("7 hari").tag(7)
+                        Text("30 hari").tag(30)
                     }
                     .pickerStyle(.segmented)
+                    .onChange(of: rangeDays) { _ in TaneHaptics.tick() }
                     SensorChartView(readings: readings, sensor: selectedSensor, reference: ref)
+                }
+
+                // Sorotan & Distribusi Zona (1:1 parity with Android `Highlights.kt` + `ActivityScreen.kt`).
+                if !notes.isEmpty || split != nil {
+                    TaneSectionTitle("Sorotan")
+                    TaneCard {
+                        if let split {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Distribusi zona kelembapan (\(split.totalSamples) bacaan)")
+                                    .font(TaneType.caption.weight(.semibold))
+                                    .foregroundStyle(palette.secondary)
+                                GeometryReader { g in
+                                    HStack(spacing: 2) {
+                                        if split.dryPercent > 0 {
+                                            Capsule().fill(palette.dryInk).frame(width: max(4, g.size.width * split.dryPercent))
+                                        }
+                                        if split.okPercent > 0 {
+                                            Capsule().fill(palette.tint).frame(width: max(4, g.size.width * split.okPercent))
+                                        }
+                                        if split.wetPercent > 0 {
+                                            Capsule().fill(palette.water).frame(width: max(4, g.size.width * split.wetPercent))
+                                        }
+                                    }
+                                }
+                                .frame(height: 8)
+                                HStack(spacing: 12) {
+                                    Text("Kering \(Int((split.dryPercent * 100).rounded()))%").foregroundStyle(palette.dryInk)
+                                    Text("Aman \(Int((split.okPercent * 100).rounded()))%").foregroundStyle(palette.tint)
+                                    Text("Basah \(Int((split.wetPercent * 100).rounded()))%").foregroundStyle(palette.water)
+                                }
+                                .font(TaneType.caption)
+                            }
+                        }
+                        ForEach(notes, id: \.self) { line in
+                            HStack(alignment: .top, spacing: 8) {
+                                Circle().fill(palette.tint).frame(width: 6, height: 6).padding(.top, 7)
+                                Text(line).font(TaneType.subhead).foregroundStyle(palette.ink)
+                            }
+                        }
+                    }
                 }
 
                 // Unlogged moisture rises detected by telemetry.
@@ -186,6 +240,7 @@ public struct AccountView: View {
     @State private var editingName = false
     @State private var nameDraft = ""
     @State private var createUnitFor: Product?
+    @State private var showDeviceSetup = false
 
     public init(model: TaneAppModel) {
         self.model = model
@@ -202,212 +257,216 @@ public struct AccountView: View {
     }
 
     public var body: some View {
-        IslandAwareScrollScaffold(
-            title: "Akun",
-            subtitle: model.emailLabel,
-            onRefresh: { await model.refreshDashboard() }
-        ) {
-            // Identity & appearance card.
-            TaneCard {
-                HStack(spacing: 14) {
-                    BrandMarkView()
-                        .frame(width: 48, height: 44)
-                        .padding(6)
-                        .background(palette.soft, in: Circle())
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(model.displayName.isEmpty ? (model.isDemo ? "Pengguna Latihan" : "Pemilik Tane") : model.displayName)
-                            .font(TaneType.headline)
-                            .foregroundStyle(palette.ink)
-                        Text(model.emailLabel)
-                            .font(TaneType.footnote)
-                            .foregroundStyle(palette.secondary)
-                    }
-                    Spacer()
-                    if !model.isDemo {
-                        Button("Ubah") {
-                            nameDraft = model.displayName
-                            editingName = true
-                        }
-                        .font(TaneType.footnote.weight(.semibold))
-                        .foregroundStyle(palette.tint)
-                    }
-                }
-            }
-
-            // Appearance selector (Otomatis / Terang / Gelap).
-            TaneSectionTitle("Tampilan & iPhone")
-            TaneCard {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Tema aplikasi")
-                        .font(TaneType.subhead.weight(.semibold))
-                        .foregroundStyle(palette.ink)
-                    Picker("Tema", selection: appearanceBinding) {
-                        ForEach(TaneAppearance.allCases) { mode in
-                            Text(mode.label).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
-                }
-
-                Divider().overlay(palette.separator)
-
-                HStack {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Dynamic Island Live Activity")
-                            .font(TaneType.subhead.weight(.semibold))
-                            .foregroundStyle(palette.ink)
-                        Text("Pantau kelembapan & peringatan panas langsung di Dynamic Island dan Lock Screen.")
-                            .font(TaneType.caption)
-                            .foregroundStyle(palette.secondary)
-                    }
-                    Spacer()
-                    Toggle("", isOn: Binding(
-                        get: { model.liveActivity.isActive },
-                        set: { _ in Task { await model.toggleLiveActivity() } }
-                    ))
-                    .labelsHidden()
-                    .tint(palette.tint)
-                }
-            }
-
-            // Dompet Sinar energy & token card.
-            if let balance = model.snapshot.rewardBalance, balance.active {
-                TaneSectionTitle("Dompet Sinar")
-                TaneCard {
-                    HStack(alignment: .firstTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Saldo tersedia")
-                                .font(TaneType.caption)
-                                .foregroundStyle(palette.secondary)
-                            HStack(alignment: .firstTextBaseline, spacing: 5) {
-                                Text("\(balance.available)")
-                                    .font(TaneType.title1.monospacedDigit())
+        NavigationStack {
+            IslandAwareScrollScaffold(
+                title: "Akun",
+                subtitle: model.emailLabel,
+                onRefresh: { await model.refreshDashboard() }
+            ) {
+                // Profile card -> opens full ProfileView (avatar upload, name, account deletion).
+                NavigationLink {
+                    ProfileView(model: model)
+                } label: {
+                    TaneCard {
+                        HStack(spacing: 14) {
+                            if let data = model.avatarData, let uiImage = UIImage(data: data) {
+                                Image(uiImage: uiImage)
+                                    .resizable()
+                                    .scaledToFill()
+                                    .frame(width: 56, height: 56)
+                                    .clipShape(Circle())
+                            } else {
+                                BrandMarkView()
+                                    .frame(width: 48, height: 44)
+                                    .padding(6)
+                                    .background(palette.soft, in: Circle())
+                            }
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(model.displayName.isEmpty ? (model.isDemo ? "Pengguna Latihan" : "Pemilik Tane") : model.displayName)
+                                    .font(TaneType.headline)
                                     .foregroundStyle(palette.ink)
-                                Text("Sinar")
-                                    .font(TaneType.subhead)
-                                    .foregroundStyle(palette.sun)
-                            }
-                        }
-                        Spacer()
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text("Terkonfirmasi: \(balance.confirmed)")
-                            Text("Dipesan: \(balance.reserved)")
-                        }
-                        .font(TaneType.caption.monospacedDigit())
-                        .foregroundStyle(palette.secondary)
-                    }
-
-                    if let energy = model.snapshot.energySummary, !energy.days.isEmpty {
-                        let maxWh = max(1, energy.days.map { max($0.solarWh, $0.loadWh) }.max() ?? 1)
-                        HStack(alignment: .bottom, spacing: 6) {
-                            ForEach(energy.days) { day in
-                                VStack(spacing: 4) {
-                                    HStack(alignment: .bottom, spacing: 2) {
-                                        Capsule()
-                                            .fill(palette.sun)
-                                            .frame(width: 8, height: max(4, CGFloat(day.solarWh / maxWh) * 44))
-                                        Capsule()
-                                            .fill(palette.secondary.opacity(0.4))
-                                            .frame(width: 8, height: max(4, CGFloat(day.loadWh / maxWh) * 44))
-                                    }
-                                    Text(String(day.day.suffix(2)))
-                                        .font(TaneType.caption)
-                                        .foregroundStyle(palette.tertiary)
-                                }
-                                .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .frame(height: 64, alignment: .bottom)
-                    }
-                }
-            }
-
-            // Care alert preferences.
-            if let prefs = model.snapshot.alertPreferences {
-                TaneSectionTitle("Peringatan perawatan")
-                TaneCard {
-                    Toggle("Kirim ringkasan lewat email", isOn: Binding(
-                        get: { prefs.emailEnabled },
-                        set: { val in Task { await model.updateAlertPreferences(emailEnabled: val, kinds: prefs.kinds) } }
-                    ))
-                    .font(TaneType.subhead)
-                    .tint(palette.tint)
-
-                    Divider().overlay(palette.separator)
-
-                    ForEach(AlertPreferences.allKinds, id: \.id) { item in
-                        Toggle(item.label, isOn: Binding(
-                            get: { prefs.kinds.contains(item.id) },
-                            set: { on in
-                                var next = prefs.kinds
-                                if on { next.insert(item.id) } else { next.remove(item.id) }
-                                Task { await model.updateAlertPreferences(emailEnabled: prefs.emailEnabled, kinds: next) }
-                            }
-                        ))
-                        .font(TaneType.subhead)
-                        .tint(palette.tint)
-                    }
-                }
-            }
-
-            // Products & sensor unit creation.
-            if !model.snapshot.products.isEmpty {
-                TaneSectionTitle("Produk & unit sensor")
-                TaneCard {
-                    ForEach(model.snapshot.products) { product in
-                        let count = model.snapshot.units.filter { $0.productID == product.id }.count
-                        let canAdd = (product.variant == "single_pot" && count == 0) || (product.variant == "garden" && count < 32)
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(product.serial)
-                                    .font(TaneType.subhead.weight(.semibold))
-                                    .foregroundStyle(palette.ink)
-                                Text("\(product.label) · \(count) unit aktif")
-                                    .font(TaneType.caption)
+                                Text(model.emailLabel)
+                                    .font(TaneType.footnote)
                                     .foregroundStyle(palette.secondary)
                             }
                             Spacer()
-                            if canAdd {
-                                Button("Tambah unit") {
-                                    createUnitFor = product
-                                }
-                                .font(TaneType.caption.weight(.semibold))
-                                .foregroundStyle(palette.tint)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(palette.soft, in: Capsule())
-                            }
+                            Image(systemName: "chevron.right").foregroundStyle(palette.tertiary)
                         }
                     }
                 }
-            }
+                .buttonStyle(.plain)
 
-            // Sign out button.
-            Button {
-                Task { await model.signOut() }
-            } label: {
-                Text(model.isDemo ? "Keluar dari mode latihan" : "Keluar dari akun")
-                    .font(TaneType.headline)
-                    .foregroundStyle(palette.warn)
-                    .frame(maxWidth: .infinity)
-                    .frame(minHeight: 50)
-                    .background(palette.cell, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.warn.opacity(0.35), lineWidth: 0.75))
+                // Workspace hubs: Produk & Unit, Dompet Sinar, Keamanan & 2FA, Setup Alat ESP32.
+                TaneSectionTitle("Ekosistem & perangkat")
+                TaneCard(padding: 14) {
+                    NavigationLink {
+                        ProductsManageView(model: model)
+                    } label: {
+                        accountNavRow(title: "Produk, unit & transfer", subtitle: "QR klaim, profil agronomi, arsip & pemulihan", icon: "qrcode")
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().overlay(palette.separator)
+
+                    NavigationLink {
+                        RewardsWalletView(model: model)
+                    } label: {
+                        let avail = model.snapshot.rewardBalance?.available ?? 0
+                        accountNavRow(title: "Dompet Sinar & bukti", subtitle: "\(avail) Sinar · halving, katalog & Merkle proof", icon: "sun.max.fill")
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().overlay(palette.separator)
+
+                    NavigationLink {
+                        SecurityView(model: model)
+                    } label: {
+                        accountNavRow(title: "Keamanan & 2FA", subtitle: "Autentikator TOTP, kode pemulihan & log", icon: "lock.shield.fill")
+                    }
+                    .buttonStyle(.plain)
+
+                    Divider().overlay(palette.separator)
+
+                    Button {
+                        TaneHaptics.press()
+                        showDeviceSetup = true
+                    } label: {
+                        accountNavRow(title: "Siapkan alat ESP32", subtitle: "Kalibrasi ADC lembap, pH 4,01/6,86 & Wi-Fi", icon: "sensor.tag.radiowaves.forward.fill")
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                // Appearance selector (Otomatis / Terang / Gelap).
+                TaneSectionTitle("Tampilan & iPhone")
+                TaneCard {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Tema aplikasi")
+                            .font(TaneType.subhead.weight(.semibold))
+                            .foregroundStyle(palette.ink)
+                        Picker("Tema", selection: appearanceBinding) {
+                            ForEach(TaneAppearance.allCases) { mode in
+                                Text(mode.label).tag(mode)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                    }
+
+                    Divider().overlay(palette.separator)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Dynamic Island Live Activity")
+                                .font(TaneType.subhead.weight(.semibold))
+                                .foregroundStyle(palette.ink)
+                            Text("Pantau kelembapan & peringatan panas langsung di Dynamic Island dan Lock Screen.")
+                                .font(TaneType.caption)
+                                .foregroundStyle(palette.secondary)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { model.liveActivity.isActive },
+                            set: { _ in Task { await model.toggleLiveActivity() } }
+                        ))
+                        .labelsHidden()
+                        .tint(palette.tint)
+                    }
+
+                    Divider().overlay(palette.separator)
+
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Notifikasi perawatan iPhone")
+                                .font(TaneType.subhead.weight(.semibold))
+                                .foregroundStyle(palette.ink)
+                            Text(model.notifications.authorized ? "Aktif untuk tanah kering, panas ≥ 35 °C, baterai & senyap." : "Izinkan notifikasi lokal saat pot butuh perhatian.")
+                                .font(TaneType.caption)
+                                .foregroundStyle(palette.secondary)
+                        }
+                        Spacer()
+                        if !model.notifications.authorized {
+                            Button("Izinkan") {
+                                Task { _ = await model.notifications.requestPermission() }
+                            }
+                            .font(TaneType.caption.weight(.semibold))
+                            .foregroundStyle(palette.tint)
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(palette.soft, in: Capsule())
+                        } else {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.tint)
+                        }
+                    }
+                }
+
+                // Care alert preferences.
+                if let prefs = model.snapshot.alertPreferences {
+                    TaneSectionTitle("Peringatan perawatan")
+                    TaneCard {
+                        Toggle("Kirim ringkasan lewat email", isOn: Binding(
+                            get: { prefs.emailEnabled },
+                            set: { val in Task { await model.updateAlertPreferences(emailEnabled: val, kinds: prefs.kinds) } }
+                        ))
+                        .font(TaneType.subhead)
+                        .tint(palette.tint)
+
+                        Divider().overlay(palette.separator)
+
+                        ForEach(AlertPreferences.allKinds, id: \.id) { item in
+                            Toggle(item.label, isOn: Binding(
+                                get: { prefs.kinds.contains(item.id) },
+                                set: { on in
+                                    var next = prefs.kinds
+                                    if on { next.insert(item.id) } else { next.remove(item.id) }
+                                    Task { await model.updateAlertPreferences(emailEnabled: prefs.emailEnabled, kinds: next) }
+                                }
+                            ))
+                            .font(TaneType.subhead)
+                            .tint(palette.tint)
+                        }
+                    }
+                }
+
+                // Sign out button.
+                Button {
+                    Task { await model.signOut() }
+                } label: {
+                    Text(model.isDemo ? "Keluar dari mode latihan" : "Keluar dari akun")
+                        .font(TaneType.headline)
+                        .foregroundStyle(palette.warn)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 50)
+                        .background(palette.cell, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.warn.opacity(0.35), lineWidth: 0.75))
+                }
+                .buttonStyle(FluidPressButtonStyle())
             }
-            .buttonStyle(FluidPressButtonStyle())
-        }
-        .alert("Ubah nama tampilan", isPresented: $editingName) {
-            TextField("Nama panggilan", text: $nameDraft)
-            Button("Batal", role: .cancel) {}
-            Button("Simpan") {
-                Task { await model.updateDisplayName(nameDraft) }
+            .task { await model.notifications.refreshAuthorizationStatus() }
+            .sheet(item: $createUnitFor) { product in
+                CreateUnitSheet(model: model, product: product)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
+            .sheet(isPresented: $showDeviceSetup) {
+                DeviceSetupSheet()
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
             }
         }
-        .sheet(item: $createUnitFor) { product in
-            CreateUnitSheet(model: model, product: product)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+    }
+
+    private func accountNavRow(title: String, subtitle: String, icon: String) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 17))
+                .foregroundStyle(palette.tint)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(TaneType.subhead.weight(.semibold)).foregroundStyle(palette.ink)
+                Text(subtitle).font(TaneType.caption).foregroundStyle(palette.secondary)
+            }
+            Spacer()
+            Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold)).foregroundStyle(palette.tertiary)
         }
+        .padding(.vertical, 4)
     }
 }
 

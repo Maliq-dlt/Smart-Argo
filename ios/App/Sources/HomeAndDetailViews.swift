@@ -10,7 +10,12 @@ public struct HomeView: View {
 
     @State private var path: [String] = []
     @State private var creatingUnitProduct: Product?
+    @State private var plantingSlot: Garden.Slot?
     @State private var askingUnitID: String?
+    @State private var showQuickAdd = false
+    @State private var showAddSite = false
+    @State private var showDeviceSetup = false
+    @State private var showProducts = false
 
     public init(model: TaneAppModel) {
         self.model = model
@@ -116,29 +121,56 @@ public struct HomeView: View {
                         .frame(width: 36, height: 34)
                 },
                 accessory: {
-                    if model.isDemo {
-                        Text("Latihan")
-                            .font(TaneType.caption)
-                            .foregroundStyle(palette.onSoft)
-                            .padding(.horizontal, 11)
-                            .padding(.vertical, 6)
-                            .background(palette.soft, in: Capsule())
-                    } else if let bal = model.snapshot.rewardBalance, bal.active {
-                        HStack(spacing: 4) {
-                            Image(systemName: "sun.max.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(palette.sun)
-                            Text("\(bal.available)")
-                                .font(TaneType.caption.monospacedDigit())
-                                .foregroundStyle(palette.ink)
+                    HStack(spacing: 8) {
+                        if model.isDemo {
+                            Text("Latihan")
+                                .font(TaneType.caption)
+                                .foregroundStyle(palette.onSoft)
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(palette.soft, in: Capsule())
+                        } else if let bal = model.snapshot.rewardBalance, bal.active {
+                            NavigationLink {
+                                RewardsWalletView(model: model)
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Image(systemName: "sun.max.fill")
+                                        .font(.system(size: 11))
+                                        .foregroundStyle(palette.sun)
+                                    Text("\(bal.available)")
+                                        .font(TaneType.caption.monospacedDigit())
+                                        .foregroundStyle(palette.ink)
+                                }
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(palette.cell, in: Capsule())
+                                .overlay(Capsule().strokeBorder(palette.separator.opacity(0.6), lineWidth: 0.75))
+                            }
+                            .buttonStyle(.plain)
                         }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(palette.cell, in: Capsule())
-                        .overlay(Capsule().strokeBorder(palette.separator.opacity(0.6), lineWidth: 0.75))
+
+                        Button {
+                            TaneHaptics.press()
+                            showQuickAdd = true
+                        } label: {
+                            Image(systemName: "plus")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(palette.onTint)
+                                .frame(width: 30, height: 30)
+                                .background(palette.tint, in: Circle())
+                        }
+                        .buttonStyle(FluidPressButtonStyle())
+                        .accessibilityLabel("Tambah ke kebun")
                     }
                 }
             ) {
+                if let cached = model.cachedAt {
+                    Text("Offline · Terakhir diperbarui \(cached.formatted(date: .abbreviated, time: .shortened))")
+                        .font(TaneType.caption)
+                        .foregroundStyle(palette.secondary)
+                        .padding(.horizontal, 4)
+                }
+
                 if let err = model.errorMessage {
                     TaneCard(padding: 14) {
                         HStack(spacing: 10) {
@@ -225,6 +257,30 @@ public struct HomeView: View {
                     }
                 }
 
+                // Open garden slots ready to plant (`Zona siap ditanami`).
+                if let openSlots = model.snapshot.garden?.openSlots, !openSlots.isEmpty {
+                    TaneSectionTitle("Zona siap ditanami")
+                    ForEach(openSlots) { slot in
+                        let siteName = model.snapshot.garden?.sites.first { $0.id == slot.siteID }?.name ?? "Kebun"
+                        Button {
+                            TaneHaptics.press()
+                            plantingSlot = slot
+                        } label: {
+                            TaneCard(padding: 15) {
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(slot.name).font(TaneType.headline).foregroundStyle(palette.ink)
+                                        Text("\(siteName) · Ketuk untuk mulai tanam").font(TaneType.footnote).foregroundStyle(palette.secondary)
+                                    }
+                                    Spacer()
+                                    Image(systemName: "plus.circle.fill").font(.system(size: 22)).foregroundStyle(palette.tint)
+                                }
+                            }
+                        }
+                        .buttonStyle(FluidPressButtonStyle())
+                    }
+                }
+
                 // Bare products without a sensor unit -> opens CreateUnitSheet directly (never a blank detail screen!).
                 if !bareProducts.isEmpty {
                     TaneSectionTitle("Produk tanpa tanaman")
@@ -267,6 +323,38 @@ public struct HomeView: View {
             CreateUnitSheet(model: model, product: product)
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
+        }
+        .sheet(item: $plantingSlot) { slot in
+            PlantInSlotSheet(model: model, slot: slot)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showQuickAdd) {
+            QuickAddSheet(
+                onAddSite: { showAddSite = true },
+                onDeviceSetup: { showDeviceSetup = true },
+                onManageProducts: { showProducts = true }
+            )
+            .presentationDetents([.medium])
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showAddSite) {
+            AddSiteSheet(model: model)
+                .presentationDetents([.medium])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showDeviceSetup) {
+            DeviceSetupSheet()
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showProducts) {
+            NavigationStack {
+                ProductsManageView(model: model)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) { Button("Tutup") { showProducts = false } }
+                    }
+            }
         }
         .sheet(isPresented: Binding(get: { askingUnitID != nil }, set: { if !$0 { askingUnitID = nil } })) {
             if let uid = askingUnitID {
@@ -445,6 +533,7 @@ public struct PotDetailView: View {
     @State private var showAskSheet = false
     @State private var showNoteSheet = false
     @State private var showProfileSheet = false
+    @State private var weather: WeatherSnapshot?
     @State private var noteText = ""
     @State private var noteKind = "watering"
 
@@ -458,8 +547,30 @@ public struct PotDetailView: View {
     private var carePlant: CarePlant? { model.snapshot.carePlants.first { $0.unitID == unitID } }
     private var history: [SensorReading] { model.histories[unitID] ?? [] }
 
+    private var linkedCycle: Garden.Cycle? {
+        guard let slot = model.snapshot.garden?.slots.first(where: { $0.unitID?.uuidString.lowercased() == unitID.lowercased() }) else {
+            return nil
+        }
+        return model.snapshot.garden?.activeCycles.first { $0.slotID == slot.id }
+    }
+
+    private var linkedSite: Garden.Site? {
+        guard let slot = model.snapshot.garden?.slots.first(where: { $0.unitID?.uuidString.lowercased() == unitID.lowercased() }) else {
+            return nil
+        }
+        return model.snapshot.garden?.sites.first { $0.id == slot.siteID }
+    }
+
+    private var speciesID: Int {
+        linkedCycle?.speciesID ?? SpeciesCatalog.ofCrop(unit?.crop ?? "").speciesID
+    }
+
+    private var plantingDay: Int? {
+        linkedCycle?.daysSincePlanted() ?? (model.isDemo ? DemoCatalog.practiceDay(unitID: unitID) : nil)
+    }
+
     private var reference: MoistureReference? {
-        let species = unit.map { SpeciesCatalog.ofCrop($0.crop) }
+        let species = linkedCycle.flatMap { SpeciesCatalog.byCode($0.speciesID) } ?? unit.map { SpeciesCatalog.ofCrop($0.crop) }
         return CareRules.liveReference(species: species, plant: carePlant, demo: model.isDemo)
     }
 
@@ -470,7 +581,7 @@ public struct PotDetailView: View {
                     let metrics = IslandMetrics(insets: geo.safeAreaInsets)
                     ScrollView(.vertical, showsIndicators: false) {
                         VStack(alignment: .leading, spacing: 18) {
-                            // Atmospheric hero extending smoothly behind Dynamic Island.
+                            // Atmospheric hero + real WebP PlantStageView extending smoothly behind Dynamic Island.
                             ZStack(alignment: .bottomLeading) {
                                 LinearGradient(
                                     colors: [
@@ -480,31 +591,40 @@ public struct PotDetailView: View {
                                     startPoint: .top,
                                     endPoint: .bottom
                                 )
-                                .frame(height: metrics.chromeTopInset + 186)
 
-                                HStack(alignment: .bottom) {
-                                    VStack(alignment: .leading, spacing: 6) {
-                                        Text(unit.crop)
-                                            .font(TaneType.caption.weight(.semibold))
-                                            .foregroundStyle(palette.tint)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 4)
-                                            .background(palette.soft, in: Capsule())
-                                        Text(unit.name)
-                                            .font(TaneType.largeTitle)
-                                            .foregroundStyle(palette.ink)
-                                        if let ref = reference {
-                                            Text("Pita perawatan: \(Int(ref.low))–\(Int(ref.wet))% · \(CareRules.bandSourceLabel(carePlant?.bandSource ?? (model.isDemo ? "profile" : nil)))")
-                                                .font(TaneType.footnote)
-                                                .foregroundStyle(palette.secondary)
+                                VStack(spacing: 12) {
+                                    PlantStageView(
+                                        speciesID: speciesID,
+                                        day: plantingDay,
+                                        weather: weather,
+                                        demoWeatherCondition: model.isDemo ? DemoCatalog.practiceWeather(unitID: unitID) : nil
+                                    )
+                                    .padding(.top, metrics.chromeTopInset + 34)
+
+                                    HStack(alignment: .bottom) {
+                                        VStack(alignment: .leading, spacing: 5) {
+                                            Text("\(unit.crop)\(plantingDay.map { " · Hari \($0)" } ?? "")")
+                                                .font(TaneType.caption.weight(.semibold))
+                                                .foregroundStyle(palette.tint)
+                                                .padding(.horizontal, 10)
+                                                .padding(.vertical, 4)
+                                                .background(palette.soft, in: Capsule())
+                                            Text(unit.name)
+                                                .font(TaneType.largeTitle)
+                                                .foregroundStyle(palette.ink)
+                                            if let ref = reference {
+                                                Text("Pita perawatan: \(Int(ref.low))–\(Int(ref.wet))% · \(CareRules.bandSourceLabel(carePlant?.bandSource ?? (model.isDemo ? "profile" : nil)))")
+                                                    .font(TaneType.footnote)
+                                                    .foregroundStyle(palette.secondary)
+                                            }
                                         }
+                                        Spacer()
+                                        NagiView(face: .happy, lookX: -0.4, interactive: true, onDoubleTap: { showAskSheet = true })
+                                            .frame(width: 68)
                                     }
-                                    Spacer()
-                                    NagiView(face: .happy, lookX: -0.4, interactive: true, onDoubleTap: { showAskSheet = true })
-                                        .frame(width: 78)
+                                    .padding(.horizontal, 20)
+                                    .padding(.bottom, 14)
                                 }
-                                .padding(.horizontal, 20)
-                                .padding(.bottom, 16)
                             }
 
                             VStack(alignment: .leading, spacing: 16) {
@@ -560,6 +680,17 @@ public struct PotDetailView: View {
                                         actionRow(title: "Catat perawatan & pupuk", subtitle: "Simpan ke jurnal 31 hari pot ini", icon: "note.text.badge.plus")
                                     }
                                     .buttonStyle(.plain)
+
+                                    if let cycle = linkedCycle {
+                                        Divider().overlay(palette.separator)
+
+                                        NavigationLink {
+                                            GardenPlantView(model: model, cycle: cycle)
+                                        } label: {
+                                            actionRow(title: "Siklus, panen & komunitas", subtitle: "\(cycle.tag) · Hari \(cycle.daysSincePlanted())", icon: "leaf.arrow.triangle.circlepath")
+                                        }
+                                        .buttonStyle(.plain)
+                                    }
 
                                     Divider().overlay(palette.separator)
 
@@ -623,7 +754,12 @@ public struct PotDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task { await model.loadUnitDetails(unitID: unitID) }
+        .task {
+            await model.loadUnitDetails(unitID: unitID)
+            if let lat = linkedSite?.latitude, let lon = linkedSite?.longitude {
+                weather = await model.loadWeather(latitude: lat, longitude: lon)
+            }
+        }
         .sheet(isPresented: $showAskSheet) {
             AskMascotSheet(model: model, unitID: unitID, mascotName: "Nagi")
                 .presentationDetents([.medium, .large])
@@ -660,9 +796,11 @@ public struct PotDetailView: View {
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showProfileSheet) {
-            ProfileInspectSheet(model: model, unit: unit)
-                .presentationDetents([.medium, .large])
-                .presentationDragIndicator(.visible)
+            if let unit {
+                ProfileAssignSheet(model: model, unit: unit)
+                    .presentationDetents([.large])
+                    .presentationDragIndicator(.visible)
+            }
         }
     }
 

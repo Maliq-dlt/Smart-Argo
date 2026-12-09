@@ -26,6 +26,8 @@ targets:
         buildPhase: resources
       - path: App/Resources/Data/demo-scenarios.json
         buildPhase: resources
+      - path: App/Resources/Plants
+        buildPhase: resources
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: id.smartagro.tane

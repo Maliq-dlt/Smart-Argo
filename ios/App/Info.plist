@@ -31,6 +31,15 @@
             </array>
         </dict>
     </array>
+    <key>NSAppTransportSecurity</key>
+    <dict>
+        <key>NSAllowsLocalNetworking</key>
+        <true/>
+    </dict>
+    <key>NSCameraUsageDescription</key>
+    <string>Tane menggunakan kamera untuk memindai kode QR nomor seri produk dan transfer kepemilikan.</string>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>Tane terhubung ke Wi-Fi lokal perangkat sensor ESP32 (192.168.4.1) untuk kalibrasi sensor dan pengaturan Wi-Fi.</string>
     <key>NSSupportsLiveActivities</key>
     <true/>
     <key>NSSupportsLiveActivitiesFrequentUpdates</key>
@@ -39,6 +48,8 @@
     <string>$(TANE_SUPABASE_URL)</string>
     <key>TANE_SUPABASE_ANON_KEY</key>
     <string>$(TANE_SUPABASE_ANON_KEY)</string>
+    <key>TANE_TURNSTILE_SITE_KEY</key>
+    <string>$(TANE_TURNSTILE_SITE_KEY)</string>
     <key>UIAppFonts</key>
     <array>
         <string>fraunces_soft.ttf</string>
