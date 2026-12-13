@@ -22,10 +22,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -123,7 +125,7 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
  * The canvas is the size of the row the pair stands in, and the garden reaches [above] px further up, into the free space
  * over the row: the row keeps its own height (Nagi never shrinks with large text), and the sky takes whatever is left.
  */
-@Composable internal fun WelcomeGarden(beat: WelcomeBeat, above: () -> Float, modifier: Modifier = Modifier) {
+@Composable internal fun WelcomeGarden(beat: WelcomeBeat, above: () -> Float = { 0f }, modifier: Modifier = Modifier) {
     val p = palette
     val still = LocalReducedMotion.current
     val haptics = rememberHaptics()
@@ -135,6 +137,8 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
     val kicks = remember { List(SPROUTS.size) { Animatable(0f) } }
     val hour = remember { LocalTime.now().let { it.hour + it.minute / 60f } }
     val notice = remember { arrayOf<Job?>(null) }
+    val hillPath = remember { Path() }
+    val moon = remember { arrayOf(Path(), Path(), Path()) } // disc, shadow, crescent: reused every frame
     Canvas(modifier.pointerInput(still) {
         detectTapGestures { tap ->
             val w = size.width.toFloat()
@@ -153,40 +157,53 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
         }
     }) {
         val lift = above()
-        translate(0f, -lift) { garden(this@Canvas.size.width, size.height + lift, clock?.value ?: 0f, kicks, hour, p) }
+        if (lift == 0f) garden(this@Canvas.size.width, size.height, clock?.value ?: 0f, kicks, hour, p, hillPath, moon)
+        else translate(0f, -lift) { garden(this@Canvas.size.width, size.height + lift, clock?.value ?: 0f, kicks, hour, p, hillPath, moon) }
     }
 }
 
-private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatable<Float, *>>, hour: Float, p: Palette) {
+private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatable<Float, *>>, hour: Float, p: Palette, hillPath: Path, moonPaths: Array<Path>) {
     val dp = 1.dp.toPx()
-    val sky = h - 110.dp.toPx()
+    val sky = (h - 110.dp.toPx()).coerceAtLeast(36.dp.toPx())
+    // The dark appearance is always a real night (Maliq 12 Des: it read as an eclipse): a deep blue sky that fades in
+    // from the canvas above (no edge) and back into it where the hills begin. Light keeps the real hour.
+    val day = hour in 6f..18f && !p.dark
+    if (p.dark) drawRect(Brush.verticalGradient(0f to Color.Transparent, .3f to lerp(p.canvas, p.water, .28f),
+        .75f to lerp(p.canvas, p.water, .1f), 1f to Color.Transparent), size = Size(w, sky + 60.dp.toPx()))
     drawRect(Brush.verticalGradient(0f to Color.Transparent, 1f to p.soft.copy(alpha = if (p.dark) .5f else .75f)), size = Size(w, h))
 
-    // The sun crosses from 6 to 18, low and warm at its ends; the moon crosses the night.
-    val day = hour in 6f..18f
-    val f = if (day) (hour - 6f) / 12f else ((hour + 6f) % 24f) / 12f
+    // The sun crosses from 6 to 18, low and warm at its ends; the moon crosses the night (high on the right when the
+    // dark appearance brings night in the daytime).
+    val f = when { day -> (hour - 6f) / 12f; hour in 6f..18f -> .68f; else -> ((hour + 6f) % 24f) / 12f }
     val arc = sin(PI.toFloat() * f)
-    val c = Offset(w * (.12f + .76f * f), sky - (sky - 28.dp.toPx()) * arc)
+    val sunTop = 34.dp.toPx().coerceAtMost(sky)
+    val c = Offset(w * (.12f + .76f * f), sky - (sky - sunTop) * arc)
     if (day) {
         val low = (1f - arc / .4f).coerceIn(0f, 1f)
         val sun = lerp(lerp(p.sun, p.raised, if (p.dark) .2f else .55f), p.warn, .25f * low)
         drawCircle(Brush.radialGradient(listOf(sun.copy(alpha = .38f), Color.Transparent), c, 54.dp.toPx()), 54.dp.toPx(), c)
         drawCircle(sun, 13.dp.toPx(), c)
     } else {
-        val moon = if (p.dark) lerp(p.ink, p.canvas, .1f) else lerp(p.tertiary, p.canvas, .25f)
-        for (i in 0 until 9) {
+        val moon = if (p.dark) lerp(p.ink, p.sun, .14f) else lerp(p.tertiary, p.canvas, .25f)
+        // Stars; in the dark appearance twice as many, and every third one breathes, slowly (15 s, never a blink).
+        for (i in 0 until if (p.dark) 18 else 9) {
             val sx = ((i * 37 + 11) % 100) / 100f * w
             val sy = 14.dp.toPx() + ((i * 53 + 7) % 100) / 100f * (sky - 40.dp.toPx()).coerceAtLeast(1f)
-            drawCircle(moon.copy(alpha = .5f), (if (i % 3 == 0) 1.6f else 1.1f).dp.toPx(), Offset(sx, sy))
+            val breath = if (p.dark && i % 3 == 0) .5f + .5f * sin(2f * PI.toFloat() * (t * 6f + i * .37f)) else .5f
+            drawCircle(moon.copy(alpha = if (p.dark) .3f + .45f * breath else .5f), (if (i % 3 == 0) 1.6f else 1.1f).dp.toPx(), Offset(sx, sy))
         }
+        // Moonlight first, then only the lit crescent (the disc minus its shadow), so nothing dark ever covers the glow.
         val r = 11.dp.toPx()
-        drawCircle(moon.copy(alpha = .16f), r * 2.4f, c)
-        drawCircle(moon, r, c)
-        drawCircle(p.canvas, r * .9f, c + Offset(r * .48f, -r * .28f))
+        drawCircle(Brush.radialGradient(listOf(moon.copy(alpha = if (p.dark) .22f else .14f), Color.Transparent), c, r * 4f), r * 4f, c)
+        val (disc, shadow, crescent) = moonPaths
+        disc.reset(); disc.addOval(Rect(c, r))
+        shadow.reset(); shadow.addOval(Rect(c + Offset(r * .48f, -r * .28f), r * .9f))
+        crescent.reset(); crescent.op(disc, shadow, PathOperation.Difference)
+        drawPath(crescent, moon)
     }
 
     // Two clouds; the far one crosses at half the speed of the near one.
-    val cloud = p.raised.copy(alpha = if (p.dark) .55f else .9f)
+    val cloud = if (p.dark) lerp(p.raised, p.water, .18f).copy(alpha = .42f) else p.raised.copy(alpha = .9f)
     listOf(floatArrayOf(.06f, .22f, 1f, 1.4f), floatArrayOf(.6f, .42f, .72f, 2.8f)).forEach { (x0, y, s, laps) ->
         val cw = w * .3f * s
         val x = ((x0 + t * laps) % 1.4f - .2f) * w
@@ -198,14 +215,15 @@ private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatabl
     }
 
     // Hills back to front, each with its sprouts swaying in the same slow breeze (18 sways a lap: 5 s each).
-    val hillInk = listOf(lerp(p.canvas, p.leaf2, if (p.dark) .16f else .22f), lerp(p.canvas, p.leaf2, if (p.dark) .24f else .34f),
-        lerp(p.canvas, p.leaf, if (p.dark) .3f else .42f))
+    val ground = if (p.dark) lerp(p.canvas, p.water, .1f) else p.canvas
+    val hillInk = listOf(lerp(ground, p.leaf2, if (p.dark) .16f else .22f), lerp(ground, p.leaf2, if (p.dark) .24f else .34f),
+        lerp(ground, p.leaf, if (p.dark) .3f else .42f))
     for (layer in 0..2) {
-        drawPath(Path().apply {
-            moveTo(0f, h)
-            for (k in 0..48) { val x = w * k / 48f; lineTo(x, ridge(layer, x, w, h, dp)) }
-            lineTo(w, h); close()
-        }, hillInk[layer])
+        hillPath.reset()
+        hillPath.moveTo(0f, h)
+        for (k in 0..48) { val x = w * k / 48f; hillPath.lineTo(x, ridge(layer, x, w, h, dp)) }
+        hillPath.lineTo(w, h); hillPath.close()
+        drawPath(hillPath, hillInk[layer])
         SPROUTS.forEachIndexed { i, s ->
             if (s.layer != layer) return@forEachIndexed
             val x = s.x * w
@@ -214,6 +232,18 @@ private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatabl
             sprout(Offset(x, ridge(layer, x, w, h, dp) + 2.dp.toPx()), s.size, 1f, angle,
                 lerp(p.leaf, hillInk[layer], fade), lerp(p.leaf2, hillInk[layer], fade), lerp(p.leaf, hillInk[layer], fade + .1f))
         }
+    }
+
+    // Fireflies over the meadow at night: warm, slow drifts (30 s a loop), each glowing softly. Drawn last so the hills
+    // never hide them; two faint rings instead of a per-frame brush.
+    if (p.dark) for (i in 0 until 5) {
+        val ph = i * .21f
+        val fx = w * (.14f + .18f * i + .05f * sin(2f * PI.toFloat() * (t * 3f + ph)))
+        val fy = sky + (16f + 15f * (i % 3)) * dp + 8f * dp * sin(2f * PI.toFloat() * (t * 4f + ph * 1.7f))
+        val glow = .55f + .45f * sin(2f * PI.toFloat() * (t * 5f + ph * 2.3f))
+        drawCircle(p.sun.copy(alpha = .12f * glow), 10f * dp, Offset(fx, fy))
+        drawCircle(p.sun.copy(alpha = .24f * glow), 5f * dp, Offset(fx, fy))
+        drawCircle(lerp(p.sun, p.ink, .45f).copy(alpha = .7f + .3f * glow), 2f * dp, Offset(fx, fy))
     }
 }
 

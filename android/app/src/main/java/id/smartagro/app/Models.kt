@@ -71,7 +71,14 @@ data class Session(val accessToken: String, val refreshToken: String, val expire
 data class Product(val id: String, val serial: String, val variant: String, val ownershipStart: Instant? = null) {
     val label get() = when(variant) { "garden" -> "Kebun"; "single_pot" -> "Pot tunggal"; else -> "Produk lainnya" }
 }
-data class PlantUnit(val id: String, val productId: String, val name: String, val crop: String)
+data class PlantUnit(
+    val id: String,
+    val productId: String,
+    val name: String,
+    val crop: String,
+    val profileVersionId: String? = null,
+    val profileVersion: Long? = null,
+)
 enum class Sensor(val key: String, val label: String, val unit: String, val min: Double, val max: Double) {
     Moisture("moisture", "Kelembapan", "%", 0.0, 100.0),
     Temperature("soil_temperature", "Suhu tanah", "\u00b0C", -20.0, 60.0),
@@ -103,8 +110,8 @@ internal fun probeErrorHint(error: String?): String? = when {
     error == null -> null
     error.startsWith("Expected one DS18B20") -> "Sensor suhu tidak terdeteksi atau lebih dari satu. Periksa kabel DS18B20 dan resistor 4,7 kΩ."
     "DS18B20" in error -> "Sensor suhu terputus atau di luar −20 sampai 60 °C. Periksa sambungannya."
-    error.startsWith("Moisture ADC") -> "Sinyal sensor lembap di luar rentang. Periksa kabel HW-390 dan kalibrasi kering/basah."
-    error.startsWith("pH ADC") -> "Sinyal pH di luar rentang. Periksa keluaran modul DMS dan kalibrasi buffer 4,01/6,86."
+    error.startsWith("Moisture ADC") -> "Sinyal sensor lembap tidak wajar. Periksa kabel sensor (HW-390), lalu atur ulang titik kering dan basah."
+    error.startsWith("pH ADC") -> "Sinyal pH tidak wajar. Periksa sambungan modul pH (DMS), lalu atur ulang dengan cairan acuan 4,01 dan 6,86."
     else -> "Pesan perangkat: $error"
 }
 // my_unit_overview allows 75 minutes for a device that reports every 30.
@@ -131,7 +138,14 @@ fun parseProducts(json: JSONObject): List<Product> = json.array("products").obje
     Product(it.id("product_id"), serial, variant, if (it.isNull("start_at")) null else it.instant("start_at"))
 }
 fun parseUnits(json: JSONObject): List<PlantUnit> = json.array("units").objects().filter { it.isNull("archived_at") }.map {
-    PlantUnit(it.id("unit_id"), it.id("product_id"), it.text("location_label", 120), it.text("species_variety"))
+    PlantUnit(
+        it.id("unit_id"),
+        it.id("product_id"),
+        it.text("location_label", 120),
+        it.text("species_variety"),
+        profileVersionId = if (it.has("profile_version_id") && !it.isNull("profile_version_id")) it.id("profile_version_id") else null,
+        profileVersion = if (it.has("profile_version") && !it.isNull("profile_version")) it.whole("profile_version", 1) else null,
+    )
 }
 fun parseOverviews(json: JSONObject): List<Overview> = json.array("units").objects().map {
     val alerts = it.array("alerts")

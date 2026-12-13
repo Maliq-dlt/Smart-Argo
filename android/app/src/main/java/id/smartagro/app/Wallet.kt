@@ -19,7 +19,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -27,7 +26,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import java.time.Duration
@@ -39,7 +37,6 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.roundToLong
 
 /**
  * The program's unit, named once (section 14): the server still calls it points; people see "Sinar", the light the panel
@@ -93,16 +90,8 @@ internal fun sampleWallet(today: LocalDate): Pair<RewardBalance, EnergySummary> 
         .clearAndSetSemantics { contentDescription = "${grouped(available)} ${Sinar.NAME}. Buka dompet" }
         .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon(PhosphorPaths.Sun), null, Modifier.size(16.dp), tint = p.sun)
-        Text(grouped(available), style = T.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.onSoft, maxLines = 1)
+        RollingText(grouped(available), T.footnote.copy(fontWeight = FontWeight.SemiBold), p.onSoft)
     }
-}
-
-/** A whole number that counts up to each new value (from zero when it first shows), never past it. */
-@Composable private fun RollingCount(value: Long, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
-    val still = LocalReducedMotion.current
-    val shown = remember { Animatable(if (still) value.toFloat() else 0f) }
-    LaunchedEffect(value) { if (still) shown.snapTo(value.toFloat()) else shown.animateTo(value.toFloat(), tween(900, easing = Motion.Emphasized)) }
-    Text(grouped(shown.value.roundToLong()), modifier, style = style, color = color, maxLines = 1)
 }
 
 /**
@@ -115,7 +104,7 @@ internal fun sampleWallet(today: LocalDate): Pair<RewardBalance, EnergySummary> 
     Panel(Modifier.padding(vertical = 6.dp)) {
         Row(verticalAlignment = Alignment.Bottom) {
             if (balance == null) Text("—", style = big, color = p.ink)
-            else RollingCount(balance.available, big, p.ink, Modifier.clearAndSetSemantics {
+            else RollingText(grouped(balance.available), big, p.ink, Modifier.clearAndSetSemantics {
                 contentDescription = "${grouped(balance.available)} ${Sinar.NAME} tersedia${if (sample) ", contoh" else ""}"
             })
             Text(Sinar.NAME, Modifier.padding(start = 8.dp, bottom = 8.dp).weight(1f), style = T.title3, color = p.secondary)

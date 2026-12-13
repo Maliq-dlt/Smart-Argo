@@ -28,6 +28,12 @@ object Motion {
     fun <T> element(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 380f)
     /** Whole screens and the two signature moves; slower, so the eye can follow. */
     fun <T> screen(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 260f)
+    /**
+     * Glass that swells, morphs or glides (switch knob, segment thumb, button press). Slow and soft: it passes its
+     * place by at most 1.5 % once, about a third of a second in, and is still by half a second. Maliq (12 Des) allows
+     * a spring that settles smoothly; only a fast, stiff bounce is out.
+     */
+    fun <T> liquid(): SpringSpec<T> = spring(dampingRatio = .8f, stiffness = 260f)
     fun <T> fade(ms: Int = 220, delay: Int = 0): TweenSpec<T> = tween(ms, delay, Emphasized)
     /** Reduced motion: every change of screen is this cross-fade, and the signature moves are skipped. */
     const val REDUCED_FADE = 150

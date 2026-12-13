@@ -92,9 +92,14 @@ val LocalNavScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
 /** Text whose changed characters roll up or down, like SwiftUI's numericText content transition. */
 @Composable fun RollingText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    if (LocalReducedMotion.current) {
+        Text(text, modifier, style = style, color = color, maxLines = 1, softWrap = false)
+        return
+    }
     Row(modifier.semantics(mergeDescendants = true) { }) {
         text.forEachIndexed { index, char ->
-            key(index) {
+            // Keep units in the same slot when a reading crosses a power of ten.
+            key(text.lastIndex - index) {
                 AnimatedContent(char, transitionSpec = {
                     val up = targetState > initialState
                     (slideInVertically(Springs.smooth()) { if (up) it / 2 else -it / 2 } + fadeIn(tween(220))) togetherWith

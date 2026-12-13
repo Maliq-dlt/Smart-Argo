@@ -22,7 +22,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -37,7 +37,6 @@ import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 
 private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: Int?, ref: Reference?, val health: Health) {
     val word = moistureWord(health.moisture, ref)
@@ -48,14 +47,19 @@ private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: 
  * A garden plant has no readings ([unitId] null), so it never asks for water by itself.
  */
 private class Pot(val id: String, val name: String, val siteId: String?, val attention: Attention, val wet: Boolean,
-                  val moisture: Double?, val at: Instant?, val species: Int, val day: Int?, val unitId: String?, val health: Health?,
+                  val moisture: Double?, val at: Instant?, val species: Int, val day: Int?, val unitId: String?, val health: Health?, val awaitingReading: Boolean = false,
                   val open: () -> Unit) {
-    val words = if (unitId == null) "Tanpa sensor" else statusWords(attention, wet)
+    val words = when {
+        unitId == null -> "Tanpa sensor"
+        awaitingReading -> "Siram dicatat"
+        else -> statusWords(attention, wet)
+    }
 }
 
 @Composable private fun toneOf(pot: Pot): Color = palette.let { p ->
     when {
         pot.unitId == null -> p.secondary
+        pot.awaitingReading -> p.okInk // "Siram dicatat" is a confirmation, not a dry warning.
         pot.attention == Attention.NeedsWater -> p.dryInk
         pot.attention == Attention.Fine -> if (pot.wet) p.wetInk else p.okInk
         else -> p.secondary
@@ -67,6 +71,7 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
 @Composable internal fun PlantsHome(state: AppState, model: AgroViewModel) {
     val now = rememberNow()
     var plantingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingForProduct by remember { mutableStateOf<Product?>(null) }
     var practice by rememberSaveable { mutableStateOf(false) }
     val cycles = state.garden?.plants.orEmpty().filter { it.endedOn == null }
     val sites = state.garden?.sites.orEmpty()
@@ -75,14 +80,15 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
         val cycle = cycles.firstOrNull { it.unitId == u.id }
         val species = cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(u.crop)
         val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: practiceDay(u.id).takeIf { state.demo }
-        PlantCard(u, species, day, if (state.demo && species.curated) referenceFor(species.speciesId) else null, healths.getValue(u.id))
+        val carePlant = state.carePlants.firstOrNull { it.unitId == u.id }
+        PlantCard(u, species, day, liveReferenceFor(species, carePlant, state.demo), healths.getValue(u.id))
     }
     val pots = cards.map { c ->
-        val care = state.carePlants.firstOrNull { it.unitId == c.unit.id }?.let { careState(it, now) }
-        val ready = c.health.sensorStatuses[Sensor.Moisture] == SensorStatus.Ready
-        Pot(c.unit.id, c.unit.name, cycles.firstOrNull { it.unitId == c.unit.id }?.siteId, attentionOf(care, c.word, ready),
-            care == "above" || c.word?.tone == Tone.Wet, c.health.moisture, c.health.samples[Sensor.Moisture]?.at,
-            c.species.speciesId, c.day, c.unit.id, c.health) { model.openUnit(c.unit) }
+        val care = potCare(state, c.unit, c.health, c.word, now)
+        Pot(c.unit.id, c.unit.name, cycles.firstOrNull { it.unitId == c.unit.id }?.siteId, care.attention,
+            care.wet, c.health.moisture, c.health.samples[Sensor.Moisture]?.at,
+            c.species.speciesId, c.day, c.unit.id, c.health,
+            care.attention == Attention.NeedsWater && waitsForReading(state, c.unit.id, now)) { model.openUnit(c.unit) }
     } + cycles.filter { plant -> state.units.none { it.id == plant.unitId } }.map { plant ->
         Pot("cycle-${plant.id}", plant.name, plant.siteId, Attention.Fine, false, null, null, plant.species,
             ChronoUnit.DAYS.between(plant.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0), null, null) { model.openGarden(plant) }
@@ -110,23 +116,24 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
             else Footnote("Memperbarui…")
         }
         if (focus != null) item(key = "focus") {
-            val pending = state.pendingCare?.takeIf { it.unitId == focus.unitId }
+            val pending = state.pendingCare?.takeIf { it.unitId == focus.unitId && it.kind == "watering" }
             val measured = when {
-                pending != null -> "Siram dicatat"
+                pending != null || focus.awaitingReading -> "Siram dicatat"
                 focus.unitId == null -> "Belum ada sensor di pot ini"
                 state.demo -> "Data latihan"
                 focus.at == null -> "Menunggu kabar pertama"
                 else -> "Diukur " + ago(focus.at, now).replaceFirstChar { it.lowercase() }
             }
             val sentence = if (focus.unitId == null) "Catat siraman di jurnal tanaman."
+                else if (focus.awaitingReading) "Tunggu bacaan berikutnya."
                 else statusSentence(focus.attention, focus.wet, pots.all { it.attention == Attention.Fine }, focus.at?.let { time(it) })
             // The floating Nagi talks about this pot while Hari ini is open.
             LocalMascotSubject.current?.let { subject -> SideEffect { subject.value = focus.unitId } }
             FocusCard(focus, sites.find { it.id == focus.siteId }?.name, sentence, measured, trace,
-                zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
+                watering = pending != null, zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
                 when {
                     pending != null -> PlainButton("Urungkan", model::undoCare, enabled = !state.pendingCareSending)
-                    focus.attention == Attention.NeedsWater && focus.unitId != null ->
+                    focus.attention == Attention.NeedsWater && focus.unitId != null && !focus.awaitingReading ->
                         TintedButton("Sudah disiram", { model.recordCareWithUndo(focus.unitId, "watering", null) },
                             enabled = !state.busy && state.pendingCare == null)
                 }
@@ -158,10 +165,43 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
             } else if (garden.emptySlots > 0) item { Footnote("${garden.emptySlots} zona belum ditanami.") }
         }
 
+        val deviceAlerts = if (state.demo) emptyList() else buildList {
+            state.deviceIssues.forEach { issue ->
+                val unit = state.units.find { it.id == issue.unitId } ?: return@forEach
+                val (title, hint) = deviceIssueLabel(issue)
+                add(Triple("${unit.name} · $title", hint, unit))
+            }
+            state.overviews.forEach { ov ->
+                if ("energy_deficit" in ov.alerts) {
+                    val unit = state.units.find { it.id == ov.id } ?: return@forEach
+                    add(Triple("${unit.name} · Beban melebihi panen surya", "Cek arah panel surya atau kurangi beban di pot ini.", unit))
+                }
+            }
+        }
+        if (deviceAlerts.isNotEmpty()) item(key = "device-issues") {
+            SectionTitle("Perhatian perangkat")
+            Group {
+                deviceAlerts.forEach { (title, hint, unit) ->
+                    Cell(title, subtitle = hint, glyph = PhosphorPaths.WarningFill, glyphColor = palette.warn,
+                        onClick = { model.openUnit(unit) })
+                }
+            }
+        }
         val bare = state.products.filter { product -> state.units.none { it.productId == product.id } }
         if (bare.isNotEmpty()) item(key = "bare") {
             SectionTitle("Produk tanpa tanaman")
-            Group { bare.forEach { product -> Cell("${product.label} · ${product.serial}", subtitle = "Belum ada tanaman", enabled = !state.busy, onClick = { model.select(product) }) } }
+            Group {
+                bare.forEach { product ->
+                    Cell(
+                        "${product.label} · ${product.serial}",
+                        subtitle = if (state.demo) "Belum ada tanaman" else "Belum ada unit sensor · Ketuk untuk membuat",
+                        glyph = PhosphorPaths.PlusBold,
+                        glyphColor = palette.tint,
+                        enabled = !state.busy,
+                        onClick = { if (state.demo) model.select(product) else creatingForProduct = product },
+                    )
+                }
+            }
         }
         if (state.products.isEmpty() && sites.isEmpty() && state.catalogLoaded && !state.busy) item(key = "empty") {
             EmptyState("Siapkan pot pertama", "Hubungkan pot Tane, atau catat tanaman di kebun tanpa sensor.",
@@ -170,6 +210,7 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     }
 
     state.garden?.slots?.find { it.id == plantingSlotId }?.let { slot -> PlantSlotSheet(slot, state, model) { plantingSlotId = null } }
+    creatingForProduct?.let { prod -> CreateUnitSheet(prod, state, model) { creatingForProduct = null } }
     if (practice) PracticeSheet({ practice = false; model.logout() }) { practice = false }
 }
 
@@ -180,11 +221,11 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
  * the readings are loaded, and at most one action. A tap on the card opens the pot. Nagi floats over the tab bar instead
  * of standing here (owner, 2026-12-06): on the card nothing told that he could be tapped.
  */
-@Composable private fun FocusCard(pot: Pot, place: String?, sentence: String, measured: String, trace: DayTrace?, zoomKey: String?,
+@Composable private fun FocusCard(pot: Pot, place: String?, sentence: String, measured: String, trace: DayTrace?, zoomKey: String?, watering: Boolean,
                                   onOpen: () -> Unit, action: @Composable RowScope.() -> Unit) {
     val p = palette
     val shape = RoundedCornerShape(28.dp)
-    val compact = LocalDensity.current.fontScale > 1.35f || LocalConfiguration.current.screenWidthDp < 380
+    val compact = LocalDensity.current.fontScale > 1.35f || LocalWindowInfo.current.containerSize.width < with(LocalDensity.current) { 380.dp.roundToPx() }
     val render = renderFor(pot.species, pot.day)
     val sway = rememberSway()
     val plantWidth = if (compact) 132.dp else 168.dp
@@ -202,6 +243,10 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
                 Text(pot.name, Modifier.semantics { heading() }, style = T.title2, color = p.ink)
                 place?.let { Text(it, style = T.subhead, color = p.secondary) }
                 if (pot.unitId != null) RollingPercent(pot.moisture, Modifier.padding(top = 12.dp))
+            }
+            key(pot.id) {
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)
+                    .size(plantWidth).moisturePool(pot.moisture, watering))
             }
             val plant = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).width(plantWidth).height(plantWidth * 1.18f)
                 .nagiInterest("pot-${pot.id}")
@@ -283,28 +328,19 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
 }
 
 /**
- * The moisture as "42%" in the serif, then "lembap". It rolls to each new reading on the screen spring (from zero when it
- * arrives with the screen), never past it; TalkBack hears the value once, not every step.
+ * Roll only changed digits. A missing measurement is never shown as zero, even during entry.
+ * TalkBack reads one complete measurement.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun RollingPercent(value: Double?, modifier: Modifier = Modifier) {
     val p = palette
-    // From zero when it arrives with the screen: on a signature move, or with Nagi's flight to Hari ini (12b).
-    val flight = LocalNagiFlight.current
-    val arriving = remember { flight != null && flight.landed < flight.plan }
-    val entering = LocalEntrance.current || arriving
-    val still = LocalReducedMotion.current
-    val shown = remember { Animatable(if (entering && !still) 0f else (value ?: 0.0).toFloat()) }
-    LaunchedEffect(value) {
-        val to = (value ?: return@LaunchedEffect).toFloat()
-        if (still) shown.snapTo(to) else { if (entering) delay(420); shown.animateTo(to, Motion.screen()) }
-    }
     val spoken = value?.let { "${it.roundToInt()} persen lembap" } ?: "Belum ada bacaan lembap"
     // FlowRow keeps "lembap" intact as one word on narrow focus cards instead of breaking mid-word ("lemb/ap", section 15).
     FlowRow(modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp), itemVerticalAlignment = Alignment.Bottom) {
-        Text(if (value == null) "—" else "${shown.value.roundToInt()}%", style = T.largeTitle.copy(fontSize = capped(56), lineHeight = capped(60)),
-            color = p.ink, maxLines = 1, softWrap = false)
+        val figure = T.largeTitle.copy(fontSize = capped(56), lineHeight = capped(60))
+        if (value == null) Text("—", style = figure, color = p.ink)
+        else RollingText("${value.roundToInt()}%", figure, p.ink)
         if (value != null) Text("lembap", Modifier.padding(bottom = 9.dp), style = T.callout, color = p.secondary, maxLines = 1, softWrap = false)
     }
 }

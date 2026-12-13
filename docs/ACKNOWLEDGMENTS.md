@@ -132,3 +132,15 @@ Requests were sequential with round-robin rotation and at least 2.5 seconds betw
 [Progress Metric Card](https://21st.dev/@makviesainte/components/progress-metric-card), makviesainte, demo 15024. The headline/chart hierarchy is adapted to the average tile inside Analisis statistik. Existing chartSegments and native SVG render the selected metric, retaining gaps for failed/unmeasured readings and missing hours. The chart shows at most 120 recent samples, labelled when truncated; the average uses all selected valid readings. Empty pH produces an empty state. Financial deltas, skeleton/demo data and Recharts/helper dependencies are omitted.
 
 Sources were already retrieved sequentially through 21st_7, 21st_8 and 21st_9, separated by 2.5 seconds, and reused from .tmp/21st-studio/component-map-source-bundles.json. Dynamic Island, Dock and Bento are not added by this integration. No dependency added.
+
+## Android Liquid Glass and island (2026-12-12)
+
+The Android tab bar refracts the screen behind it with [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) 1.0.6 and its capsule shape from [Kyant Shapes](https://github.com/Kyant0/Shapes) 1.2.0 (both Apache-2.0); the frosted fallback is [Haze](https://github.com/chrisbanes/haze) (Apache-2.0). The island and tab-lens sounds are synthesised in code (`UiSounds`), with no recorded audio.
+
+The glass controls (switch knob, segmented and tab lenses that magnify what they pass, swelling buttons, the clear-button droplet) follow the behaviour of [Liquid Glass UI](https://liquidglass.onemorethink.dev) by Bilal Abdullah Gürşen ([MIT](https://github.com/bilalgursen/liquid-glass/blob/main/LICENSE), Copyright (c) 2026 Bilal Abdullah Gürşen). Its React and WebGL2 code is not copied: Android redraws the ideas natively with Kyant Backdrop and iOS keeps its system controls, with softer, slower springs than the original.
+
+## Page ripple under the island (2026-12-13)
+
+`android/.../PageRipple.kt` ports the gather and ripple of Liquid Glass UI's `glass-gather.ts` (MIT, Copyright (c) 2026 Bilal Abdullah Gürşen) to an AGSL shader: the page leans in towards the island, softens in a ring, lets go and carries one crest outwards. That file is itself ported from GlimmScope, the page effect of [glimm](https://glimm.dev) by Noman Ijaz (MIT). The timings and strengths are the kit's own numbers; the code is rewritten for Android, and for iOS 17+ as a Metal layer effect (`ios/App/Sources/PageRipple.metal`).
+
+The ring that crosses the screen when a watering note is saved follows the success sweep of Liquid Glass UI's `glass-sweep.ts` (`from: 'center'`; same licence and author): the lean and snap, a 3.4 s travel on `cubic-bezier(.22, 1, .36, 1)`, the lens, the colour band, the bright line, the edge glow and the specks. Its wave model credits Distortion Waves by Jakub Antalik (MIT). The letters of "Siram dicatat" come in one after another as the kit's label does, without its blur.

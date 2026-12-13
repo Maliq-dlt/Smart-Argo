@@ -242,7 +242,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
 
     if (confirmingLogout) {
         AgroSheet("Keluar dari akun", { confirmingLogout = false }) {
-            Footnote("Sesi lokal di ponsel ini akan dihapus. Anda selalu dapat masuk kembali kapan saja.")
+            Footnote("Anda akan keluar dari ponsel ini. Anda selalu dapat masuk kembali kapan saja.")
             PrimaryButton(
                 "Ya, keluar",
                 { confirmingLogout = false; model.logout() },
@@ -257,6 +257,10 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
 @Composable private fun AppearanceGroup() {
     SectionTitle("Tampilan")
     Group(footer = "Otomatis mengikuti mode gelap HP. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
+    val context = LocalContext.current
+    Group(footer = "Pot yang paling butuh perhatian tampil di sekitar kamera depan. Ketuk untuk melihat ringkasannya.") {
+        ToggleCell("Kabar di sekitar kamera", Appearance.island, { Appearance.setIsland(context, it) })
+    }
 }
 
 @Composable private fun AboutGroup() {
@@ -288,8 +292,8 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
         }
     }
 
-    LaunchedEffect(state.demo, state.email, state.securityLoaded, state.busy) {
-        if (!state.demo && state.email.isNotBlank() && !state.securityLoaded && !state.busy) {
+    LaunchedEffect(state.demo, state.email) {
+        if (!state.demo && state.email.isNotBlank() && !state.securityLoaded) {
             model.loadSecurity()
         }
     }

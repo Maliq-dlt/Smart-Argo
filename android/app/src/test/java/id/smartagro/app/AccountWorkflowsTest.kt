@@ -191,4 +191,33 @@ class AccountWorkflowsTest {
         try { turnstileHtml("bad'key", "signup"); fail("Must reject unsafe sitekey") } catch (_: IllegalArgumentException) { }
     }
 
+    /** Cloudflare's WebView requirements (developers.cloudflare.com/turnstile/get-started/mobile-implementation). */
+    @Test fun returningToTaneRereadsTheSharedAccountAtMostEveryHalfMinute() {
+        assertTrue(returnRefreshDue(signedIn = true, busy = false, elapsedMs = 30_000))
+        assertFalse(returnRefreshDue(signedIn = true, busy = false, elapsedMs = 29_999))
+        assertFalse(returnRefreshDue(signedIn = false, busy = false, elapsedMs = 60_000))
+        assertFalse(returnRefreshDue(signedIn = true, busy = true, elapsedMs = 60_000))
+    }
+
+    @Test fun turnstileFollowsTheAppThemeAndLetsTheChallengeNavigate() {
+        assertTrue(turnstileHtml("0x4AAAAAAGlCdhHT5Qn3IL3K", "signin", dark = true).contains("theme:'dark'"))
+        assertTrue(turnstileHtml("0x4AAAAAAGlCdhHT5Qn3IL3K", "signin", dark = false).contains("theme:'light'"))
+        // Invisible unless Cloudflare needs the person (Maliq 12 Des: apps rarely show a captcha); the app learns when.
+        val quiet = turnstileHtml("0x4AAAAAAGlCdhHT5Qn3IL3K", "signin")
+        assertTrue(quiet.contains("appearance:'interaction-only'"))
+        assertTrue(quiet.contains("'before-interactive-callback':function(){ TaneTurnstile.onAsk(true); }"))
+        assertTrue(quiet.contains("'after-interactive-callback':function(){ TaneTurnstile.onAsk(false); }"))
+        // A failed check reaches the app, which then says so and offers "Coba lagi" instead of a button that never wakes.
+        assertTrue(quiet.contains("TaneTurnstile.onFail();"))
+        // The challenge's own frames (about:blank, about:srcdoc, Cloudflare) always load; they were blocked before.
+        assertEquals(TurnstileNav.Load, turnstileNavigation("about:blank", mainFrame = true))
+        assertEquals(TurnstileNav.Load, turnstileNavigation("about:srcdoc", mainFrame = true))
+        assertEquals(TurnstileNav.Load, turnstileNavigation("https://challenges.cloudflare.com/cdn-cgi/challenge-platform/x", mainFrame = true))
+        assertEquals(TurnstileNav.Load, turnstileNavigation("https://example.com/anything", mainFrame = false))
+        // Its Privacy/Terms links leave the app for the browser instead of replacing the widget; other schemes stop.
+        assertEquals(TurnstileNav.Browser, turnstileNavigation("https://www.cloudflare.com/privacypolicy/", mainFrame = true))
+        assertEquals(TurnstileNav.Block, turnstileNavigation("intent://evil#Intent;end", mainFrame = true))
+        assertEquals(TurnstileNav.Block, turnstileNavigation(null, mainFrame = true))
+    }
+
 }

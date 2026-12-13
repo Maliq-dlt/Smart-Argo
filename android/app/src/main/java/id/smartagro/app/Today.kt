@@ -19,6 +19,15 @@ internal fun attentionOf(care: String?, word: Word?, ready: Boolean): Attention 
     else -> Attention.Fine
 }
 
+/** What Hari ini and the island both read for a sensor pot: how much it needs its owner, and whether it is too wet. */
+internal class PotCare(val attention: Attention, val wet: Boolean)
+
+internal fun potCare(state: AppState, unit: PlantUnit, health: Health, word: Word?, now: Instant): PotCare {
+    val care = state.carePlants.firstOrNull { it.unitId == unit.id }?.let { careState(it, now) }
+    val ready = health.sensorStatuses[Sensor.Moisture] == SensorStatus.Ready
+    return PotCare(attentionOf(care, word, ready), care == "above" || word?.tone == Tone.Wet)
+}
+
 /** The pot for the focus card: the most urgent one; when all are fine, the one last opened (else the first). */
 internal fun <T> pickFocus(items: List<T>, attention: (T) -> Attention, lastOpened: String?, id: (T) -> String): T? {
     val urgent = items.minByOrNull { attention(it).ordinal } ?: return null

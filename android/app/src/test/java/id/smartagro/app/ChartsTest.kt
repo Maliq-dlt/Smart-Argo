@@ -26,6 +26,26 @@ class ChartsTest {
         assertEquals(0f, ZoneSplit(0, 0, 0).share(0), 0f)
     }
 
+    @Test fun rangeCapsulesHoldTheLowestHighestAndMeanOfEachSlotAndLeaveSilentSlotsEmpty() {
+        val window = HistoryWindow(at(0), at(240))
+        // Four one-hour slots: two readings in the first, none in the second, one at the very end of the last.
+        val slots = slotsOf(listOf(listOf(moisture(5, 40.0), moisture(50, 60.0)), listOf(moisture(239, 30.0))), window, 4)
+        assertEquals(40.0, slots.low[0], 0.0)
+        assertEquals(60.0, slots.high[0], 0.0)
+        assertEquals(50.0, slots.mean[0], 0.0)
+        assertTrue(slots.mean[1].isNaN() && slots.low[1].isNaN())
+        assertEquals(30.0, slots.low[3], 0.0)
+        assertEquals(30.0, slots.high[3], 0.0)
+    }
+
+    @Test fun axisKeepsBothEndsAndOmitsOnlyLabelsThatWouldOverlap() {
+        val fractions = listOf(0f, 3f / 7, 1f)
+        assertEquals(listOf(0, 97, 250), axisLabelOffsets(300, fractions, listOf(62, 64, 50), 6))
+        assertEquals(listOf(0, null, 208), axisLabelOffsets(296, fractions, listOf(100, 108, 88), 6))
+        assertEquals(listOf(0, 80, null, 159), axisLabelOffsets(240, listOf(0f, .4f, .7f, 1f), listOf(36, 32, 50, 81), 6))
+        assertTrue(axisLabelOffsets(0, emptyList(), emptyList(), 6).isEmpty())
+    }
+
     @Test fun temperatureHasOnlyAHotSide() {
         assertEquals(1, zoneOf(Sensor.Temperature, 35.0, cabai))
         assertEquals(0, zoneOf(Sensor.Temperature, 12.0, cabai))

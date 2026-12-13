@@ -233,7 +233,7 @@ class AppFlowTest {
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cabai halaman"))
         // The row can sit under the floating tab bar after the scroll; its own click action opens it either way.
         compose.onNodeWithText("Cabai halaman").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Konfirmasi media kering, lalu siram bertahap dan catat volume").assertExists()
+        compose.onNode(hasText("Siram hari ini") and hasAnyAncestor(hasScrollToNodeAction())).assertExists()
         screenshot("03-dashboard")
         // A dry pot offers one action: picking the amount records it, and Urungkan takes it back before it is sent.
         compose.onNode(hasText("Catat siram") and hasClickAction()).performScrollTo().performClick()
@@ -244,6 +244,8 @@ class AppFlowTest {
         compose.onNode(hasText("Catat siram") and hasClickAction()).assertExists()
         // Kondisi rows open that sensor's chart in place.
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Diagnostik sensor"))
+        // Undoing a watering note does not bring the pot's water back as news, so nothing opens over the screen.
+        compose.onNodeWithTag("island-stack").assertDoesNotExist()
         compose.onNodeWithText("Diagnostik sensor").performClick()
         compose.onNodeWithText("Data skenario latihan", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Kering terkonfirmasi", substring = true).assertIsDisplayed()
@@ -370,8 +372,35 @@ class AppFlowTest {
         compose.onAllNodesWithText("Perlu air").onFirst().assertIsDisplayed()
         compose.onNodeWithText("Sudah disiram").performClick()
         compose.onNodeWithText("Siram dicatat").assertIsDisplayed()
+        compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Urungkan").performClick()
         compose.onNodeWithText("Sudah disiram").assertIsDisplayed()
+        compose.onNodeWithText("Siram hari ini.", substring = true).assertIsDisplayed()
+    }
+
+    @Test fun practiceWateringFollowsItsPotThroughDetailAndBackUntilTheNextReading() {
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
+        val pot = compose.runOnIdle { model.state.units.first { it.name == "Cabai balkon" } }
+        compose.runOnIdle { model.recordCare(pot.id, "watering", java.time.Instant.now(), 120.0, "") }
+        compose.onNodeWithText("Sudah disiram").assertDoesNotExist()
+        compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
+        compose.runOnIdle { model.openUnit(model.state.units.first { it.id != pot.id }) }
+        compose.runOnIdle { model.openUnit(pot) }
+        val recorded = compose.runOnIdle { model.state.careJournal.single().observedAt }
+        val advice = compose.runOnIdle { model.state.demoAdvice.getValue(pot.id).first }
+        compose.onNodeWithText(advice).assertDoesNotExist()
+        compose.onNodeWithText("Simulasikan bacaan berikutnya").performScrollTo().performClick()
+        // Detail scrolls to the plant before it delivers the next reading. Wait for that event in virtual time.
+        compose.mainClock.advanceTimeUntil(3_000) {
+            model.state.overviews.first { it.id == pot.id }.at?.isAfter(recorded) == true
+        }
+        compose.runOnIdle {
+            assertFalse(model.state.demoAdvice.containsKey(pot.id))
+            assertTrue(model.state.demoAdvice.isNotEmpty())
+            assertEquals(listOf(pot.id), model.state.careJournal.map { it.unitId })
+            assertFalse(wateringHeld(model.state, java.time.Instant.now()).any { it.first == pot.id })
+        }
     }
 
 }

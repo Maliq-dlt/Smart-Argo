@@ -1,0 +1,211 @@
+package id.smartagro.app
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.unit.*
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
+import kotlin.math.exp
+import kotlin.math.roundToInt
+
+internal enum class Opening { Stretch, Grow, Unfold }
+
+internal data class MenuSpace(val above: Boolean, val height: Int)
+
+internal fun menuSpace(anchor: IntRect, window: IntSize, top: Int, bottom: Int, preferred: Int): MenuSpace {
+    val down = window.height - bottom - anchor.bottom
+    val up = anchor.top - top
+    // Keep a short list on the button's original side, even if more room exists across the screen.
+    val above = down < preferred && up > down
+    return MenuSpace(above, (if (above) up else down).coerceAtLeast(1))
+}
+
+internal class MenuPosition(private val above: Boolean, private val end: Boolean, private val margin: Int) : PopupPositionProvider {
+    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection,
+                                   popupContentSize: IntSize): IntOffset {
+        val right = end == (layoutDirection == LayoutDirection.Ltr)
+        val x = if (right) anchorBounds.right - popupContentSize.width else anchorBounds.left
+        val y = if (above) anchorBounds.top - popupContentSize.height else anchorBounds.bottom
+        return IntOffset(x.coerceIn(margin, (windowSize.width - popupContentSize.width - margin).coerceAtLeast(margin)),
+            y.coerceIn(0, (windowSize.height - popupContentSize.height).coerceAtLeast(0)))
+    }
+}
+
+// Liquid Glass UI's GOOEY (MIT): a critically damped opening, played back faster on close.
+// Normalize at the end of the visible motion. The surface never overshoots its anchor.
+internal fun stretchAt(progress: Float): Float {
+    val t = progress.coerceIn(0f, 1f) * 5.5f
+    return ((1f - (1f + t) * exp(-t)) / (1f - 6.5f * exp(-5.5f))).coerceIn(0f, 1f)
+}
+
+// Keep the first frame at the trigger even if measuring a long menu takes longer than one frame.
+internal fun menuStep(time: Float, millis: Long, opening: Boolean, scale: Float): Float {
+    if (scale <= 0f) return if (opening) 1f else 0f
+    val step = millis.coerceIn(0, 34) / (if (opening) 500f else -210f) / scale
+    return (time + step).coerceIn(0f, 1f)
+}
+
+/** Only the floating surface moves. The window, the plant and the list underneath stay still. */
+@Composable internal fun TanePopup(
+    label: String,
+    expanded: Boolean,
+    close: () -> Unit,
+    opening: Opening = Opening.Stretch,
+    end: Boolean = false,
+    trigger: @Composable () -> Unit,
+    content: @Composable (progress: () -> Float) -> Unit,
+) {
+    val p = palette
+    val density = LocalDensity.current
+    val window = LocalWindowInfo.current.containerSize
+    val safe = WindowInsets.safeDrawing
+    val edge = with(density) { 12.dp.roundToPx() }
+    val top = safe.getTop(density) + edge
+    val bottom = safe.getBottom(density) + edge
+    var anchor by remember { mutableStateOf(IntRect.Zero) }
+    val space = menuSpace(anchor, window, top, bottom, with(density) { 224.dp.roundToPx() })
+    val still = LocalReducedMotion.current
+    val context = LocalContext.current
+    var time by remember { mutableFloatStateOf(0f) }
+    var mounted by remember { mutableStateOf(false) }
+
+    Box(Modifier.onGloballyPositioned {
+        val rect = it.boundsInWindow()
+        anchor = IntRect(rect.left.roundToInt(), rect.top.roundToInt(), rect.right.roundToInt(), rect.bottom.roundToInt())
+    }) {
+        trigger()
+        if ((!expanded && !mounted) || anchor.width <= 0) return@Box
+        val position = remember(space.above, end, edge) { MenuPosition(space.above, end, edge) }
+        val menuShape = RoundedCornerShape(23.dp)
+        val height = with(density) { space.height.toDp() }.coerceAtMost(366.dp)
+        val width = with(density) { (window.width - 2 * edge).coerceAtLeast(1).toDp() }
+            .coerceAtMost(if (opening == Opening.Unfold || largeText()) 332.dp else 284.dp)
+        val fraction = remember { derivedStateOf { stretchAt(time) } }
+        val progress = remember(still, expanded) { { if (still && expanded) 1f else fraction.value } }
+        Popup(popupPositionProvider = position, onDismissRequest = close, properties = PopupProperties(focusable = true)) {
+            // Start the clock in the popup, after its first composition. If dismissed early,
+            // reverse from the visible fraction instead of replaying an entire close.
+            LaunchedEffect(expanded, still) {
+                if (expanded && !mounted) UiSounds.play(context, UiSounds.Cue.Open)
+                if (expanded) mounted = true
+                val goal = if (expanded) 1f else 0f
+                if (still) time = goal
+                if (time != goal) {
+                    var last = withFrameMillis { it }
+                    while (time != goal) {
+                        val now = withFrameMillis { it }
+                        val scale = coroutineContext[MotionDurationScale]?.scaleFactor ?: 1f
+                        time = menuStep(time, now - last, expanded, scale)
+                        last = now
+                    }
+                }
+                mounted = expanded
+            }
+            val above = space.above
+            val right = end == (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Ltr)
+            val surface = p.raised.copy(alpha = if (p.dark) .97f else .955f)
+            val rim = remember(p) { Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) .32f else .94f), p.barEdge)) }
+            Box(Modifier.width(width).heightIn(max = height)
+                .semantics { paneTitle = label }
+                .drawWithCache {
+                    val neck = Path()
+                    val middle = (anchor.width / 2f).coerceAtMost(size.width / 2f)
+                    val x = if (right) size.width - middle else middle
+                    val y = if (above) size.height else 0f
+                    val gap = 10.dp.toPx() * if (above) -1f else 1f
+                    onDrawBehind {
+                        val k = progress()
+                        if (opening == Opening.Stretch && k > 0f && k < .85f) {
+                            val w = minOf(middle, 42.dp.toPx()) * (1f - k / .85f)
+                            neck.reset()
+                            neck.moveTo(x - w, y)
+                            neck.quadraticTo(x, y + gap * .5f, x - w, y + gap)
+                            neck.lineTo(x + w, y + gap)
+                            neck.quadraticTo(x, y + gap * .5f, x + w, y)
+                            neck.close()
+                            drawPath(neck, surface, alpha = (k * 8).coerceAtMost(1f))
+                        }
+                    }
+                }
+                .padding(top = if (above) 4.dp else 8.dp, bottom = if (above) 8.dp else 4.dp)) {
+                Box(Modifier.fillMaxWidth().graphicsLayer {
+                    val k = progress()
+                    val start = (anchor.width / size.width.coerceAtLeast(1f)).coerceIn(.16f, 1f)
+                    transformOrigin = TransformOrigin(if (right) 1f else 0f, if (above) 1f else 0f)
+                    // Grow starts at the + button's footprint. Unfold opens sideways first.
+                    val widthProgress = if (opening == Opening.Unfold) k * (2f - k) else k
+                    val startHeight = if (opening == Opening.Grow)
+                        (anchor.height / size.height.coerceAtLeast(1f)).coerceIn(.055f, 1f) else .055f
+                    scaleX = start + (1f - start) * widthProgress
+                    scaleY = startHeight + (1f - startHeight) * k
+                    translationY = (if (above) 1 else -1) * 8.dp.toPx() * (1f - k)
+                    alpha = (k * 5).coerceAtMost(1f)
+                    shape = menuShape
+                    shadowElevation = 12.dp.toPx() * k
+                    clip = true
+                }.background(surface).border(1.dp, rim, menuShape).padding(6.dp)) {
+                    content(progress)
+                }
+            }
+        }
+    }
+}
+
+/** The selected pot is always in view, even in a long garden. Only the first visible rows are staggered. */
+@Composable internal fun <E> TaneChoices(
+    options: List<E>, selected: Int, title: (E) -> String, onPick: (E) -> Unit,
+    subtitle: (E) -> String? = { null }, progress: () -> Float,
+) {
+    val p = palette
+    val haptics = rememberHaptics()
+    val start = (selected - 1).coerceAtLeast(0)
+    val list = rememberLazyListState(initialFirstVisibleItemIndex = start)
+    LazyColumn(Modifier.fillMaxWidth().selectableGroup(), state = list) {
+        items(options.size) { i ->
+            val option = options[i]
+            val active = selected == i
+            val shape = RoundedCornerShape(17.dp)
+            Row(Modifier.fillMaxWidth().heightIn(min = 50.dp)
+                .graphicsLayer {
+                    val k = ((progress() - .25f - (i - start).coerceIn(0, 5) * .07f) / .4f).coerceIn(0f, 1f)
+                    alpha = k
+                    translationY = 5.dp.toPx() * (1f - k)
+                }
+                .clip(shape).background(if (active) p.soft else Color.Transparent)
+                .selectable(active, role = Role.RadioButton) { haptics.tick(); onPick(option) }
+                .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(title(option), style = if (active) T.headline else T.body, color = if (active) p.tint else p.ink)
+                    subtitle(option)?.takeIf { it.isNotBlank() }?.let { Text(it, style = T.footnote, color = p.secondary) }
+                }
+                if (active) Icon(icon(PhosphorPaths.CheckBold), null, Modifier.size(18.dp), tint = p.tint)
+            }
+        }
+    }
+}

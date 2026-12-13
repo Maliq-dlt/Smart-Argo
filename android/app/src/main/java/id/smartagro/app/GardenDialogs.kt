@@ -105,7 +105,7 @@ internal fun AddSiteSheet(state: AppState, model: AgroViewModel, dismiss: () -> 
             enabled = canSave,
             busy = state.busy,
         )
-        Text("Setiap permintaan menyimpan ID antrean lokal agar tidak ganda saat jaringan putus.", Modifier.padding(horizontal = 20.dp), style = T.footnote, color = p.secondary)
+        Text("Permintaan tidak akan terkirim dua kali walau sinyal putus.", Modifier.padding(horizontal = 20.dp), style = T.footnote, color = p.secondary)
     }
 }
 
