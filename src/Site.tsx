@@ -1,9 +1,11 @@
 import { Component, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { useReducedMotion } from './lib/motionPreference'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { flushSync } from 'react-dom'
 import LandingPage from './components/LandingPage'
 import SiteCurtain, { type CurtainHandle } from './components/SiteCurtain'
-import { curtainHeld, markRevealed, registerCurtain } from './lib/curtainSignal'
-import { isSimulatorHash } from './lib/siteRoute'
+import { markRevealed } from './lib/curtainSignal'
+import { canonicalHash, isSimulatorHash } from './lib/siteRoute'
 
 type SimulatorModule = typeof import('./App')
 let cachedSimulator: SimulatorModule | null = null
@@ -14,7 +16,6 @@ const heroReady = new Promise<void>(resolve => { markHeroReady = resolve })
 window.addEventListener('smartagro:ready', () => markHeroReady(), { once: true })
 const bootStart = performance.now()
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
-const frames = (n: number) => new Promise<void>(resolve => { const step = (left: number) => (left ? requestAnimationFrame(() => step(left - 1)) : resolve()); step(n) })
 
 /** Reveal as soon as the first screen is ready, including when the visitor prefers reduced motion. */
 function bootReady(simulator: boolean) {
@@ -27,7 +28,7 @@ class SimulatorBoundary extends Component<{ children: ReactNode; loadFailed: boo
   static getDerivedStateFromError() { return { failed: true } }
   render() {
     if (this.state.failed || this.props.loadFailed) return <main className="site-loading" role="alert" tabIndex={-1}>
-      <h1>Simulator belum dapat dibuka.</h1>
+      <h1>Tane belum dapat dibuka.</h1>
       <p>Muat ulang untuk mencoba lagi. Simpanan sesi tetap berada di browser.</p>
       <button className="button" onClick={() => location.reload()}>Muat ulang</button>
       <a href="#">Kembali ke beranda</a>
@@ -37,28 +38,38 @@ class SimulatorBoundary extends Component<{ children: ReactNode; loadFailed: boo
 }
 
 export default function Site() {
-  // Decided once: the curtain plays unless the visitor asked for reduced motion.
-  const [animated] = useState(() => !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  const still = useReducedMotion()
+  // Never mount a new full-screen curtain when motion is re-enabled in Settings.
+  const [bootCurtain, setBootCurtain] = useState(() => !still && !isSimulatorHash(location.hash))
+  const animated = bootCurtain && !still
+  useLayoutEffect(() => { document.documentElement.dataset.still = String(still) }, [still])
   const [route, setRoute] = useState(() => ({ simulator: isSimulatorHash(location.hash), module: cachedSimulator, failed: false }))
   const [loading, setLoading] = useState(false)
-  const current = useRef(route), request = useRef(0), curtain = useRef<CurtainHandle>(null), booting = useRef(animated)
+  const current = useRef(route), request = useRef(0), curtain = useRef<CurtainHandle>(null)
+
+  // ScrollTrigger installs a continuous frame loop even without active triggers.
+  // Restore it before the landing page's layout effects create their triggers.
+  useLayoutEffect(() => {
+    if (!route.simulator) return
+    ScrollTrigger.disable()
+    return () => ScrollTrigger.enable()
+  }, [route.simulator])
 
   useEffect(() => { if (!animated) markRevealed() }, [animated])
-  // Lets the app (the sign-in gate) run its own page changes behind the same loading screen.
-  useEffect(() => { registerCurtain(animated ? curtain.current : null); return () => registerCurtain(null) }, [animated])
   // The static first-paint loader in index.html hands over to the React curtain, which looks the same.
   useLayoutEffect(() => { document.getElementById('boot')?.remove() }, [])
 
   useEffect(() => {
     let cancelled = false
     const navigate = async () => {
-      const id = ++request.current, simulator = isSimulatorHash(location.hash)
+      const hash = canonicalHash(location.hash)
+      if (hash !== location.hash) history.replaceState(history.state, '', hash)
+      const simulator = isSimulatorHash(hash)
+      const id = ++request.current
       const stale = () => cancelled || id !== request.current
       let module = cachedSimulator, failed = false
       const load = simulator && !module ? import('./App').then(m => (cachedSimulator = m), () => null) : null
-      if (animated && !booting.current && current.current.simulator !== simulator) {
-        await curtain.current?.cover(simulator ? 'Menyiapkan ruang tanam…' : 'Kembali ke beranda…', !!load)
-      } else if (!animated && load) setLoading(!current.current.simulator)
+      if (load) setLoading(!current.current.simulator)
       if (load) { const loaded = await load; if (loaded) module = loaded; else failed = true }
       if (stale()) return
       setLoading(false)
@@ -73,9 +84,11 @@ export default function Site() {
         else window.scrollTo({ top: 0, behavior: 'instant' })
         target?.focus({ preventScroll: true })
       }
-      if (!animated) return
-      if (booting.current) { booting.current = false; await bootReady(simulator) } else await frames(2)
-      if (!stale() && !curtainHeld()) await curtain.current?.reveal()
+      if (!animated) { setBootCurtain(false); return }
+      await bootReady(simulator)
+      if (stale()) return
+      await curtain.current?.reveal()
+      if (!cancelled) setBootCurtain(false)
     }
     window.addEventListener('hashchange', navigate)
     void navigate()
@@ -85,9 +98,9 @@ export default function Site() {
   const Simulator = route.module?.default
   return <>
     <div key={route.simulator ? 'simulator' : 'landing'} className="site-page">
-      {route.simulator ? <SimulatorBoundary loadFailed={route.failed}>{Simulator ? <Simulator /> : <main className="site-initial-loading" role="status"><p>Menyiapkan ruang tanam…</p><a href="#">Kembali ke beranda</a></main>}</SimulatorBoundary> : <LandingPage />}
+      {route.simulator ? <SimulatorBoundary loadFailed={route.failed}>{Simulator ? <Simulator /> : <main className="site-initial-loading" role="status"><p>Menyiapkan kebun…</p><a href="#">Kembali ke beranda</a></main>}</SimulatorBoundary> : <LandingPage />}
     </div>
     {animated && <SiteCurtain ref={curtain} boot onCancel={() => { location.hash = '#' }} />}
-    {loading && <aside className="site-pending" role="status"><span>Menyiapkan ruang tanam…</span><button type="button" onClick={() => { location.hash = '#' }}>Batal</button></aside>}
+    {loading && <aside className="site-pending" role="status"><span>Menyiapkan kebun…</span><button type="button" onClick={() => { location.hash = '#' }}>Batal</button></aside>}
   </>
 }

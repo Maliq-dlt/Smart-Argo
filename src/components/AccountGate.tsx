@@ -1,3 +1,4 @@
+import { prefersStill } from '../lib/motionPreference'
 import { productLink, serialFromSearch } from '../lib/productQr'
 import { ArrowLeft } from '@phosphor-icons/react'
 import { useEffect, useState } from 'react'
@@ -49,7 +50,7 @@ export default function AccountGate({ onGuest }: { onGuest?: () => void }) {
   }, [client])
 
   function waterHeroSprout() {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setSproutGrowth(1); return }
+    if (prefersStill()) { setSproutGrowth(1); return }
     const t0 = performance.now()
     const tick = (now: number) => {
       const p = (now - t0) / 800
@@ -73,8 +74,8 @@ export default function AccountGate({ onGuest }: { onGuest?: () => void }) {
 
   async function opened(text: string) {
     setNotice({ error: false, text })
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setWelcome(true)
-    try { await behindCurtain('Menyiapkan ruang tanam…', account.refresh) } catch (err) { setWelcome(false); throw err }
+    if (!prefersStill()) setWelcome(true)
+    try { await behindCurtain('Menyiapkan kebun…', account.refresh) } catch (err) { setWelcome(false); throw err }
   }
 
   const mood: GuardMood = pending ? 'busy' : welcome ? 'welcome' : notice?.error ? 'error' : 'idle'

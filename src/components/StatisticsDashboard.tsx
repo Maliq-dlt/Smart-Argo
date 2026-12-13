@@ -36,7 +36,7 @@ export default function StatisticsDashboard({ clock, data, decision, logs, await
   if (data.samples.length < 2) return <section className="panel observation-empty" data-awaiting={awaitingPlant || undefined} aria-labelledby="observation-start-title">
     <span className="empty-mark"><Nagi width={82} face={awaitingPlant ? 'focus' : 'happy'} look={0.5} lookY={0.15} interactive={false} draggable={false} label="Nagi menunggu pengamatan" /></span>
     <div><h2 id="observation-start-title">{awaitingPlant ? 'Mulai dari bibit' : 'Pengamatan baru dimulai'}</h2>
-      <p>{awaitingPlant ? 'Tanam bibitnya, lalu waktu berjalan sendiri dan media mulai diamati.' : manual ? <>Tambahkan sampel berikutnya di <a href="#simulasi">Ruang tanam</a> untuk melihat perubahan.</> :'Waktu berjalan. Grafik muncul setelah sampel berikutnya tercatat.'}</p></div>
+      <p>{awaitingPlant ? 'Tanam bibitnya, lalu waktu berjalan sendiri dan media mulai diamati.' : manual ? <>Lihat bacaan berikutnya di <a href="#tanaman">Detail pot</a> untuk melihat perubahan.</> :'Waktu berjalan. Grafik muncul setelah sampel berikutnya tercatat.'}</p></div>
     {awaitingPlant && onPlant && <button type="button" className="button primary observation-plant" onClick={onPlant}><Plant weight="fill" aria-hidden="true" />Tanam bibit</button>}
   </section>
   return <section className="analysis" aria-labelledby="analysis-title">

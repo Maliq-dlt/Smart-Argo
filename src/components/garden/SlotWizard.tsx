@@ -34,6 +34,7 @@ export default function SlotWizard({ today, account = false, onCreate, onClose }
     event.preventDefault()
     try {
       if (speciesId === null) throw new RangeError('Pilih tanaman dulu.')
+      if (outdoors && Boolean(lat.trim()) !== Boolean(lon.trim())) throw new RangeError('Isi lintang dan bujur bersama atau kosongkan keduanya.')
       const location = outdoors && (lat.trim() || lon.trim()) ? { lat: Number(lat), lon: Number(lon) } : undefined
       onCreate({ kind, name, placement, location, plantedOn, plant: { speciesId, nickname: nickname.trim() || undefined }, zones })
     } catch (err) { setError(err instanceof Error ? err.message : 'Tidak dapat menyimpan.') }

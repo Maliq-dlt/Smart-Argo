@@ -21,11 +21,15 @@
       #boot b { margin-top: 8px; font: 420 34px/1.1 'Fraunces', Georgia, serif; font-variation-settings: 'SOFT' 100; letter-spacing: -.02em; }
       #boot span { font: 500 14px/1.4 'General Sans', 'Segoe UI', system-ui, sans-serif; color: rgb(238 241 233 / .72); }
       #boot s { display: block; width: 160px; height: 2px; margin-top: 14px; border-radius: 2px; background: rgb(238 241 233 / .18); }
-      @media (prefers-reduced-motion: reduce) { #boot { display: none; } }
+      :root:is([data-direct], [data-still=true]) #boot { background: #ecefe7; color: #18211b; }
+      :root[data-theme=dark]:is([data-direct], [data-still=true]) #boot { background: #111210; color: #eceeec; }
+      :root:is([data-direct], [data-still=true]) #boot span { color: inherit; }
+      :root:is([data-direct], [data-still=true]) #boot :is(i, s) { display: none; }
     </style>
+    <script vite-ignore src="%BASE_URL%first-paint.js"></script>
   </head>
   <body>
-    <div id="boot" aria-hidden="true"><i></i><b>Tane</b><span>Membaca zona akar…</span><s></s></div>
+    <div id="boot" aria-hidden="true"><i></i><b>Tane</b><span>Menyiapkan kebun…</span><s></s></div>
     <div id="root"></div>
     <script vite-ignore src="%BASE_URL%runtime-config.js"></script>
     <script type="module" src="/src/main.tsx"></script>

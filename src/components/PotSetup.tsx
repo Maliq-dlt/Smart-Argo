@@ -1,3 +1,4 @@
+import { prefersStill } from '../lib/motionPreference'
 import { ArrowRight } from '@phosphor-icons/react'
 import { useState } from 'react'
 import AgroMark from './AgroMark'
@@ -25,7 +26,7 @@ export default function PotSetup({ onSaved }: { onSaved: (pot: Pot) => void }) {
     try {
       await account.client!.savePot(pot)
       setDone(true)
-      if (!matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise(resolve => window.setTimeout(resolve, 700))
+      if (!prefersStill()) await new Promise(resolve => window.setTimeout(resolve, 700))
       onSaved(pot)
       await account.refresh()
     } catch (err) { setError(err instanceof Error ? err.message : 'Pot belum tersimpan. Coba lagi.') }
@@ -56,7 +57,7 @@ export default function PotSetup({ onSaved }: { onSaved: (pot: Pot) => void }) {
             </fieldset>
             <fieldset className="pot-choice">
               <legend>Perangkat Tane</legend>
-              <label className="pot-option"><input type="radio" name="device" checked={!device} onChange={() => setDevice(false)} /><span><b>Belum ada</b><small>Mulai dengan simulasi</small></span></label>
+              <label className="pot-option"><input type="radio" name="device" checked={!device} onChange={() => setDevice(false)} /><span><b>Belum ada</b><small>Siapkan pot tanpa sensor</small></span></label>
               <label className="pot-option"><input type="radio" name="device" checked={device} onChange={() => setDevice(true)} /><span><b>Sudah ada</b><small>Aktifkan dengan nomor seri</small></span></label>
             </fieldset>
             <button className="button primary signin-submit" type="submit">{device ? 'Simpan, lalu aktifkan perangkat' : 'Simpan dan mulai'}<ArrowRight aria-hidden="true" /></button>

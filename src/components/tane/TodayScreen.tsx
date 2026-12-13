@@ -6,7 +6,7 @@ import {
   formatIndonesianDay,
   formatValue,
   hello,
-  moistureWord,
+  potMoistureWord,
   phWord,
   pickFocusPot,
   referenceFor,
@@ -24,6 +24,7 @@ import {
 } from '../../lib/taneDomain'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import BrandMark from './BrandMark'
+import { SKY_SPEC, skyFor } from '../../lib/taneHooks'
 import PlantRenderStage from './PlantRenderStage'
 import { DayBars, RollingPercent } from './TaneCharts'
 import { PracticeCapsule, SinarCapsule, SinarMiniCard } from './SinarWalletScreen'
@@ -41,7 +42,6 @@ export interface TodayScreenProps {
   displayName: string
   demo: boolean
   signedIn: boolean
-  playground: boolean
   refreshing?: boolean
   walletBalance: RewardBalance | null
   walletSummary: EnergySummary | null
@@ -67,7 +67,6 @@ export default function TodayScreen({
   displayName,
   demo,
   signedIn,
-  playground,
   refreshing = false,
   walletBalance,
   walletSummary,
@@ -120,16 +119,16 @@ export default function TodayScreen({
   }, [pots])
 
   const fallbackSample = useMemo(() => sampleWallet(), [])
-  const shownBalance = walletBalance ?? fallbackSample.balance
-  const shownSummary = walletSummary ?? fallbackSample.summary
-  const walletIsSample = !signedIn || !walletBalance?.active
+  const shownBalance = walletBalance ?? (demo ? fallbackSample.balance : null)
+  const shownSummary = walletSummary ?? (demo ? fallbackSample.summary : null)
+  const walletIsSample = demo
 
   const allFine = useMemo(() => pots.every(p => p.attention === 'fine' && !p.wet), [pots])
-  const focusWord = focus ? moistureWord(focus.moisture, focusRef) : null
+  const focusWord = focus ? potMoistureWord(focus, focusRef) : null
   const focusTempWord = focus ? temperatureWord(focus.temperature, focusRef) : null
   const focusPhWord = focus ? phWord(focus.ph, focusRef) : null
   const focusSentence = focus ? statusSentence(focus.attention, focus.wet, allFine, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null) : ''
-  const focusMeasured = focus?.measuredAt ? (focus.demo ? 'Contoh bacaan terakhir' : `Diukur ${relativeTimeLabel(focus.measuredAt, now.getTime())}`) : 'Belum ada bacaan'
+  const focusMeasured = focus?.measuredAt ? (focus.demo ? 'Contoh bacaan terakhir' : `Diukur ${relativeTimeLabel(focus.measuredAt, now.getTime())}`) : focus?.moisture != null ? 'Waktu belum tersedia' : 'Belum ada bacaan'
   const showQuickWater = focus !== null && (focus.attention === 'needs_water' || pendingWaterPotId === focus.id)
   const undoingFocus = focus !== null && pendingWaterPotId === focus.id
 
@@ -149,7 +148,7 @@ export default function TodayScreen({
       {/* Header matching Android HomeScreen.kt */}
       <header className="tane-header tane-arrive">
         <div className="tane-header-left">
-          <BrandMark size={36} playful />
+          <span className="tane-phone-only"><BrandMark size={36} playful /></span>
           <div className="tane-header-text">
             <h1 className="tane-large-title" style={{ margin: 0 }}>{hello(now.getHours(), displayName)}</h1>
             <p className="tane-subhead" style={{ margin: 0 }}>{formatIndonesianDay(now)}</p>
@@ -173,7 +172,7 @@ export default function TodayScreen({
               <ArrowsClockwise size={17} weight="bold" aria-hidden="true" />
             </button>
           )}
-          <button type="button" className="tane-btn tane-btn-tinted" onClick={onAddPot} style={{ minHeight: '2.35rem', padding: '0 0.95rem' }}>
+          <button type="button" className="tane-btn tane-btn-tinted tane-phone-only" onClick={onAddPot} style={{ minHeight: '2.35rem', padding: '0 0.95rem' }}>
             <Plus size={16} weight="bold" aria-hidden="true" />
             <span>Tambah pot</span>
           </button>
@@ -244,15 +243,16 @@ export default function TodayScreen({
                   {focus.crop}{focus.day !== null ? ` · Hari ke-${focus.day}` : ''}
                 </span>
                 <RollingPercent value={focus.moisture} />
+                {focus.forecast && <span className="tane-footnote">{focus.weather} · {Math.round(focus.forecast.tempC)} °C di luar</span>}
               </div>
 
               <div className="tane-focus-plant" onClick={e => e.stopPropagation()}>
                 <PlantRenderStage
                   speciesId={focus.speciesId}
+                  lightTint={focus.forecast ? SKY_SPEC[skyFor(Number(focus.forecast.at.slice(11, 13)), focus.weather, focus.outdoor)].light : undefined}
                   day={focus.day}
                   moisture={focus.moisture}
                   dryness={drynessOf(focus, focusRef)}
-                  breeze
                   brushable
                   label={`Ilustrasi ${focus.name}`}
                 />
@@ -367,7 +367,7 @@ export default function TodayScreen({
               )}
             </section>
 
-            <SinarMiniCard balance={shownBalance} summary={shownSummary} sample={walletIsSample} onOpen={onOpenWallet} />
+            {shownBalance && shownSummary && <SinarMiniCard balance={shownBalance} summary={shownSummary} sample={walletIsSample} onOpen={onOpenWallet} />}
           </div>
         </div>
       )}
@@ -456,16 +456,6 @@ export default function TodayScreen({
             </span>
             <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
           </a>
-          {playground && (
-            <a className="tane-cell" href="#simulasi" style={{ borderTop: 0 }}>
-              <span className="tane-glyph" style={{ background: 'var(--t-tint)' }}><Leaf size={16} aria-hidden="true" /></span>
-              <span className="tane-cell-body">
-                <span className="tane-cell-title">Ruang tanam</span>
-                <span className="tane-cell-sub">Eksperimen sensor & timelapse web</span>
-              </span>
-              <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-            </a>
-          )}
           <a className="tane-cell" href="#ekosistem" style={{ borderTop: 0 }}>
             <span className="tane-glyph" style={{ background: 'var(--t-sun)' }}><ShieldCheck size={16} aria-hidden="true" /></span>
             <span className="tane-cell-body">

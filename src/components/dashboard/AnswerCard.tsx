@@ -17,6 +17,6 @@ export default function AnswerCard({ tone, mood, action, reason, rows, openLabel
     <h3 id="care-title">{words.join(' ')}{words.length ? ' ' : ''}<em>{last}</em></h3>
     <p>{reason}</p>
     {rows.length > 0 && <dl className="answer-facts">{rows.map(row => <div key={row.label}><dt>{row.icon}{row.label}</dt><dd>{row.value}</dd></div>)}</dl>}
-    <a className="button primary answer-open" href="#simulasi" onClick={onOpen}>{openLabel}<ArrowRight aria-hidden="true" /></a>
+    <a className="button primary answer-open" href="#tanaman" onClick={onOpen}>{openLabel}<ArrowRight aria-hidden="true" /></a>
   </section>
 }

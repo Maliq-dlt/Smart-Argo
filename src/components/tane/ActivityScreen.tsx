@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   CaretRight,
   DownloadSimple,
@@ -32,6 +32,7 @@ import {
 import { useIsDarkTheme } from '../../lib/taneHooks'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { Ritsu } from './Mascots'
+import YearCare from './YearCare'
 import { Landscape3D, RhythmHeatmap, SensorTraceCard, TaneSegmented, ZoneDonut, ZoneRings } from './TaneCharts'
 
 const SENSORS: readonly TaneSensor[] = ['moisture', 'temperature', 'ph']
@@ -62,7 +63,8 @@ export interface ActivityScreenProps {
   onSelectPot: (pot: TanePot) => void
   historyOf: (pot: TanePot) => TaneReading[]
   careEntries: TaneCareEntry[]
-  onLogCare: (pot: TanePot, kind: CareKind, amountMl: number | null, notes: string) => void
+  onLogCare: (pot: TanePot, kind: CareKind, amountMl: number | null, notes: string) => Promise<string>
+  onCompareUnit: (unit: string | null) => void
   onAskRitsu: () => void
 }
 
@@ -77,6 +79,7 @@ export default function ActivityScreen({
   historyOf,
   careEntries,
   onLogCare,
+  onCompareUnit,
   onAskRitsu,
 }: ActivityScreenProps) {
   const dark = useIsDarkTheme()
@@ -161,7 +164,13 @@ export default function ActivityScreen({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
   }
 
-  const comparePot = pots.find(p => p.id === comparePotId) ?? pots.find(p => p.id !== pot?.id) ?? null
+  const comparePot = pots.find(p => p.id !== pot?.id && p.id === comparePotId) ?? pots.find(p => p.id !== pot?.id) ?? null
+  const comparison = compareOpen && !comparePot?.demo ? comparePot?.unitId : null
+  useEffect(() => {
+    if (!comparison) return
+    onCompareUnit(comparison)
+    return () => onCompareUnit(null)
+  }, [comparison, onCompareUnit])
   const compareReadings = useMemo(() => (comparePot ? historyOf(comparePot) : []), [comparePot, historyOf])
   const compareStats = useMemo(() => {
     if (!pot || !comparePot) return null
@@ -173,11 +182,20 @@ export default function ActivityScreen({
     return SENSORS.map(s => ({ sensor: s, a: avgOf(readings, s), b: avgOf(compareReadings, s) }))
   }, [pot, comparePot, readings, compareReadings, endMs])
 
-  const submitCare = () => {
+  const [saving, setSaving] = useState(false)
+  const [careError, setCareError] = useState('')
+  const submitCare = async () => {
     if (!pot) return
     const kind = CARE_KINDS[careKindIdx]
-    const ml = kind === 'watering' ? Math.max(10, Math.min(5000, Number(careMl) || 250)) : null
-    onLogCare(pot, kind, ml, careNote.trim())
+    const ml = kind === 'watering' ? Number(careMl) : null
+    if (ml !== null && (!Number.isInteger(ml) || ml < 10 || ml > 5000)) {
+      setCareError('Isi volume air antara 10 dan 5.000 mL.'); return
+    }
+    setSaving(true)
+    const error = await onLogCare(pot, kind, ml, careNote.trim())
+    setSaving(false)
+    setCareError(error)
+    if (error) return
     setCareOpen(false)
     setCareNote('')
   }
@@ -317,6 +335,9 @@ export default function ActivityScreen({
             </div>
           )}
 
+          {/* 31c: a year of watering, flat or raised (web; Android gets the flat one in 31g). */}
+          <div className="tane-arrive tane-arrive-2"><YearCare entries={potCare} examplePotId={pot?.demo ? pot.id : undefined} /></div>
+
           {/* 3-Col Sensor Trace Bento Grid */}
           <section className="tane-arrive tane-arrive-3" aria-label="Grafik semua sensor">
             <div className="tane-section-head">
@@ -417,6 +438,7 @@ export default function ActivityScreen({
       <Dialog open={careOpen} onOpenChange={setCareOpen}>
         <DialogContent style={{ maxWidth: '27rem', borderRadius: '1.5rem' }}>
           <DialogTitle className="tane-title3">Catat perawatan · {pot?.name}</DialogTitle>
+          {careError && <p role="alert">{careError}</p>}
           <DialogDescription className="tane-footnote">Tersimpan langsung di jurnal aktivitas pot ini.</DialogDescription>
           <div style={{ display: 'grid', gap: '0.85rem', marginTop: '0.65rem' }}>
             <TaneSegmented
@@ -443,7 +465,7 @@ export default function ActivityScreen({
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="tane-btn tane-btn-plain" onClick={() => setCareOpen(false)}>Batal</button>
-              <button type="button" className="tane-btn tane-btn-primary" onClick={submitCare}>Simpan catatan</button>
+              <button type="button" className="tane-btn tane-btn-primary" disabled={saving} onClick={submitCare}>Simpan catatan</button>
             </div>
           </div>
         </DialogContent>

@@ -1,4 +1,3 @@
-import { simulatorHref } from '../../../lib/appMode'
 import { ArrowRight } from '@phosphor-icons/react'
 import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { gsap } from 'gsap'
@@ -68,7 +67,7 @@ export default function Ask() {
     </div>
     <div className="v5-ask-panel">
       <h2 id="v5-ask-title" data-split>Tanya mesinnya.</h2>
-      <p>Geser kelembapan tanah. Saran dan alasannya datang dari mesin aturan yang sama dengan simulator.</p>
+      <p>Geser kelembapan tanah. Saran dan alasannya datang dari mesin aturan yang sama dengan Tane.</p>
       {/* --i places the sliding thumb under the pressed crop. */}
       <div className="v5-ask-crops" role="group" aria-label="Tanaman" style={{ '--i': crops.findIndex(c => c.id === crop) } as CSSProperties}>
         {crops.map(c => <button key={c.id} type="button" aria-pressed={crop === c.id} onClick={() => setCrop(c.id)}>{c.name}</button>)}
@@ -92,8 +91,8 @@ export default function Ask() {
         </div>
       </div>
       <div className="v5-ask-actions">
-        <a className="sa-btn sa-btn-dark" href={simulatorHref}>Buka simulator<ArrowRight aria-hidden="true" /></a>
-        <a className="sa-btn sa-btn-ghost" href="#statistik">Lihat Hari ini</a>
+        <a className="sa-btn sa-btn-dark" href="#statistik">Buka Tane<ArrowRight aria-hidden="true" /></a>
+        <a className="sa-btn sa-btn-ghost" href="#aktivitas">Lihat Aktivitas</a>
       </div>
     </div>
   </section>

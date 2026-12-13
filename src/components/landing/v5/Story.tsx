@@ -163,7 +163,7 @@ export function Numbers() {
       <dl>
         {items.map(([value, unit, label]) => <div key={label} className="v5-num"><dt>{label}</dt><dd><b>{value}</b>{unit && <span>{unit}</span>}</dd></div>)}
       </dl>
-      <p className="v5-foot">Dari mesin aturan yang sama dengan simulator.</p>
+      <p className="v5-foot">Dari mesin aturan yang sama dengan Tane.</p>
     </div>
   </section>
 }

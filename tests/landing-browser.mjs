@@ -37,7 +37,7 @@ try {
     page.on('pageerror', error => errors.push(`no-webgl: ${error.message}`))
     page.on('console', message => { if (message.type() === 'error') errors.push(`no-webgl: ${message.text()}`) })
     await page.goto(url)
-    await page.waitForSelector('.curtain[data-state=open]', { timeout: 8000 })
+    await page.waitForFunction(() => { const c = document.querySelector('.curtain'); return !c || c.dataset.state === 'open' }, null, { timeout: 8000 }) // lifts, then unmounts
     await page.waitForFunction(() => document.querySelector('.v5-hero .device-poster')?.naturalWidth > 0, null, { timeout: 5000 })
     assert.equal(await page.locator('.v5-hero .device-poster').isVisible(), true, 'Poster stands in for the device without WebGL')
     await page.close()
@@ -80,7 +80,7 @@ try {
     // Loading curtain: covers the first paint, then lifts; reduced motion skips it.
     if (reducedMotion === 'no-preference') {
       assert.equal(await page.locator('#boot').count(), 0, 'Static loader hands over to the React curtain')
-      await page.waitForSelector('.curtain[data-state=open]', { timeout: 8000 })
+      await page.waitForFunction(() => { const c = document.querySelector('.curtain'); return !c || c.dataset.state === 'open' }, null, { timeout: 8000 }) // lifts, then unmounts
     } else assert.equal(await page.locator('.curtain').count(), 0, 'Reduced motion has no curtain')
     await page.getByRole('heading', { level: 1, name: 'Tahu kapan pot perlu air.' }).waitFor()
     await page.locator('.sa-hero .ag-simulator-link').waitFor({ state: 'visible', timeout: 4000 })
@@ -103,7 +103,10 @@ try {
     await page.locator('.sa-nav .theme-toggle').click()
     await page.waitForFunction(previous => document.documentElement.dataset.theme !== previous, before)
     assert.equal(await page.evaluate(() => localStorage.getItem('smart-agro.theme')), await theme())
-    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.sa')).backgroundColor), (await theme()) === 'dark' ? 'rgb(22, 29, 25)' : 'rgb(236, 239, 231)', 'Landing palette follows the theme')
+    // The theme cross-fades (no blink), so read the colour once the fade has landed.
+    const landed = (await theme()) === 'dark' ? 'rgb(22, 29, 25)' : 'rgb(236, 239, 231)'
+    await page.waitForFunction(c => getComputedStyle(document.querySelector('.sa')).backgroundColor === c, landed, { timeout: 3000 }).catch(() => {})
+    assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector('.sa')).backgroundColor), landed, 'Landing palette follows the theme')
     if (reducedMotion === 'no-preference') await page.waitForFunction(s => document.querySelector(s)?.dataset.theme === document.documentElement.dataset.theme, heroCanvas, { timeout: 3000 })
     // The hero is a sage stage in both themes (dark ink stays readable) and nothing old shows behind the device.
     const heroStage = await page.evaluate(() => { const s = getComputedStyle(document.querySelector('.v5-hero')); return { bg: s.backgroundColor, image: s.backgroundImage, ink: getComputedStyle(document.querySelector('.v5-hero-copy h1')).color } })
@@ -276,7 +279,7 @@ try {
     assert.equal(await answer(), 'Pengamatan', 'The same reading is not dry for shallots')
     assert.equal(await ask.getByRole('button', { name: 'Bawang merah' }).getAttribute('aria-pressed'), 'true')
     assert.equal(await ask.locator('.v5-shallot').count(), 3, 'The pot shows the shallot')
-    assert.deepEqual(await ask.locator('.v5-ask-actions a').evaluateAll(links => links.map(a => a.getAttribute('href'))), ['#simulasi', '#statistik'])
+    assert.deepEqual(await ask.locator('.v5-ask-actions a').evaluateAll(links => links.map(a => a.getAttribute('href'))), ['#statistik', '#aktivitas'])
     if ([1440, 390].includes(width) && reducedMotion === 'no-preference') await ask.screenshot({ path: `${output}/ask-${width}.png` })
 
     // Footer and overall fit.

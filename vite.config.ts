@@ -8,7 +8,14 @@ import tailwindcss from '@tailwindcss/vite'
 const vendorChunk = (id: string) => /[\\/]node_modules[\\/](framer-motion|motion-dom|motion-utils)[\\/]/.test(id) ? 'motion'
   : /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/.test(id) ? 'react' : undefined
 
-export default defineConfig({ base: './', resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } }, plugins: [react(), tailwindcss()], build: {
+// Temporary browser profiles can hold locked files on Windows. Keep local credentials and
+// test sandboxes out of the dev server as well as its watcher (fs.deny replaces Vite defaults).
+const privateDirs = ['**/.tmp/**', '**/.cache/**', '**/.uv-cache/**', '**/tests/runtime/**']
+export default defineConfig({ base: './', server: {
+  watch: { ignored: privateDirs },
+  fs: { deny: ['.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der,jks,keystore}', '.npmrc', '.yarnrc.yml',
+    '**/.git/**', '**/local.properties', '**/keystore.properties', ...privateDirs] },
+}, resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } }, plugins: [react(), tailwindcss()], build: {
   // ponytail: the only chunk over 500 kB is deviceModel, which is three.js core (~560 kB) and is already loaded on demand by
   // deviceStage.ts. 600 keeps the warning useful for any new chunk; lower it if three.js is ever swapped or split.
   chunkSizeWarningLimit: 600,

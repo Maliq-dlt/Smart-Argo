@@ -45,6 +45,7 @@ export interface TanePot {
   place: string | null
   day: number | null
   weather: string | null
+  forecast?: import('./weather.ts').WeatherSnapshot
   outdoor: boolean
   moisture: number | null
   temperature: number | null
@@ -135,6 +136,22 @@ export function referenceFor(speciesId: number): Reference | null {
   if (speciesId === 1) return { low: 39, wet: 88, hotC: 34, ph: [5.8, 6.8] }
   if (speciesId === 2) return { low: 28, wet: 81, hotC: 34, ph: [5.8, 6.8] }
   return null
+}
+
+// A live pot's calibrated band is evaluated by my_overview, independently of the demo crop ranges.
+export function liveCondition(tone: import('./overview.ts').Tone): Attention {
+  if (tone === 'dry') return 'needs_water'
+  if (tone === 'learn') return 'learning'
+  if (tone === 'ok' || tone === 'wet') return 'fine'
+  return 'stale'
+}
+
+export function potMoistureWord(pot: Pick<TanePot, 'moisture' | 'demo' | 'attention' | 'wet' | 'slotId'>, ref: Reference | null): Word | null {
+  if (pot.demo || !pot.slotId) return moistureWord(pot.moisture, ref)
+  if (pot.moisture === null || pot.attention === 'stale') return null
+  if (pot.attention === 'learning') return { text: 'Mengamati', tone: 'learn' }
+  if (pot.attention === 'needs_water') return { text: 'Kering', tone: 'dry' }
+  return pot.wet ? { text: 'Basah', tone: 'wet' } : { text: 'Cukup', tone: 'ok' }
 }
 
 export function moistureWord(value: number | null, ref: Reference | null): Word | null {
@@ -651,7 +668,7 @@ export function potFactsFromPot(pot: TanePot, okShare: number | null = null, ran
     day: pot.day,
     phase,
     moisture: pot.moisture,
-    word: moistureWord(pot.moisture, ref),
+    word: potMoistureWord(pot, ref),
     temperature: pot.temperature,
     hot: ref !== null && pot.temperature !== null && pot.temperature >= ref.hotC,
     ph: pot.ph,
@@ -667,6 +684,7 @@ export function summaryLine(f: PotFacts): string {
   const hasReading = f.moisture !== null || f.temperature !== null || f.ph !== null
   if (!hasReading) return `Aku belum dapat kabar dari ${f.name}. Periksa daya dan Wi-Fi alatnya, ya.`
   if (f.moisture === null) return `Sensor lembap ${f.name} belum siap. Suhu dan pH tetap kupantau.`
+  if (!f.word) return `Bacaan ${f.name} perlu diperiksa sebelum menilai kelembapan.`
   if (f.word?.text === 'Kering') return `Tanah ${f.name} kering, ${pct(f.moisture)}. Siram hari ini, ya.`
   if (f.word?.tone === 'dry') return `Tanah ${f.name} mulai kering, ${pct(f.moisture)}. Siram nanti sore.`
   if (f.word?.tone === 'wet') return `Tanah ${f.name} masih basah, ${pct(f.moisture)}. Tunda siram dulu.`
@@ -723,9 +741,9 @@ function phaseAnswer(f: PotFacts): string {
   return now
 }
 
-export const ASSISTANT_SUGGESTIONS = ['Perlu siram?', 'Kapan panen?', 'Suhu aman?', 'Kenapa daun layu?', 'pH tanahnya?'] as const
+export const ASSISTANT_SUGGESTIONS = ['Perlu siram?', 'Kapan panen?', 'Suhu aman?', 'Kenapa daun layu?', 'pH tanahnya?', 'Cuaca hari ini?'] as const
 
-/** ponytail: rule-based local assistant matching Android Assistant.kt; swap in backend AI endpoint when live. */
+/** Local responses for practice and offline care. */
 export function answerAssistant(question: string, f: PotFacts | null): string {
   if (!f) return mascotLines('nagi', null)[0]
   const q = question.toLowerCase()

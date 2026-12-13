@@ -1,19 +1,14 @@
 import { useEffect, useState } from 'react'
 import {
   Bell,
-  Broadcast,
   CaretRight,
   Check,
-  GitDiff,
   Info,
-  LinkSimple,
   Package,
-  Plant,
   Play,
   ShieldCheck,
   SignOut,
   Sun,
-  TerminalWindow,
   Trash,
   Wrench,
   X,
@@ -35,6 +30,8 @@ import ProductAccount from '../ProductAccount'
 import ProductRecovery from '../ProductRecovery'
 import OperatorWorkspace from '../OperatorWorkspace'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
+import { MotionPreference } from './MotionPreference'
+import { version } from '../../../package.json'
 import { Nagi } from './Mascots'
 
 const APPEARANCE_OPTIONS: { id: AppearanceChoice; label: string }[] = [
@@ -103,7 +100,7 @@ export function AppearancePicker() {
             role="radio"
             aria-checked={active}
             className="tane-appearance-opt"
-            onClick={() => { setChoice(opt.id); applyAppearance(opt.id, true) }}
+            onClick={() => { setChoice(opt.id); applyAppearance(opt.id) }}
           >
             <ThemePreview choice={opt.id} active={active} />
             <span style={{ fontSize: '0.88rem', fontWeight: active ? 600 : 500 }}>{opt.label}</span>
@@ -118,10 +115,8 @@ export function AppearancePicker() {
 }
 
 export interface AccountSettingsScreenProps {
-  playground: boolean
   onOpenWallet: () => void
   onOpenIntro: () => void
-  onOpenProof: () => void
   onExitPractice?: () => void
 }
 
@@ -130,10 +125,8 @@ export interface AccountSettingsScreenProps {
  * (iOS Settings inset-grouped list, 2-column layout on desktop, full Profile/Security/Operator modals).
  */
 export default function AccountSettingsScreen({
-  playground,
   onOpenWallet,
   onOpenIntro,
-  onOpenProof,
   onExitPractice,
 }: AccountSettingsScreenProps) {
   const account = useAccount()
@@ -231,15 +224,6 @@ export default function AccountSettingsScreen({
                 </span>
                 <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
               </a>
-
-              <button type="button" className="tane-cell" onClick={onOpenProof}>
-                <span className="tane-glyph" style={{ background: 'var(--t-water)' }}><LinkSimple size={17} weight="bold" aria-hidden="true" /></span>
-                <span className="tane-cell-body">
-                  <span className="tane-cell-title">Bukti kepemilikan</span>
-                  <span className="tane-cell-sub">Rekam jejak hash dan catatan sesi</span>
-                </span>
-                <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-              </button>
             </div>
           </section>
 
@@ -294,7 +278,7 @@ export default function AccountSettingsScreen({
           )}
         </div>
 
-        {/* Right Column: Tampilan + Web Tools + About + Exit/Delete */}
+        {/* Right Column: Tampilan + About + Exit/Delete */}
         <div style={{ display: 'grid', gap: '1.15rem' }}>
           {/* Tampilan (AppearancePicker) */}
           <section className="tane-arrive tane-arrive-2" aria-label="Tampilan">
@@ -305,42 +289,10 @@ export default function AccountSettingsScreen({
             </div>
             <div className="tane-group">
               <AppearancePicker />
+              <MotionPreference />
             </div>
             <p className="tane-group-footer">Otomatis mengikuti pengaturan terang atau gelap perangkat Anda.</p>
           </section>
-
-          {/* Web Simulator Tools (when playground enabled) */}
-          {playground && (
-            <section className="tane-arrive tane-arrive-3" aria-label="Alat simulasi web">
-              <div className="tane-section-head">
-                <h2 className="tane-footnote" style={{ margin: 0, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                  Alat simulasi web
-                </h2>
-              </div>
-              <div className="tane-group">
-                <a className="tane-cell" href="#simulasi">
-                  <span className="tane-glyph" style={{ background: 'var(--t-tint)' }}><Plant size={16} aria-hidden="true" /></span>
-                  <span className="tane-cell-body"><span className="tane-cell-title">Ruang tanam</span><span className="tane-cell-sub">Mode perjalanan tanam & eksperimen</span></span>
-                  <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-                </a>
-                <a className="tane-cell" href="#bandingkan">
-                  <span className="tane-glyph" style={{ background: 'var(--t-water)' }}><GitDiff size={16} aria-hidden="true" /></span>
-                  <span className="tane-cell-body"><span className="tane-cell-title">Bandingkan sesi</span><span className="tane-cell-sub">Dua riwayat simulasi berdampingan</span></span>
-                  <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-                </a>
-                <a className="tane-cell" href="#terminal">
-                  <span className="tane-glyph" style={{ background: 'var(--t-secondary)' }}><TerminalWindow size={16} aria-hidden="true" /></span>
-                  <span className="tane-cell-body"><span className="tane-cell-title">Terminal</span><span className="tane-cell-sub">Kejadian dan alasan setiap keputusan</span></span>
-                  <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-                </a>
-                <a className="tane-cell" href="#perangkat">
-                  <span className="tane-glyph" style={{ background: 'var(--t-sun)' }}><Broadcast size={16} aria-hidden="true" /></span>
-                  <span className="tane-cell-body"><span className="tane-cell-title">Status perangkat</span><span className="tane-cell-sub">Periksa paket sensor dari berkas JSON</span></span>
-                  <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-                </a>
-              </div>
-            </section>
-          )}
 
           {/* Tentang Tane + Replay Introduction */}
           <section className="tane-arrive tane-arrive-4" aria-label="Tentang Tane">
@@ -358,6 +310,10 @@ export default function AccountSettingsScreen({
                 </span>
                 <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
               </button>
+              <a className="tane-cell" href="#">
+                <span className="tane-cell-body"><span className="tane-cell-title">Beranda Tane</span></span>
+                <CaretRight size={15} aria-hidden="true" />
+              </a>
               <a className="tane-cell" href="/privasi.html">
                 <span className="tane-glyph" style={{ background: 'var(--t-secondary)' }}><Info size={16} aria-hidden="true" /></span>
                 <span className="tane-cell-body"><span className="tane-cell-title">Kebijakan privasi</span></span>
@@ -365,7 +321,7 @@ export default function AccountSettingsScreen({
               </a>
               <div className="tane-cell">
                 <span className="tane-cell-body"><span className="tane-cell-title">Versi</span></span>
-                <span className="tane-cell-value">Tane Web · 0.1.1</span>
+                <span className="tane-cell-value">Tane Web · {version}</span>
               </div>
             </div>
           </section>

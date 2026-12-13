@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CaretRight } from '@phosphor-icons/react'
 import {
   SCALES,
@@ -31,7 +31,7 @@ import {
   type ZoneSplit,
 } from '../../lib/taneDomain'
 import type { Phase } from '../../lib/species'
-import { useIsDarkTheme, useReducedMotion, useRollingNumber } from '../../lib/taneHooks'
+import { useIsDarkTheme, useReducedMotion } from '../../lib/taneHooks'
 
 function sensorColorHex(sensor: TaneSensor, dark: boolean): string {
   if (sensor === 'moisture') return dark ? '#8fb3c0' : '#2e6e84'
@@ -48,20 +48,18 @@ function toneClass(tone: Tone): string {
 
 /** Fraunces big moisture percentage + "lembap" (HomeScreen.kt RollingPercent). */
 export function RollingPercent({ value }: { value: number | null }) {
-  const shown = useRollingNumber(value, 720)
   const spoken = value !== null ? `${Math.round(value)} persen lembap` : 'Belum ada bacaan lembap'
   return (
     <div className="tane-rolling-pct" aria-label={spoken}>
-      <span className="tane-rolling-num" aria-hidden="true">{shown === null ? '—' : `${Math.round(shown)}%`}</span>
+      <span className="tane-rolling-num" aria-hidden="true">{value === null ? '—' : `${Math.round(value)}%`}</span>
       {value !== null && <span className="tane-rolling-unit" aria-hidden="true">lembap</span>}
     </div>
   )
 }
 
-/** Smooth rolling integer for Sinar balances (Wallet.kt RollingCount). */
+/** Exact integer for Sinar balances (Wallet.kt RollingCount). */
 export function RollingCount({ value, className = '' }: { value: number | null; className?: string }) {
-  const shown = useRollingNumber(value, 860)
-  return <span className={className}>{shown === null ? '—' : grouped(Math.round(shown))}</span>
+  return <span className={className}>{value === null ? '—' : grouped(Math.round(value))}</span>
 }
 
 /** Sliding pill segmented control (Kit.kt Segmented) — smooth tween, zero overshoot. */
@@ -104,20 +102,6 @@ export function TaneSegmented({
 
 /** Focus card recent 24-bar spark strip (HomeScreen.kt DayBars). */
 export function DayBars({ trace, tone }: { trace: DayTrace; tone: 'dry' | 'ok' | 'wet' | 'muted' }) {
-  const still = useReducedMotion()
-  const [grow, setGrow] = useState(still ? 1 : 0)
-  useEffect(() => {
-    if (still) { setGrow(1); return }
-    const t0 = performance.now()
-    let raf = 0
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / 600)
-      setGrow(1 - Math.pow(1 - p, 3))
-      if (p < 1) raf = requestAnimationFrame(step)
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
-  }, [still])
 
   const known = trace.values.filter((v): v is number => v !== null)
   const label = trace.fullDay ? '24 jam' : `Sejak ${formatHHMM(trace.from)}`
@@ -130,11 +114,10 @@ export function DayBars({ trace, tone }: { trace: DayTrace; tone: 'dry' | 'ok' |
     >
       <div style={{ flex: 1, height: '2.1rem', display: 'flex', alignItems: 'flex-end', gap: '3px' }} aria-hidden="true">
         {trace.values.map((v, i) => {
-          const f = Math.max(0, Math.min(1, (grow * (n + 4) - i) / 4))
           if (v === null) {
             return <span key={i} style={{ flex: 1, maxWidth: 9, height: 3, borderRadius: 99, background: 'var(--t-separator)' }} />
           }
-          const hPct = Math.max(8, Math.min(100, v)) * f
+          const hPct = Math.max(8, Math.min(100, v))
           return (
             <span
               key={i}
@@ -173,7 +156,6 @@ export function MoistureBarCard({
   demo: boolean
   onOpenFull?: () => void
 }) {
-  const still = useReducedMotion()
   const week = range === 'week'
   const bars = useMemo(() => (win ? barsOver(readings, 'moisture', win, week ? 28 : 24) : []), [readings, win, week])
   const latest = useMemo(() => {
@@ -182,22 +164,8 @@ export function MoistureBarCard({
   }, [bars])
   const [picked, setPicked] = useState(latest)
   const [scrubbing, setScrubbing] = useState(false)
-  const [grow, setGrow] = useState(still ? 1 : 0)
 
   useEffect(() => { setPicked(latest) }, [latest])
-  useEffect(() => {
-    if (still || !bars.length) { setGrow(1); return }
-    setGrow(0)
-    const t0 = performance.now()
-    let raf = 0
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / 560)
-      setGrow(1 - Math.pow(1 - p, 3))
-      if (p < 1) raf = requestAnimationFrame(step)
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
-  }, [bars.length, range, still])
 
   const fmtTime = (ms: number) => (week ? `${formatShortDay(new Date(ms))} ${formatHHMM(ms)}` : formatHHMM(ms))
   const pickAt = (clientX: number, rect: DOMRect) => {
@@ -287,7 +255,6 @@ export function MoistureBarCard({
               />
             )}
             {bars.map((b, i) => {
-              const f = Math.max(0, Math.min(1, (grow * (bars.length + 6) - i) / 6))
               if (!b) {
                 return (
                   <div key={i} style={{ flex: 1, height: '100%', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', position: 'relative', zIndex: 1 }}>
@@ -301,7 +268,7 @@ export function MoistureBarCard({
                     style={{
                       width: 'min(9px, 68%)',
                       minWidth: 3,
-                      height: `${Math.max(8, Math.min(100, b.value)) * f}%`,
+                      height: `${Math.max(8, Math.min(100, b.value))}%`,
                       borderRadius: 99,
                       background: 'var(--t-tint)',
                       opacity: i === picked ? 1 : 0.4,
@@ -337,22 +304,6 @@ export function ZoneRings({
   size?: number
 }) {
   const dark = useIsDarkTheme()
-  const still = useReducedMotion()
-  const [prog, setProg] = useState(still ? 1 : 0)
-
-  useEffect(() => {
-    if (still) { setProg(1); return }
-    setProg(0)
-    const t0 = performance.now()
-    let raf = 0
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / 1000)
-      setProg(1 - Math.pow(1 - p, 3.2))
-      if (p < 1) raf = requestAnimationFrame(step)
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
-  }, [rings, still])
 
   const rMax = size / 2
   const stroke = rMax * 0.15
@@ -368,8 +319,7 @@ export function ZoneRings({
           const radius = rMax - stroke / 2 - i * stroke * 1.24
           const circ = 2 * Math.PI * radius
           const color = sensorColorHex(ring.sensor, dark)
-          const delay = Math.max(0, Math.min(1, (prog * 1.25) - i * 0.12))
-          const sweep = ring.share !== null ? ring.share * delay : 0
+          const sweep = ring.share ?? 0
           return (
             <g key={ring.sensor} style={{ cursor: 'pointer' }} onClick={() => onSelect(i)}>
               <circle cx={rMax} cy={rMax} r={radius} fill="none" stroke={color} strokeOpacity={0.16} strokeWidth={stroke} />
@@ -579,10 +529,9 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
   const still = useReducedMotion()
   const [picked, setPicked] = useState<[number, number] | null>(null)
   const yawRef = useRef(-0.36)
-  const velRef = useRef(0)
+  const travelRef = useRef(0)
   const draggingRef = useRef(false)
   const lastXRef = useRef(0)
-  const revealRef = useRef(still ? 1 : 0)
   const projRef = useRef<{ top: Float32Array; base: Float32Array; bins: number }>({ top: new Float32Array(0), base: new Float32Array(0), bins: 0 })
 
   const filled = useMemo(() => {
@@ -602,11 +551,10 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
   }, [rows, sensor])
 
   useEffect(() => {
-    revealRef.current = still ? 1 : 0
     setPicked(null)
   }, [rows, sensor, still])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const canvas = canvasRef.current
     if (!canvas) return
     const ctx = canvas.getContext('2d')
@@ -621,24 +569,8 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
     const cellBg = dark ? '#1a1b19' : '#fbfcf9'
     const fillFloor = dark ? 'rgba(236,238,236,0.08)' : 'rgba(24,33,27,0.06)'
     const labelColor = dark ? '#afb5ad' : '#55615a'
-    const t0 = performance.now()
-    let last = t0
     let raf = 0
-
-    const draw = (now: number) => {
-      const dt = Math.min(0.05, (now - last) / 1000)
-      last = now
-      if (!still && revealRef.current < 1) {
-        const p = Math.min(1, (now - t0) / 1100)
-        revealRef.current = 1 - Math.pow(1 - p, 3)
-      }
-      if (!draggingRef.current && Math.abs(velRef.current) > 0.002) {
-        yawRef.current = Math.max(-0.8, Math.min(0.3, yawRef.current + velRef.current * dt))
-        velRef.current *= Math.exp(-3.2 * dt)
-      } else if (!draggingRef.current) {
-        velRef.current = 0
-      }
-
+    const draw = () => {
       const rect = canvas.getBoundingClientRect()
       const dpr = Math.min(window.devicePixelRatio || 1, 2)
       const w = Math.max(1, rect.width)
@@ -650,8 +582,7 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
       ctx.clearRect(0, 0, w, h)
 
-      const rv = revealRef.current
-      const a = yawRef.current - (1 - rv) * 0.42
+      const a = yawRef.current
       const pitch = 0.5
       const cy = Math.cos(a), sy = Math.sin(a), cp = Math.cos(pitch), sp = Math.sin(pitch)
       const depth = 0.92, camera = 3.4, scale = Math.min(w * 0.34, h * 0.55)
@@ -683,12 +614,11 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
       ctx.font = '500 11px "General Sans", system-ui, sans-serif'
       for (let d = 0; d < n; d++) {
         const z = depth * (1 - (2 * d) / Math.max(1, n - 1))
-        const rise = Math.max(0, Math.min(1, (rv * 1.35 - d * 0.05) / 1.05))
         ctx.beginPath()
         for (let k = 0; k < bins; k++) {
           const x = -1 + (2 * k) / (bins - 1)
           const idx = (d * bins + k) * 2
-          project(x, filled[d][k] * 0.82 * rise, z, top, idx)
+          project(x, filled[d][k] * 0.82, z, top, idx)
           project(x, 0, z, base, idx)
           if (k === 0) {
             ctx.moveTo(base[idx], base[idx + 1])
@@ -722,7 +652,7 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
         ctx.lineCap = 'round'
         ctx.stroke()
 
-        ctx.globalAlpha = rise
+        ctx.globalAlpha = 1
         ctx.fillStyle = labelColor
         const firstIdx = d * bins * 2
         const labelText = formatShortDay(rows[d].date)
@@ -745,19 +675,20 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
         ctx.beginPath(); ctx.arc(top[idx], top[idx + 1], 5, 0, Math.PI * 2); ctx.stroke()
       }
 
-      if (revealRef.current < 1 || draggingRef.current || Math.abs(velRef.current) > 0.002) {
-        raf = requestAnimationFrame(draw)
-      }
     }
 
-    raf = requestAnimationFrame(draw)
-    const wake = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(draw) }
+    draw()
+    const resize = new ResizeObserver(draw)
+    resize.observe(canvas)
+    const wake = () => {
+      if (!draggingRef.current || still || raf) return
+      raf = requestAnimationFrame(() => { raf = 0; draw() })
+    }
     canvas.addEventListener('pointermove', wake)
-    canvas.addEventListener('pointerup', wake)
     return () => {
+      resize.disconnect()
       cancelAnimationFrame(raf)
       canvas.removeEventListener('pointermove', wake)
-      canvas.removeEventListener('pointerup', wake)
     }
   }, [rows, filled, sensor, dark, still, picked])
 
@@ -770,7 +701,7 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
         const mm = String(Math.floor((k * 1440) / bins) % 60).padStart(2, '0')
         return `${formatLongDay(rows[d].date)}, ${hh}.${mm} · ${Number.isNaN(v) ? 'tidak ada bacaan' : valueWithUnit(sensor, v)}`
       })()
-    : 'Geser untuk memutar, klik satu hari'
+    : still ? 'Pilih satu hari' : 'Geser untuk memutar, klik satu hari'
 
   const hitTest = (x: number, y: number): [number, number] | null => {
     const { top, base, bins: b } = projRef.current
@@ -798,18 +729,19 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
           e.currentTarget.setPointerCapture(e.pointerId)
           draggingRef.current = true
           lastXRef.current = e.clientX
-          velRef.current = 0
+          travelRef.current = 0
         }}
         onPointerMove={e => {
           if (!draggingRef.current) return
           const dx = e.clientX - lastXRef.current
           lastXRef.current = e.clientX
+          travelRef.current += Math.abs(dx)
+          if (still) return
           const turn = 2.2 / Math.max(1, e.currentTarget.clientWidth)
           yawRef.current = Math.max(-0.8, Math.min(0.3, yawRef.current + dx * turn))
-          velRef.current = dx * turn * 25
         }}
         onPointerUp={e => {
-          const moved = Math.abs(velRef.current) > 0.35
+          const moved = travelRef.current > 5
           draggingRef.current = false
           if (!moved) {
             const rect = e.currentTarget.getBoundingClientRect()
@@ -940,11 +872,18 @@ export function SensorTraceCard({
               const area = `${d} L${sx(seg[seg.length - 1].at).toFixed(1)},${H} L${sx(seg[0].at).toFixed(1)},${H} Z`
               return (
                 <g key={si}>
-                  <path d={area} fill={`url(#trace-grad-${sensor})`} />
-                  <path d={d} fill="none" stroke="var(--t-tint)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                  <path d={area} className="tane-trace-area" fill={`url(#trace-grad-${sensor})`} />
+                  <path d={d} className="tane-trace-line" pathLength={1} fill="none" stroke="var(--t-tint)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
                 </g>
               )
             })}
+            {/* 31e peak style: the line draws in, then a dot lands on the latest reading. */}
+            {!picked && (() => {
+              const last = segments[segments.length - 1]?.at(-1)
+              return last && last.value !== null
+                ? <circle className="tane-trace-dot" cx={sx(last.at)} cy={sy(last.value)} r={4} fill="var(--t-tint)" stroke="var(--t-cell)" strokeWidth="2" />
+                : null
+            })()}
             {picked && picked.value !== null && (
               <g>
                 <line x1={sx(picked.at)} y1={0} x2={sx(picked.at)} y2={H} stroke="var(--t-secondary)" strokeOpacity="0.4" strokeWidth="1" />

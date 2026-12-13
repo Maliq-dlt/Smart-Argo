@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useReducedMotion } from '../lib/motionPreference'
+import { useEffect, useLayoutEffect, useRef } from 'react'
 import { motion } from './plantScene/kit.ts'
 import type { SimWeather } from '../lib/weather.ts'
 import type { SceneSpecies } from './plantScene/plants.ts'
@@ -30,14 +31,10 @@ export default function PlantScene({ species, day, planted, moisture, contact, h
   const withReadings = readings !== undefined
   const busyUntil = useRef(0), rainy = useRef(false)
 
-  useEffect(() => {
-    const mq = matchMedia('(prefers-reduced-motion: reduce)')
-    const sync = () => { motion.reduced = mq.matches }
-    sync(); mq.addEventListener('change', sync)
-    return () => mq.removeEventListener('change', sync)
-  }, [])
+  const still = useReducedMotion()
+  useLayoutEffect(() => { motion.reduced = still }, [still])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const svg = svgRef.current
     if (!svg) return
     const scene = new Scene(svg, { species: first.current, readings: withReadings })
@@ -54,11 +51,11 @@ export default function PlantScene({ species, day, planted, moisture, contact, h
     const start = () => { if (!raf) { last = 0; raf = requestAnimationFrame(tick) } }
     const stop = () => { cancelAnimationFrame(raf); raf = 0 }
     // The loop stops while the stage is off screen (and the browser pauses it in a hidden tab).
-    const watcher = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => entry?.isIntersecting ? start() : stop())
+    const watcher = still || typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(([entry]) => entry?.isIntersecting ? start() : stop())
     watcher?.observe(svg)
-    start()
+    if (!still) start()
     return () => { stop(); watcher?.disconnect(); sceneRef.current = null; svg.replaceChildren() }
-  }, [withReadings])
+  }, [withReadings, still])
 
   // Before the state below, so a watering starts before its new moisture arrives and the plant waits for the water.
   useEffect(() => {
@@ -71,11 +68,11 @@ export default function PlantScene({ species, day, planted, moisture, contact, h
   useEffect(() => { busyUntil.current = performance.now() + 3000 }, [species, day, planted, moisture, contact, hour, weather])
   useEffect(() => { rainy.current = weather === 'hujan' }, [weather])
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const scene = sceneRef.current
     if (!scene) return
     scene.set({ species, day, planted, moisture, contact, hour, readings, weather })
-    if (fresh.current) { fresh.current = false; scene.frame(0, performance.now() / 1000) }
+    if (fresh.current || still) { fresh.current = false; scene.frame(0, performance.now() / 1000) }
   })
 
   return <div className="plant-scene">

@@ -1,12 +1,8 @@
-import { simulatorHref } from '../lib/appMode'
 import { ArrowRight } from '@phosphor-icons/react'
 import BrandMark from './tane/BrandMark'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
-// Not framer-motion's hook: importing it would put framer-motion on the first page, which otherwise never uses it.
-const REDUCED = '(prefers-reduced-motion: reduce)'
-const onReducedChange = (notify: () => void) => { const mq = matchMedia(REDUCED); mq.addEventListener('change', notify); return () => mq.removeEventListener('change', notify) }
-const useReducedMotion = () => useSyncExternalStore(onReducedChange, () => matchMedia(REDUCED).matches, () => false)
+import { useReducedMotion } from '../lib/motionPreference'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import Hero from './landing/v5/Hero'
 import { LeafReveal, Numbers, Problem, Product, RootZone } from './landing/v5/Story'
@@ -66,12 +62,13 @@ export default function LandingPage() {
 
   // Sticky stages change height with the viewport and fonts; keep every trigger measured.
   useLayoutEffect(() => {
-    const refresh = () => ScrollTrigger.refresh()
+    let active = true
+    const refresh = () => { if (active) ScrollTrigger.refresh() }
     window.addEventListener('load', refresh)
     document.fonts?.ready.then(refresh)
     const resize = new ResizeObserver(refresh)
     resize.observe(root.current!)
-    return () => { window.removeEventListener('load', refresh); resize.disconnect() }
+    return () => { active = false; window.removeEventListener('load', refresh); resize.disconnect() }
   }, [])
 
   return <div ref={root} className="ag-landing sa v5">
@@ -81,7 +78,7 @@ export default function LandingPage() {
       <nav aria-label="Bagian halaman">
         <a href="#masalah" onClick={jump('masalah')}>Masalah</a><a href="#kenalan" onClick={jump('kenalan')}>Cara kerja</a><a href="#rawat" onClick={jump('rawat')}>Coba rawat</a><a href="#tanya" onClick={jump('tanya')}>Tanya mesin</a>
       </nav>
-      <div className="sa-nav-end"><ThemeToggle /><a className="sa-btn sa-btn-dark sa-nav-cta ag-simulator-link" href={simulatorHref} aria-label="Coba simulator"><span className="sa-xs-hide">Coba simulator</span><span className="sa-xs-show" aria-hidden="true">Simulator</span><ArrowRight aria-hidden="true" /></a></div>
+      <div className="sa-nav-end"><ThemeToggle /><a className="sa-btn sa-btn-dark sa-nav-cta ag-simulator-link" href="#statistik" aria-label="Buka Tane"><span className="sa-xs-hide">Buka Tane</span><span className="sa-xs-show" aria-hidden="true">Tane</span><ArrowRight aria-hidden="true" /></a></div>
     </header>
 
     <main id="landing-main" tabIndex={-1}>
@@ -103,11 +100,11 @@ export default function LandingPage() {
       logo={<BrandMark size={24} />}
       heading={'Rawat pot dengan *lebih tenang.*'}
       subheading="Semuanya berjalan di browsermu."
-      cta={{ label: 'Coba simulator', href: simulatorHref }}
-      tagline="Prototipe sensor tanah dan simulator perawatan."
+      cta={{ label: 'Buka Tane', href: '#statistik' }}
+      tagline="Sensor tanah dan jurnal perawatan tanaman."
       newsletter={false}
       columns={[
-        { title: 'Produk', links: [{ label: 'Simulator', href: simulatorHref }, { label: 'Hari ini', href: '#statistik' }, { label: 'Perangkat', href: '#perangkat' }, { label: 'Ekosistem', href: '#ekosistem' }] },
+        { title: 'Produk', links: [{ label: 'Hari ini', href: '#statistik' }, { label: 'Aktivitas', href: '#aktivitas' }, { label: 'Ekosistem', href: '#ekosistem' }] },
         { title: 'Halaman ini', links: [{ label: 'Masalah', href: '#masalah' }, { label: 'Cara kerja', href: '#kenalan' }, { label: 'Coba rawat', href: '#rawat' }, { label: 'Tanya mesin', href: '#tanya' }] },
         { title: 'Proyek', links: [{ label: 'Kode sumber', href: 'https://github.com/Maliq-dlt/Smart-Argo' }, { label: 'Kredit gambar', href: 'https://github.com/Maliq-dlt/Smart-Argo/blob/main/public/landing/CREDITS.md' }] },
       ]}

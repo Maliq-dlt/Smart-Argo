@@ -8,9 +8,9 @@ test('only the exact word "live" makes the live app; everything else is the demo
   for (const raw of ['demo', '', undefined, null, 'Live', 'LIVE', ' live', 'live ', 'production', 'true', 1, true, {}, []]) assert.equal(parseAppMode(raw), 'demo', String(raw))
 })
 
-test('live shows none of the stand-ins and the demo shows all of them', () => {
-  assert.deepEqual(featuresOf('live'), { guest: false, playground: false, simulatedWeather: false, demoGarden: false })
-  assert.deepEqual(featuresOf('demo'), { guest: true, playground: true, simulatedWeather: true, demoGarden: true })
+test('only demo offers guest practice; neither mode includes a scenario editor', () => {
+  assert.deepEqual(featuresOf('live'), { guest: false })
+  assert.deepEqual(featuresOf('demo'), { guest: true })
 })
 
 test('a build with no mode set is the demo', () => {

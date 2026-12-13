@@ -86,20 +86,6 @@
   --t-mark-brim: #e4f2c9;
 }
 
-/* Smooth theme crossfade (Appearance.kt: old view fades out over 420ms without flash) */
-:root[data-theme-fade=true]::view-transition-old(root) {
-  animation: tane-fade-out 420ms var(--t-ease-emph) forwards;
-  z-index: 2;
-}
-:root[data-theme-fade=true]::view-transition-new(root) {
-  animation: none;
-  z-index: 1;
-}
-@keyframes tane-fade-out {
-  from { opacity: 1; }
-  to { opacity: 0; }
-}
-
 /* BrandMark semantic fills */
 .tane-mark { display: inline-block; flex: none; user-select: none; }
 .tane-mark-hat { fill: var(--t-mark-hat); }
@@ -107,20 +93,6 @@
 .tane-mark-face { fill: var(--t-mark-face); }
 .tane-mark-eyes { fill: var(--t-mark-eyes); }
 .tane-mark-brim { stroke: var(--t-mark-brim); }
-
-/* Calm arrival without opacity:0 flash on menu switch */
-@keyframes tane-arrive {
-  from { opacity: 0.78; transform: translate3d(0, 6px, 0); }
-  to { opacity: 1; transform: translate3d(0, 0, 0); }
-}
-.tane-arrive {
-  animation: tane-arrive 240ms var(--t-ease-calm) both;
-}
-.tane-arrive-1 { animation-delay: 18ms; }
-.tane-arrive-2 { animation-delay: 36ms; }
-.tane-arrive-3 { animation-delay: 54ms; }
-.tane-arrive-4 { animation-delay: 72ms; }
-.tane-arrive-5 { animation-delay: 90ms; }
 
 /* ─── HIG Typography & Primitives ───────────────────────────────────────── */
 .tane-screen {
@@ -228,7 +200,6 @@
   transition: background 180ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
 }
 .tane-capsule:hover { background: color-mix(in srgb, var(--t-soft) 84%, var(--t-ink) 8%); }
-.tane-capsule:active { transform: scale(0.98); }
 .tane-capsule-sun svg { color: var(--t-sun); }
 
 .tane-chip {
@@ -257,9 +228,6 @@
 }
 .tane-card-interactive:hover {
   border-color: color-mix(in srgb, var(--t-tint) 36%, var(--t-separator));
-}
-.tane-card-interactive:active {
-  transform: scale(0.992);
 }
 
 .tane-section-head {
@@ -336,7 +304,6 @@ a.tane-cell:hover {
   font: 600 0.9375rem/1.2 var(--font-ui);
   transition: background-color 180ms var(--t-ease-calm), opacity 180ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
 }
-.tane-btn:active:not(:disabled) { transform: scale(0.98); }
 .tane-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .tane-btn-primary { background: var(--t-tint); color: var(--t-on-tint); }
 .tane-btn-primary:hover:not(:disabled) { background: color-mix(in srgb, var(--t-tint) 88%, var(--t-ink) 12%); }
@@ -423,7 +390,6 @@ a.tane-cell:hover {
 .tane-focus-card:hover {
   border-color: color-mix(in srgb, var(--t-tint) 38%, var(--t-separator));
 }
-.tane-focus-card:active { transform: scale(0.994); }
 .tane-focus-top {
   position: relative;
   display: grid;
@@ -554,7 +520,6 @@ a.tane-cell:hover {
   transition: border-color 220ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
 }
 .tane-pot-tile:hover { border-color: color-mix(in srgb, var(--t-tint) 36%, var(--t-separator)); }
-.tane-pot-tile:active { transform: scale(0.985); }
 .tane-pot-tile-stage {
   position: relative;
   height: 9rem;
@@ -649,7 +614,6 @@ a.tane-cell:hover {
   -webkit-backdrop-filter: blur(16px);
   transition: opacity 160ms var(--t-ease-calm);
 }
-.tane-glass-btn:active { opacity: 0.65; }
 .tane-glass-icon {
   width: 2.35rem;
   padding: 0;
@@ -950,7 +914,6 @@ a.tane-cell:hover {
   font-size: 0.875rem;
   line-height: 1.42;
   pointer-events: auto;
-  animation: tane-arrive 260ms var(--t-ease-emph) both;
 }
 .tane-speech-actions {
   display: flex;
@@ -984,7 +947,6 @@ a.tane-cell:hover {
   color: var(--t-ink);
   font-size: 0.9375rem;
   line-height: 1.42;
-  animation: tane-arrive 260ms var(--t-ease-emph) both;
 }
 .tane-chat-row[data-mine=true] .tane-chat-bubble {
   background: var(--t-tint);
@@ -1086,191 +1048,96 @@ a.tane-cell:hover {
   }
 }
 
-/* ─── Reduced motion: instant, calm, zero transitions ───────────────────── */
-@media (prefers-reduced-motion: reduce) {
-  .tane-arrive,
-  .tane-speech-popup,
-  .tane-chat-bubble {
-    animation: none !important;
-  }
-  .tane-seg-thumb,
-  .tane-sun-bar > span,
-  .tane-intro-dash,
-  .tane-mark {
-    transition: none !important;
-  }
-}
-
-/* ─── Ruang tanam (#simulasi) upgraded to Tane 2026 visual language ─────── */
-.page-simulation {
-  display: grid;
-  gap: 1.25rem;
-  padding-bottom: 4.5rem;
-}
-.tane-sim-header {
-  margin-bottom: 0.15rem;
-}
-.tane-sim-tools {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem;
-}
-.tane-sim-tools .pill-trigger,
-.tane-sim-tools .clock-settings-trigger {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.55rem;
-  background: var(--t-cell);
-  border: 1px solid var(--t-separator);
-  border-radius: 999px;
-  color: var(--t-ink);
-  min-height: 2.65rem;
-  padding: 0.25rem 0.9rem 0.25rem 0.35rem;
-  box-shadow: 0 2px 10px -4px rgb(24 33 27 / 0.08);
-  cursor: pointer;
-  transition: background-color 180ms var(--t-ease-calm), border-color 180ms var(--t-ease-calm);
-}
-.tane-sim-tools .pill-trigger:hover,
-.tane-sim-tools .clock-settings-trigger:hover {
-  background: var(--t-fill);
-}
-.tane-sim-tools .pill-trigger > span {
-  display: grid;
-  text-align: left;
-  line-height: 1.22;
-  min-width: 0;
-}
-.tane-sim-tools .pill-trigger strong {
-  font-weight: 600;
-  font-size: 0.85rem;
-  color: var(--t-ink);
-  white-space: nowrap;
-}
-.tane-sim-tools .pill-trigger small {
-  font-size: 0.72rem;
-  color: var(--t-ink-2);
-  white-space: nowrap;
-}
-.tane-sim-tools .pill-trigger .plant-mood {
-  width: 2.15rem;
-  height: 2.15rem;
-  border-width: 1px;
-  border-color: var(--t-separator);
-  background: var(--t-soft);
-  box-shadow: none;
-}
-.tane-sim-tools .pill-trigger .plant-mood svg {
-  width: 1.85rem;
-  height: auto;
-  margin-top: 0;
-}
-.tane-sim-tools .pill-caret {
-  width: 0.9rem;
-  height: 0.9rem;
-  color: var(--t-ink-2);
-  flex: none;
-}
-.page-simulation .studio {
-  display: grid;
-  gap: 1.15rem;
-}
-.page-simulation .studio-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.75rem;
-  padding: 0.6rem 0.75rem;
-  border-radius: 1.5rem;
-  background: var(--t-cell);
-  border: 1px solid var(--t-separator);
-}
-.page-simulation .mode-bar .segmented {
-  background: var(--t-fill);
-  border: 0;
-  border-radius: 999px;
-  padding: 0.2rem;
-}
-.page-simulation .setup-trigger {
-  border-radius: 999px;
-  background: var(--t-soft);
-  color: var(--t-on-soft);
-  border: 0;
-  font-weight: 600;
-  padding: 0 1.05rem;
-  min-height: 2.45rem;
-}
-.page-simulation .setup-trigger:hover { filter: brightness(0.96); }
-.page-simulation .panel,
-.page-simulation .studio-readings,
-.page-simulation .studio-trend,
-.page-simulation .journey-progress,
-.page-simulation .plant-stage-card {
-  background: var(--t-cell);
-  border: 1px solid var(--t-separator);
-  border-radius: 1.75rem;
-  box-shadow: 0 4px 18px -10px rgb(24 33 27 / 0.09);
-}
-.page-simulation .studio-readings {
-  padding: 1.25rem 1.35rem;
-}
-.page-simulation .studio-readings > header h2,
-.page-simulation .simulation-controls .panel-heading h2 {
-  font-family: var(--font-display);
-  font-weight: 420;
-  font-size: 1.3rem;
-  letter-spacing: -0.015em;
-  color: var(--t-ink);
-}
-.page-simulation .studio-reading {
-  background: var(--t-canvas);
-  border: 1px solid var(--t-separator);
-  border-radius: 1.25rem;
-  padding: 0.9rem 1rem;
-}
-.page-simulation .studio-reading strong {
-  font-family: var(--font-display);
-  font-weight: 420;
-  font-variant-numeric: tabular-nums;
-  color: var(--t-ink);
-}
-.page-simulation .studio-trend {
-  padding: 0.25rem 1.15rem;
-}
-.page-simulation .simulation-controls {
-  padding: 1.25rem 1.35rem;
-}
-.page-simulation .world-clock {
-  background: var(--t-canvas);
-  border: 1px solid var(--t-separator);
-  border-radius: 1.35rem;
-  padding: 1rem 1.15rem;
-}
-.page-simulation .world-clock strong {
-  font-family: var(--font-display);
-  font-weight: 420;
-  color: var(--t-ink);
-}
-.page-simulation .button {
-  border-radius: 999px;
-}
-.page-simulation .button.primary {
-  background: var(--t-tint);
-  color: var(--t-on-tint);
-  border-color: transparent;
-}
-.page-simulation .statistics-link {
-  justify-self: start;
-  background: var(--t-soft);
-  color: var(--t-on-soft);
-  border: 0;
-  font-weight: 600;
-  padding: 0.7rem 1.2rem;
-}
-
 /* Narrow / 320px safety */
 @media (max-width: 440px) {
   .tane-focus-top { grid-template-columns: minmax(0, 1fr) 7.75rem; }
   .tane-kpi-strip { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ─── 31b Laptop: pot stage (readings orbit the plant) ─────────────────── */
+.tane-stage-orbit { display: none; }
+@media (min-width: 70rem) {
+  .tane-detail-layout { grid-template-columns: minmax(0, 1.3fr) minmax(20rem, 1fr); }
+  .tane-sky-stage { min-height: 31rem; }
+  .tane-detail-plant-wrap { width: min(17rem, 38%); margin-top: 3rem; }
+  .tane-sky-topbar > :last-child { margin-left: auto; } /* the way back lives in the rail on a laptop */
+  .tane-stage-orbit { display: block; position: absolute; inset: 0; z-index: 3; margin: 0; padding: 0; list-style: none; pointer-events: none; }
+  .tane-stage-orbit > li { position: absolute; width: clamp(8.5rem, 24%, 11.5rem); pointer-events: auto; }
+  .tane-stage-orbit > li[data-at=nw] { left: 1.25rem; top: 28%; }
+  .tane-stage-orbit > li[data-at=sw] { left: 1.25rem; top: 52%; }
+  .tane-stage-orbit > li[data-at=ne] { right: 1.25rem; top: 28%; }
+  .tane-stage-orbit > li[data-at=se] { right: 1.25rem; top: 52%; }
+  .tane-stage-orbit > li > :is(button, div) { width: 100%; display: grid; grid-template-columns: 2rem minmax(0, 1fr); align-items: center; gap: .625rem; padding: .625rem .75rem; text-align: left;
+    border-radius: 1.125rem; border: 1px solid var(--t-bar-edge); background: var(--t-bar); color: var(--t-ink); font: inherit; backdrop-filter: blur(16px) saturate(1.3); -webkit-backdrop-filter: blur(16px) saturate(1.3);
+    box-shadow: 0 8px 24px rgb(0 0 0 / .08); transition: transform 220ms cubic-bezier(.22, 1, .36, 1), box-shadow 220ms cubic-bezier(.22, 1, .36, 1); }
+  .tane-stage-orbit > li > button { cursor: pointer; }
+  .tane-stage-orbit > li > button:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgb(0 0 0 / .12); }
+  .tane-stage-orbit > li > button:active { transform: scale(.98); transition-duration: 100ms; }
+  .tane-stage-orbit > li > :is(button, div) > svg { width: 2rem; height: 2rem; padding: .45rem; border-radius: 50%; background: var(--t-fill); color: var(--t-tint); }
+  .tane-stage-orbit span { display: grid; min-width: 0; }
+  .tane-stage-orbit small { font-size: .75rem; color: var(--t-secondary); }
+  .tane-stage-orbit b { font-weight: 600; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
+  .tane-stage-orbit em { font-style: normal; font-size: .75rem; color: var(--t-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* A thin line from each chip toward the plant, so the readings read as belonging to it. */
+  .tane-stage-orbit > li::after { content: ''; position: absolute; top: 50%; width: 1.5rem; height: 1px; background: var(--t-bar-edge); }
+  .tane-stage-orbit > li[data-at$=w]::after { left: 100%; }
+  .tane-stage-orbit > li[data-at$=e]::after { right: 100%; }
+}
+@media (min-width: 70rem) and (prefers-reduced-motion: reduce) { .tane-stage-orbit > li > :is(button, div) { transition: none; } }
+
+/* ─── 31c Setahun merawat ─────────────────────────────────────────────── */
+.tane-year { display: grid; gap: .75rem; }
+.tane-year-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.tane-year-head .tane-segmented { width: 11rem; }
+.tane-year-canvas { width: 100%; height: clamp(6rem, 20vw, 13rem); display: block; touch-action: pan-y; }
+
+/* ─── 31e Dompet: hero like Android section 30, wide layout on laptops ─────────── */
+.tane-wallet-hero { position: relative; display: grid; gap: .75rem; }
+.tane-wallet-token { display: flex; align-items: center; gap: .625rem; }
+.tane-wallet-token > div { flex: 1; min-width: 0; }
+.tane-wallet-coin { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: color-mix(in srgb, var(--t-sun) 16%, transparent); color: var(--t-sun); }
+.tane-wallet-balance { display: flex; align-items: baseline; gap: .5rem; }
+.tane-wallet-amount { font-family: var(--font-display, 'Fraunces'); font-variation-settings: 'SOFT' 100; font-weight: 420; font-size: clamp(2.6rem, 5vw, 3.4rem); line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--t-ink);
+  animation: tane-count-in 150ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes tane-count-in { from { transform: translateY(4px); opacity: .5; } }
+.tane-balance-chart { display: grid; gap: .375rem; }
+.tane-balance-plot { position: relative; height: 6rem; }
+.tane-balance-plot svg { display: block; width: 100%; height: 100%; overflow: visible; touch-action: pan-y; cursor: crosshair; }
+.tane-balance-line { fill: none; stroke: var(--t-tint); stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
+.tane-balance-area { fill: color-mix(in srgb, var(--t-tint) 12%, transparent); }
+.tane-balance-rule { stroke: var(--t-separator); stroke-width: 1; }
+.tane-balance-dot { position: absolute; width: .625rem; height: .625rem; margin: -.3125rem 0 0 -.3125rem; border-radius: 50%; background: var(--t-tint); box-shadow: 0 0 0 3px var(--t-cell); pointer-events: none; }
+.tane-wallet-actions { display: flex; justify-content: space-evenly; gap: .5rem; margin-top: .5rem; }
+.tane-wallet-actions > button { display: grid; justify-items: center; gap: .375rem; min-width: 4rem; padding: .25rem; border: 0; border-radius: 1rem; background: none; color: var(--t-secondary); font: 500 .75rem/1.2 var(--font-ui); cursor: pointer; }
+.tane-wallet-actions > button > span { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: 50%; background: var(--t-fill); color: var(--t-ink);
+  transition: background-color 220ms cubic-bezier(.22, 1, .36, 1), color 220ms cubic-bezier(.22, 1, .36, 1), transform 100ms cubic-bezier(.22, 1, .36, 1); }
+.tane-wallet-actions > button:hover > span { background: color-mix(in srgb, var(--t-tint) 14%, var(--t-fill)); }
+.tane-wallet-actions > button:active > span { transform: scale(.96); }
+.tane-wallet-actions > button[aria-selected=true] { color: var(--t-ink); }
+.tane-wallet-actions > button[aria-selected=true] > span { background: var(--t-tint); color: var(--t-on-tint); }
+.tane-sinar-drop { position: absolute; left: 0; top: 0; width: .45rem; height: .45rem; margin: -.225rem 0 0 -.225rem; border-radius: 50%; background: var(--t-sun);
+  box-shadow: 0 0 0 .3rem color-mix(in srgb, var(--t-sun) 22%, transparent); pointer-events: none; opacity: 0; z-index: 2; }
+.tane-ledger { display: grid; gap: .875rem; }
+.tane-ledger h3 { margin: 0 0 .125rem; font: 600 .8rem/1.2 var(--font-ui); color: var(--t-secondary); }
+.tane-ledger ul { margin: 0; padding: 0; list-style: none; }
+.tane-ledger li { display: flex; justify-content: space-between; gap: 1rem; padding: .5rem 0; border-top: 1px solid var(--t-separator); }
+.tane-ledger li:first-child { border-top: 0; }
+.tane-ledger b { font-variant-numeric: tabular-nums; font-weight: 600; }
+.tane-ledger b[data-in=true] { color: var(--t-tint); }
+.tane-wallet-wide { display: grid; gap: 1rem; }
+@media (min-width: 70rem) {
+  .tane-wallet-wide { grid-template-columns: minmax(22rem, 1fr) minmax(0, 1.35fr); align-items: start; }
+  .tane-wallet-wide > :first-child { position: sticky; top: 1.5rem; }
+}
+@media (prefers-reduced-motion: reduce) { .tane-wallet-amount { animation: none; } .tane-wallet-actions > button > span { transition: none; } }
+html[data-still=true] .tane-wallet-amount { animation: none; }
+
+/* 31e · sensor traces arrive like a peak chart: line draws, area follows, dot lands on the latest reading. */
+.tane-trace-line { stroke-dasharray: 1; animation: tane-trace-draw 700ms cubic-bezier(.22, 1, .36, 1) both; }
+.tane-trace-area { animation: tane-trace-fill 500ms 200ms cubic-bezier(.22, 1, .36, 1) both; }
+.tane-trace-dot { transform-box: fill-box; transform-origin: center; animation: tane-trace-land 300ms 600ms cubic-bezier(.22, 1, .36, 1) both; }
+@keyframes tane-trace-draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+@keyframes tane-trace-fill { from { opacity: 0; } }
+@keyframes tane-trace-land { from { opacity: 0; transform: scale(.6); } }
+@media (prefers-reduced-motion: reduce) { .tane-trace-line, .tane-trace-area, .tane-trace-dot { animation: none; } }
+html[data-still=true] :is(.tane-trace-line, .tane-trace-area, .tane-trace-dot) { animation: none; }

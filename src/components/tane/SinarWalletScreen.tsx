@@ -16,7 +16,9 @@ import {
 import { parseRewardWorkspace, type RewardWorkspace } from '../../lib/productRewardClient'
 import { parseEnergyWorkspace, type EnergyWorkspace } from '../../lib/productEnergyClient'
 import type { ProductAccountClient } from '../../lib/productAccountClient'
-import { RollingCount, TaneSegmented } from './TaneCharts'
+import { RollingCount } from './TaneCharts'
+import WalletHero from './WalletHero'
+import { sampleLedger, type LedgerEntry } from '../../lib/walletHistory'
 import ProductRewards from '../ProductRewards'
 import ProductEnergy from '../ProductEnergy'
 import ProductRewardCases from '../ProductRewardCases'
@@ -278,6 +280,37 @@ function OnChainPlanCard() {
   )
 }
 
+/** Riwayat: every Sinar in and out, grouped by day, newest first (Android wallet section 3). */
+function LedgerList({ ledger }: { ledger: LedgerEntry[] }) {
+  const days = useMemo(() => {
+    const map = new Map<string, LedgerEntry[]>()
+    for (const e of ledger) {
+      const key = new Date(e.at).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })
+      map.set(key, [...(map.get(key) ?? []), e])
+    }
+    return [...map]
+  }, [ledger])
+  return (
+    <section className="tane-card tane-ledger tane-arrive tane-arrive-2" aria-label={`Riwayat ${SINAR.NAME}`}>
+      <h2 className="tane-headline" style={{ margin: 0 }}>Riwayat {SINAR.NAME}</h2>
+      {!days.length && <p className="tane-footnote" style={{ margin: 0 }}>Belum ada {SINAR.NAME} yang masuk atau keluar.</p>}
+      {days.map(([day, entries]) => (
+        <div key={day}>
+          <h3>{day}</h3>
+          <ul>
+            {entries.map(e => (
+              <li key={e.id}>
+                <span>{e.note || (e.points > 0 ? 'Masuk' : 'Keluar')}</span>
+                <b data-in={e.points > 0}>{e.points > 0 ? '+' : '−'}{grouped(Math.abs(e.points))} {SINAR.NAME}</b>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  )
+}
+
 function summaryFromWorkspaces(reward: RewardWorkspace | null, energy: EnergyWorkspace | null): EnergySummary | null {
   if (!reward && !energy) return null
   const today = new Date()
@@ -320,14 +353,15 @@ export default function SinarWalletScreen({
   signedIn: boolean
   onBack: () => void
 }) {
-  const [section, setSection] = useState(0)
   const [rewardData, setRewardData] = useState<RewardWorkspace | null>(null)
   const [energyData, setEnergyData] = useState<EnergyWorkspace | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [rev, setRev] = useState(0)
 
-  const demo = !signedIn || !client
+  const demo = !signedIn
+  // Practice opens on Riwayat (there is nothing to exchange); an account on Tukar, as on Android.
+  const [section, setSection] = useState(signedIn ? 0 : 3)
   const sample = useMemo(() => sampleWallet(new Date()), [])
 
   useEffect(() => {
@@ -355,14 +389,17 @@ export default function SinarWalletScreen({
   const liveSummary = useMemo(() => summaryFromWorkspaces(rewardData, energyData), [rewardData, energyData])
 
   const heroBalance = demo ? sample.balance : liveBalance
+  const ledger = useMemo<LedgerEntry[]>(() => demo
+    ? sampleLedger(Date.now(), sample.summary.days.map(d => d.creditedPoints))
+    : (rewardData?.ledger ?? []).map(e => ({ id: e.id, points: e.signed_points, note: e.note, at: Date.parse(e.created_at) })).sort((a, b) => b.at - a.at),
+  [demo, sample, rewardData])
   const heroSummary = demo ? sample.summary : liveSummary
-  const today = heroSummary?.days[heroSummary.days.length - 1]
 
   return (
     <div className="tane-screen">
       <header className="tane-header">
         <div className="tane-header-left">
-          <button type="button" className="tane-btn tane-btn-plain" onClick={onBack} style={{ paddingLeft: 0 }}>
+          <button type="button" className="tane-btn tane-btn-plain tane-phone-only" onClick={onBack} style={{ paddingLeft: 0 }}>
             <ArrowLeft size={18} aria-hidden="true" />Kembali
           </button>
           <h1 className="tane-large-title">Dompet {SINAR.NAME}</h1>
@@ -376,79 +413,27 @@ export default function SinarWalletScreen({
 
       {error && <div className="error-banner" role="alert"><span>{error}</span></div>}
 
-      {/* Wallet Hero */}
-      <section className="tane-card tane-arrive">
-        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.75rem', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.6rem' }}>
-            <RollingCount value={heroBalance?.available ?? null} className="tane-rolling-num" />
-            <span className="tane-title3" style={{ color: 'var(--t-secondary)' }}>{SINAR.NAME}</span>
-          </div>
-          {demo && <span className="tane-capsule">Contoh</span>}
-        </div>
-        {heroBalance && !heroBalance.active && (
-          <p className="tane-footnote" style={{ marginTop: '0.35rem' }}>Program belum aktif di akun ini.</p>
-        )}
-        {heroBalance && heroBalance.reserved > 0 && (
-          <p className="tane-footnote" style={{ marginTop: '0.35rem' }}>
-            {grouped(heroBalance.reserved)} ditahan untuk penukaran
-          </p>
-        )}
-        {today && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', marginTop: '1rem' }}>
-            <Sun size={18} style={{ color: 'var(--t-sun)' }} aria-hidden="true" />
-            <span className="tane-subhead" style={{ color: 'var(--t-ink)' }}>
-              {today.windows === 0
-                ? 'Panel belum terbaca hari ini'
-                : `Panel hari ini ${wh(today.solarWh)} · +${grouped(today.creditedPoints)} ${SINAR.NAME}`}
-            </span>
-          </div>
-        )}
-        {heroSummary?.policy && (
-          <>
-            <div className="tane-sun-bar">
-              <span style={{ width: `${Math.round(nextSinarShare(heroSummary.policy) * 100)}%` }} />
+      <div className="tane-wallet-wide">
+        <WalletHero balance={heroBalance} summary={heroSummary} sample={demo} ledger={ledger} section={section} onSection={setSection} withAppeal={!demo} />
+        <div style={{ display: 'grid', gap: '1rem', minWidth: 0 }}>
+          {section === 3 && <LedgerList ledger={ledger} />}
+          {section === 1 && heroSummary && (
+            <div className="tane-wallet-grid">
+              <EnergyWeekChart summary={heroSummary} />
+              {heroSummary.policy && <HalvingStepsChart policy={heroSummary.policy} />}
             </div>
-            <p className="tane-footnote" style={{ marginTop: '0.4rem' }}>
-              {wh(heroSummary.policy.effectiveWh - heroSummary.policy.remainderWh)} lagi menuju 1 {SINAR.NAME} berikutnya
+          )}
+          {section === 1 && !demo && <ProductEnergy client={client!} onSessionExpired={() => { location.hash = '#masuk' }} />}
+          {section === 0 && !demo && <ProductRewards client={client!} onSessionExpired={() => { location.hash = '#masuk' }} />}
+          {section === 0 && <OnChainPlanCard />}
+          {section === 2 && !demo && <ProductRewardCases client={client!} onSessionExpired={() => { location.hash = '#masuk' }} />}
+          {demo && (
+            <p className="tane-footnote" style={{ padding: '0 0.25rem', margin: 0 }}>
+              Contoh tampilan. Masuk ke akun agar panel Anda sendiri menghasilkan {SINAR.NAME}; latihan tidak menghasilkan {SINAR.NAME}.
             </p>
-          </>
-        )}
-      </section>
-
-      {demo ? (
-        <>
-          <div className="tane-wallet-grid">
-            <EnergyWeekChart summary={sample.summary} />
-            {sample.summary.policy && <HalvingStepsChart policy={sample.summary.policy} />}
-          </div>
-          <OnChainPlanCard />
-          <p className="tane-footnote" style={{ padding: '0 0.25rem' }}>
-            Contoh tampilan. Masuk ke akun agar panel Anda sendiri menghasilkan {SINAR.NAME}; latihan tidak menghasilkan {SINAR.NAME}.
-          </p>
-        </>
-      ) : (
-        <>
-          <div style={{ maxWidth: '28rem' }}>
-            <TaneSegmented options={['Tukar', 'Energi', 'Banding']} index={section} onChange={setSection} label="Bagian dompet Sinar" />
-          </div>
-          {section === 0 && (
-            <div style={{ display: 'grid', gap: '1rem' }}>
-              <ProductRewards client={client!} onSessionExpired={() => { location.hash = '#masuk' }} />
-              <OnChainPlanCard />
-            </div>
           )}
-          {section === 1 && (
-            <div style={{ display: 'grid', gap: '1rem' }}>
-              <div className="tane-wallet-grid">
-                {heroSummary && <EnergyWeekChart summary={heroSummary} />}
-                {heroSummary?.policy && <HalvingStepsChart policy={heroSummary.policy} />}
-              </div>
-              <ProductEnergy client={client!} onSessionExpired={() => { location.hash = '#masuk' }} />
-            </div>
-          )}
-          {section === 2 && <ProductRewardCases client={client!} onSessionExpired={() => { location.hash = '#masuk' }} />}
-        </>
-      )}
+        </div>
+      </div>
     </div>
   )
 }

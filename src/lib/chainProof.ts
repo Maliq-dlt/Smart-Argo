@@ -1,4 +1,4 @@
-/* Record proof on a public test network (UC-12, UC-13, UC-17; docs/diagram/03-alur-demo-ai-blockchain.mmd).
+/* Record proof on a public test network (docs/diagram/v2/15-bukti-dan-outbox.mmd).
  * The record is frozen as exact UTF-8 bytes and hashed with SHA-256. The user's own wallet sends a zero-value
  * transaction to their own address whose data is a 4-byte tag plus that hash; nothing else leaves the browser.
  * Chain ID, transaction hash, block and receipt status live in a separate proof file, because adding them to the

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
   BatteryFull,
@@ -9,7 +9,6 @@ import {
   Flask,
   Info,
   PencilSimple,
-  Plant,
   Pulse,
   Sparkle,
   Thermometer,
@@ -23,7 +22,7 @@ import {
   formatDayTime,
   formatValue,
   highlights,
-  moistureWord,
+  potMoistureWord,
   phWord,
   plottedReadings,
   potFactsFromPot,
@@ -61,16 +60,18 @@ export interface PlantDetailScreenProps {
   allPots: TanePot[]
   readings: TaneReading[]
   careEntries: TaneCareEntry[]
-  playground: boolean
   pendingUndoWater: boolean
   onBack: () => void
   onSelectPot: (pot: TanePot) => void
   onRenamePot: (pot: TanePot, nextName: string) => void
-  onLogWater: (pot: TanePot, amountMl: number, note: string) => void
+  onLogWater: (pot: TanePot, amountMl: number, note: string) => Promise<string>
   onUndoWater: () => void
-  onSimulateNext?: (pot: TanePot) => void
+  onSwitchPlant?: () => void
   onAskMascot: (question?: string) => void
   onOpenActivity: () => void
+  /** Keyboard W / palette asked to log watering: open the sheet once, then tell the shell. */
+  openWater?: boolean
+  onWaterOpened?: () => void
 }
 
 /**
@@ -82,20 +83,22 @@ export default function PlantDetailScreen({
   allPots,
   readings,
   careEntries,
-  playground,
   pendingUndoWater,
   onBack,
   onSelectPot,
   onRenamePot,
   onLogWater,
   onUndoWater,
-  onSimulateNext,
+  onSwitchPlant,
   onAskMascot,
   onOpenActivity,
+  openWater,
+  onWaterOpened,
 }: PlantDetailScreenProps) {
   const [range, setRange] = useState<HistoryRange>('day')
   const [scrubDay, setScrubDay] = useState<number | null>(null)
   const [waterOpen, setWaterOpen] = useState(false)
+  useEffect(() => { if (openWater) { setWaterOpen(true); onWaterOpened?.() } }, [openWater, onWaterOpened])
   const [waterPresetIdx, setWaterPresetIdx] = useState(1)
   const [customMl, setCustomMl] = useState('')
   const [waterNote, setWaterNote] = useState('')
@@ -114,7 +117,8 @@ export default function PlantDetailScreen({
   const todayDay = Math.max(0, Math.min(maxDay, pot.day ?? 30))
   const shownDay = scrubDay ?? todayDay
 
-  const nowHour = new Date().getHours()
+  const localHour = pot.forecast?.at.match(/T([01]\d|2[0-3]):/)?.[1]
+  const nowHour = localHour ? Number(localHour) : new Date().getHours()
   const sky = skyFor(nowHour, pot.weather, pot.outdoor)
   const skyLight = SKY_SPEC[sky].light
 
@@ -142,10 +146,18 @@ export default function PlantDetailScreen({
   const validCount = useMemo(() => readings.filter(r => r.quality === 'ok').length, [readings])
   const errorCount = useMemo(() => readings.filter(r => r.quality === 'error').length, [readings])
 
-  const submitWater = () => {
+  const [waterError, setWaterError] = useState('')
+  const [saving, setSaving] = useState(false)
+  const submitWater = async () => {
     const parsed = Number(customMl)
-    const ml = Number.isFinite(parsed) && parsed >= 20 && parsed <= 5000 ? Math.round(parsed) : WATER_PRESETS[waterPresetIdx].ml
-    onLogWater(pot, ml, waterNote.trim())
+    if (customMl && (!Number.isInteger(parsed) || parsed < 20 || parsed > 5000)) {
+      setWaterError('Isi volume air antara 20 dan 5.000 mL.'); return
+    }
+    setSaving(true)
+    const error = await onLogWater(pot, customMl ? parsed : WATER_PRESETS[waterPresetIdx].ml, waterNote.trim())
+    setSaving(false)
+    setWaterError(error)
+    if (error) return
     setWaterOpen(false)
     setCustomMl('')
     setWaterNote('')
@@ -166,7 +178,7 @@ export default function PlantDetailScreen({
     <div className="tane-screen" aria-label={`Rincian ${pot.name}`}>
       {/* Quick pot switcher when multiple pots exist */}
       {allPots.length > 1 && (
-        <div style={{ display: 'flex', gap: '0.45rem', overflowX: 'auto', paddingBottom: '0.2rem' }} role="navigation" aria-label="Pindah pot">
+        <div className="tane-phone-only" style={{ display: 'flex', gap: '0.45rem', overflowX: 'auto', paddingBottom: '0.2rem' }} role="navigation" aria-label="Pindah pot">
           {allPots.map(p => (
             <button
               key={p.id}
@@ -188,11 +200,11 @@ export default function PlantDetailScreen({
           <section className="tane-sky-stage tane-arrive">
             <SkyBackdrop sky={sky} condition={pot.weather} />
             <div className="tane-sky-topbar">
-              <button type="button" className="tane-glass-btn" onClick={onBack}>
+              <button type="button" className="tane-glass-btn tane-phone-only" onClick={onBack}>
                 <ArrowLeft size={16} weight="bold" aria-hidden="true" />
                 <span>Hari ini</span>
               </button>
-              <button
+              {pot.demo && <button
                 type="button"
                 className="tane-glass-btn tane-glass-icon"
                 aria-label="Ubah nama pot"
@@ -200,7 +212,7 @@ export default function PlantDetailScreen({
                 onClick={() => { setRenameDraft(pot.name); setRenameOpen(true) }}
               >
                 <PencilSimple size={16} weight="bold" aria-hidden="true" />
-              </button>
+              </button>}
             </div>
 
             <div className="tane-detail-plant-wrap">
@@ -209,14 +221,42 @@ export default function PlantDetailScreen({
                 day={shownDay}
                 moisture={pot.moisture}
                 dryness={drynessOf(pot, ref)}
-                breeze
                 brushable
                 lightTint={skyLight}
                 label={`Ilustrasi ${pot.name} hari ke-${shownDay}`}
               />
             </div>
 
-            {pot.outdoor && pot.weather && <WeatherPill condition={pot.weather} tempC={pot.temperature} />}
+            {/* Laptop stage (31b, after Aerix): the readings float around the plant instead of a list below it. Same values
+                and taps as the Kondisi list, which the phone keeps; on a laptop that list is hidden so nothing is said twice. */}
+            <ul className="tane-stage-orbit" aria-label="Bacaan sensor">
+              <li data-at="nw" className="tane-arrive tane-arrive-1">
+                <button type="button" onClick={() => setChartSensor('temperature')}>
+                  <Thermometer size={16} weight="bold" aria-hidden="true" />
+                  <span><small>Suhu tanah</small><b>{pot.temperature !== null ? valueWithUnit('temperature', pot.temperature) : '—'}</b><em>{tempWord?.text ?? 'Belum terbaca'}</em></span>
+                </button>
+              </li>
+              <li data-at="sw" className="tane-arrive tane-arrive-2">
+                <button type="button" onClick={() => setChartSensor('ph')}>
+                  <Flask size={16} weight="bold" aria-hidden="true" />
+                  <span><small>pH tanah</small><b>{pot.ph !== null ? formatValue('ph', pot.ph) : '—'}</b><em>{phW?.text ?? 'Belum diukur'}</em></span>
+                </button>
+              </li>
+              <li data-at="ne" className="tane-arrive tane-arrive-2">
+                <div>
+                  <BatteryIcon size={16} weight="bold" aria-hidden="true" />
+                  <span><small>Baterai</small><b>{batteryLabel}</b><em>{pot.demo ? 'Perangkat latihan' : 'Daya unit sensor'}</em></span>
+                </div>
+              </li>
+              <li data-at="se" className="tane-arrive tane-arrive-3">
+                <button type="button" onClick={() => setDiagOpen(true)}>
+                  <Pulse size={16} weight="bold" aria-hidden="true" />
+                  <span><small>Sensor</small><b>{validCount} sampel</b><em>{errorCount > 0 ? `${errorCount} gangguan` : 'Semua valid'}</em></span>
+                </button>
+              </li>
+            </ul>
+
+            {pot.outdoor && pot.weather && <WeatherPill condition={pot.weather} tempC={pot.forecast?.tempC} at={pot.forecast?.at} night={sky === 'night'} />}
           </section>
 
           {/* Identity + Hero moisture reading */}
@@ -234,7 +274,7 @@ export default function PlantDetailScreen({
             <RollingPercent value={pot.moisture} />
             <p className="tane-focus-sentence" style={{ margin: '0.15rem 0 0' }}>{sentence}</p>
             <p className="tane-footnote" style={{ margin: 0 }}>
-              {pot.measuredAt ? (pot.demo ? 'Contoh bacaan sensor' : `Diukur ${relativeTimeLabel(pot.measuredAt)}`) : 'Belum ada bacaan sensor'}
+              {pot.measuredAt ? (pot.demo ? 'Contoh bacaan sensor' : `Diukur ${relativeTimeLabel(pot.measuredAt)}`) : pot.moisture !== null ? 'Waktu belum tersedia' : 'Belum ada bacaan sensor'}
               {tip ? ` · ${tip}` : ''}
             </p>
           </section>
@@ -293,19 +333,13 @@ export default function PlantDetailScreen({
                 </button>
               </div>
 
-              {pot.demo && onSimulateNext && (
-                <div style={{ paddingTop: '0.5rem', marginTop: '0.25rem', borderTop: needsAction ? '1px solid rgba(255,255,255,0.22)' : '1px solid var(--t-separator)' }}>
-                  <button type="button" className="tane-btn tane-btn-plain tane-action-link" onClick={() => onSimulateNext(pot)} style={{ paddingLeft: 0, minHeight: '2rem', fontSize: '0.85rem' }}>
-                    Simulasikan bacaan berikutnya →
-                  </button>
-                </div>
-              )}
             </section>
           )}
         </div>
 
         {/* Right Scrollable Analytics Column */}
         <div style={{ display: 'grid', gap: '1.15rem' }}>
+          {onSwitchPlant && <button type="button" className="tane-btn tane-btn-tinted" onClick={onSwitchPlant}>Ganti tanaman</button>}
           {/* Sorotan (Highlights.kt) */}
           {insightLines.length > 0 && (
             <section className="tane-arrive tane-arrive-2" aria-label="Sorotan">
@@ -334,7 +368,7 @@ export default function PlantDetailScreen({
           </section>
 
           {/* Kondisi (Apple Health grouped list) */}
-          <section className="tane-arrive tane-arrive-3" aria-label="Kondisi sensor">
+          <section className="tane-arrive tane-arrive-3 tane-phone-only" aria-label="Kondisi sensor">
             <div className="tane-section-head">
               <h2 className="tane-title3" style={{ margin: 0 }}>Kondisi</h2>
             </div>
@@ -432,19 +466,6 @@ export default function PlantDetailScreen({
               </p>
             </div>
           </section>
-
-          {playground && (
-            <div className="tane-group">
-              <a className="tane-cell" href="#simulasi">
-                <span className="tane-glyph" style={{ background: 'var(--t-tint)' }}><Plant size={16} aria-hidden="true" /></span>
-                <span className="tane-cell-body">
-                  <span className="tane-cell-title">Buka Ruang tanam</span>
-                  <span className="tane-cell-sub">Ubah skenario, profil acuan, dan uji gangguan sensor</span>
-                </span>
-                <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-              </a>
-            </div>
-          )}
         </div>
       </div>
 
@@ -452,6 +473,7 @@ export default function PlantDetailScreen({
       <Dialog open={waterOpen} onOpenChange={setWaterOpen}>
         <DialogContent style={{ maxWidth: '27rem', borderRadius: '1.5rem' }}>
           <DialogTitle className="tane-title3">Catat siram · {pot.name}</DialogTitle>
+          {waterError && <p role="alert">{waterError}</p>}
           <DialogDescription className="tane-footnote">
             Pilih perkiraan volume air yang disiramkan agar Ritsu mencatat respons kelembapan tanah.
           </DialogDescription>
@@ -485,7 +507,7 @@ export default function PlantDetailScreen({
             </label>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem' }}>
               <button type="button" className="tane-btn tane-btn-plain" onClick={() => setWaterOpen(false)}>Batal</button>
-              <button type="button" className="tane-btn tane-btn-primary" onClick={submitWater}>
+              <button type="button" className="tane-btn tane-btn-primary" disabled={saving} onClick={submitWater}>
                 <Drop size={16} weight="fill" aria-hidden="true" />Simpan siram
               </button>
             </div>
@@ -590,7 +612,7 @@ export default function PlantDetailScreen({
           <div className="tane-group" style={{ marginTop: '0.65rem' }}>
             <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Total bacaan valid</span></span><span className="tane-cell-value">{validCount}</span></div>
             <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Gangguan / tidak valid</span></span><span className="tane-cell-value">{errorCount}</span></div>
-            <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Status kelembapan</span></span><span className="tane-cell-value">{moistureWord(pot.moisture, ref)?.text ?? '—'}</span></div>
+            <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Status kelembapan</span></span><span className="tane-cell-value">{potMoistureWord(pot, ref)?.text ?? '—'}</span></div>
             <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Baterai</span></span><span className="tane-cell-value">{batteryLabel}</span></div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.75rem' }}>

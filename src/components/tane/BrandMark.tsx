@@ -1,3 +1,4 @@
+import { prefersStill } from '../../lib/motionPreference'
 import { useRef, useState } from 'react'
 
 /** Exact geometry from android/tools/brand_icon.py (BrandMark.kt): Nagi peeking under his caping. */
@@ -33,7 +34,7 @@ export default function BrandMark({
 
   const handleClick = () => {
     onTap?.()
-    if (!playful || moved.current || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!playful || moved.current || prefersStill()) return
     setTilt(-16)
     if (timer.current) window.clearTimeout(timer.current)
     timer.current = window.setTimeout(() => setTilt(0), 220)
@@ -57,7 +58,7 @@ export default function BrandMark({
       onClick={handleClick}
       onKeyDown={e => { if ((playful || onTap) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); handleClick() } }}
       onPointerDown={e => {
-        if (!playful || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+        if (!playful || prefersStill()) return
         e.currentTarget.setPointerCapture(e.pointerId)
         dragStart.current = { x: e.clientX, y: e.clientY }
         moved.current = false

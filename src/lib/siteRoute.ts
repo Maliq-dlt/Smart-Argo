@@ -1,4 +1,8 @@
-export const isSimulatorHash = (hash: string) => ['#statistik', '#tanaman', '#aktivitas', '#dompet', '#perkenalan', '#simulasi', '#bandingkan', '#perangkat', '#terminal', '#ekosistem', '#masuk', '#profil', '#hapus-akun', '#pengaturan-peringatan'].includes(hash)
+const retiredTools = new Set(['#simulasi', '#bandingkan', '#perangkat', '#terminal'])
+export const canonicalHash = (hash: string) => retiredTools.has(hash) ? '#statistik' : hash
+export const isSimulatorHash = (hash: string) => [
+  '#statistik', '#tanaman', '#aktivitas', '#dompet', '#perkenalan', '#ekosistem', '#masuk', '#profil', '#hapus-akun', '#pengaturan-peringatan',
+].includes(canonicalHash(hash))
 
 export interface EntryState {
   configured: boolean; ready: boolean; signedIn: boolean; guest: boolean; hash: string

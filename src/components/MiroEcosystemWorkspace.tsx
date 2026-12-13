@@ -1,4 +1,4 @@
-import { ArrowUpRight, ArrowsClockwise, BookBookmark, Check, LinkSimple, Medal, Plant, Plus, QrCode, Robot, ShieldCheck, Sun, Warning } from '@phosphor-icons/react'
+import { ArrowsClockwise, BookBookmark, Check, LinkSimple, Medal, Plant, Plus, QrCode, Robot, ShieldCheck, Sun, Warning } from '@phosphor-icons/react'
 import ProductTelemetry from './ProductTelemetry'
 import ProductUnits from './ProductUnits'
 import ProductRewardCases from './ProductRewardCases'
@@ -10,7 +10,7 @@ import ProductQrCode from './ProductQrCode'
 import QrScanner from './QrScanner'
 import { SelectField } from './ui/select'
 import { useEffect, useState } from 'react'
-import type { PotCase, Profile } from '../lib/agronomyEngine'
+import { loadScenario } from '../lib/gardenSessions'
 import {
   type EcosystemState,
   type MascotState,
@@ -70,13 +70,8 @@ function MascotAvatar({ state }: { state: MascotState }) {
   )
 }
 
-export default function MiroEcosystemWorkspace({
-  activePotCase,
-  onApplyProfileVersion,
-}: {
-  activePotCase: PotCase
-  onApplyProfileVersion: (profile: Profile, label: string) => void
-}) {
+export default function MiroEcosystemWorkspace() {
+  const [activePotCase] = useState(() => loadScenario(0).data)
   const [eco, setEco] = useState<EcosystemState>(() =>
     readEcosystemState(window.localStorage, activePotCase.profile)
   )
@@ -610,7 +605,7 @@ export default function MiroEcosystemWorkspace({
                 className="button primary"
                 onClick={() => {
                   try {
-                    const testCase: PotCase =
+                    const testCase =
                       aiMode === 'stale_contradiction'
                         ? { ...activePotCase, now_h: activePotCase.now_h + 1 }
                         : activePotCase
@@ -1059,16 +1054,6 @@ export default function MiroEcosystemWorkspace({
                         Media: {ver.parametersAndScope.media} · Ambang panas: {ver.parametersAndScope.hot_c} °C
                       </small>
                     </div>
-                    <button
-                      type="button"
-                      className="button"
-                      onClick={() => {
-                        onApplyProfileVersion(ver.parametersAndScope, `v${ver.version} (${ver.evidenceLevel})`)
-                        notifyOk(`Profil v${ver.version} diterapkan ke simulator.`)
-                      }}
-                    >
-                      Pakai di Simulator <ArrowUpRight />
-                    </button>
                   </li>
                 ))}
               </ul>

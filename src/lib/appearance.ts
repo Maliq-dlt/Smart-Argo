@@ -25,25 +25,14 @@ export function resolvedTheme(choice: AppearanceChoice): 'light' | 'dark' {
   return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
-export function applyAppearance(choice: AppearanceChoice, smooth = true) {
-  const next = resolvedTheme(choice)
-  const commit = () => {
-    document.documentElement.dataset.theme = next
-    try {
-      localStorage.setItem(APPEARANCE_KEY, choice)
-      if (choice === 'auto') localStorage.removeItem(THEME_KEY)
-      else localStorage.setItem(THEME_KEY, choice)
-    } catch { /* ignore */ }
-    listeners.forEach(fn => fn())
-  }
-  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
-  if (!smooth || reduced || typeof document.startViewTransition !== 'function') {
-    commit()
-    return
-  }
-  document.documentElement.dataset.themeFade = 'true'
-  const tr = document.startViewTransition(commit)
-  tr.finished.finally(() => { delete document.documentElement.dataset.themeFade })
+export function applyAppearance(choice: AppearanceChoice) {
+  document.documentElement.dataset.theme = resolvedTheme(choice)
+  try {
+    localStorage.setItem(APPEARANCE_KEY, choice)
+    if (choice === 'auto') localStorage.removeItem(THEME_KEY)
+    else localStorage.setItem(THEME_KEY, choice)
+  } catch { /* The in-memory theme remains usable without storage. */ }
+  listeners.forEach(fn => fn())
 }
 
 export function subscribeAppearance(fn: () => void): () => void {

@@ -1,3 +1,4 @@
+import { prefersStill } from '../lib/motionPreference'
 import { motion } from 'framer-motion'
 import { useEffect, useState } from 'react'
 
@@ -39,7 +40,7 @@ interface Props {
 export default function Mascot({ face = 'smile', look = { x: 0, y: 0 }, hide = false, hands = hide, bud = false, className = '' }: Props) {
   const [peek, setPeek] = useState(false)
   useEffect(() => {
-    if (!hide || !matchMedia('(prefers-reduced-motion: no-preference)').matches) return
+    if (!hide || prefersStill()) return
     let close = 0
     const timer = window.setInterval(() => { setPeek(true); close = window.setTimeout(() => setPeek(false), 1100) }, 3400)
     return () => { window.clearInterval(timer); window.clearTimeout(close); setPeek(false) }

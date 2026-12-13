@@ -1,3 +1,4 @@
+import { prefersStill } from '../lib/motionPreference'
 import { Eye, EyeSlash, GoogleLogo } from '@phosphor-icons/react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react'
 import EmailCodeStep from './EmailCodeStep'
@@ -45,7 +46,7 @@ function useHeightMorph(view: string) {
     const el = box.current!, from = seen.current
     run.current?.cancel()
     const to = el.offsetHeight
-    if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (from === to || prefersStill()) return
     run.current = el.animate([{ height: `${from}px` }, { height: `${to}px` }], { duration: 380, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' })
   }, [view])
   return box

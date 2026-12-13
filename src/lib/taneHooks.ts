@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 
 export const NAGI_RATIO = 188 / 174
 export const NAGI_PEEK = 0.78
@@ -38,41 +38,4 @@ export function useIsDarkTheme(): boolean {
   return dark
 }
 
-export function useReducedMotion(): boolean {
-  const [reduced, setReduced] = useState(() => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
-  useEffect(() => {
-    if (typeof matchMedia !== 'function') return
-    const mq = matchMedia('(prefers-reduced-motion: reduce)')
-    const onChange = () => setReduced(mq.matches)
-    mq.addEventListener('change', onChange)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return reduced
-}
-
-/** Smooth count-up hook: decelerates cleanly into target, never overshoots. */
-export function useRollingNumber(target: number | null, durationMs = 760): number | null {
-  const still = useReducedMotion()
-  const [shown, setShown] = useState<number | null>(() => (still ? target : target !== null ? 0 : null))
-  const currentRef = useRef<number>(still && target !== null ? target : 0)
-
-  useEffect(() => {
-    if (target === null) { setShown(null); return }
-    if (still) { currentRef.current = target; setShown(target); return }
-    const from = currentRef.current
-    const t0 = performance.now()
-    let raf = 0
-    const step = (now: number) => {
-      const p = Math.min(1, (now - t0) / durationMs)
-      const e = 1 - Math.pow(1 - p, 3.2)
-      const val = from + (target - from) * e
-      currentRef.current = val
-      setShown(val)
-      if (p < 1) raf = requestAnimationFrame(step)
-    }
-    raf = requestAnimationFrame(step)
-    return () => cancelAnimationFrame(raf)
-  }, [target, durationMs, still])
-
-  return shown
-}
+export { useReducedMotion } from './motionPreference'

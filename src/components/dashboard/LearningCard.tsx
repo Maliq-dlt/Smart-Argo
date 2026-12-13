@@ -34,6 +34,6 @@ export default function LearningCard({ mood, speciesName, evidence, explanation,
       {STATES.map(({ value, label }) => <button key={value} type="button" className="button" onClick={() => onInspect(value)}>{label}</button>)}
     </div>
     {lastCheck && <p className="section-hint learning-last">Pengecekan terakhir: {lastCheck}.</p>}
-    {evidence.level === 0 && missing.inspections === 0 && missing.waterings > 0 && <a className="button primary answer-open" href="#simulasi" onClick={onOpen}>Buka perawatan<ArrowRight aria-hidden="true" /></a>}
+    {evidence.level === 0 && missing.inspections === 0 && missing.waterings > 0 && <a className="button primary answer-open" href="#tanaman" onClick={onOpen}>Buka perawatan<ArrowRight aria-hidden="true" /></a>}
   </section>
 }

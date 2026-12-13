@@ -1,3 +1,4 @@
+import { prefersStill } from '../../lib/motionPreference'
 import { LABELS, labelsFor, type DeviceMode, type Highlight, type LabelId } from './deviceFacts'
 import type { DeviceScene } from './deviceModel'
 
@@ -17,7 +18,7 @@ const SETTLE_MS = 160
 let lastTick = 0, emaMs = 16, slowStreak = 0, fastStreak = 0, qualityScale = 1
 let intersections: IntersectionObserver | null = null, sizes: ResizeObserver | null = null, themes: MutationObserver | null = null
 
-export const motionAllowed = () => matchMedia('(prefers-reduced-motion: no-preference)').matches
+export const motionAllowed = () => !prefersStill()
 export const deviceCanvas = () => (scene ? canvas : null)
 
 function load() {

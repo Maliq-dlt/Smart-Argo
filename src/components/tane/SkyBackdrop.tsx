@@ -6,7 +6,8 @@ import { SKY_SPEC, useReducedMotion, type SkyKind } from '../../lib/taneHooks'
 export function SkyBackdrop({ sky, condition }: { sky: SkyKind; condition: string | null }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const still = useReducedMotion()
-  const cloudy = sky === 'cloud' || sky === 'rain' || condition === 'berawan'
+  const raining = sky === 'rain' || condition === 'hujan' || condition === 'badai'
+  const cloudy = raining || sky === 'cloud' || condition === 'berawan' || condition === 'mendung'
 
   useEffect(() => {
     const canvas = ref.current
@@ -34,7 +35,7 @@ export function SkyBackdrop({ sky, condition }: { sky: SkyKind; condition: strin
       ctx.fillRect(0, 0, w, h)
 
       const minDim = Math.min(w, h)
-      if (sky === 'night') {
+      if (sky === 'night' && !raining) {
         for (let i = 0; i < 26; i++) {
           const sx = (((i * 73 + 17) % 100) / 100) * w
           const sy = (((i * 41 + 9) % 60) / 100) * h
@@ -69,7 +70,7 @@ export function SkyBackdrop({ sky, condition }: { sky: SkyKind; condition: strin
 
       if (cloudy) {
         const drift = still ? 0 : ((now - t0) % 120_000) / 120_000
-        const alpha = sky === 'rain' ? 0.3 : 0.42
+        const alpha = raining ? 0.3 : 0.42
         const list: [number, number, number][] = [[0.15, 0.2, 1], [0.62, 0.1, 0.8], [0.9, 0.34, 0.65]]
         ctx.fillStyle = `rgba(255,255,255,${alpha})`
         list.forEach(([x0, y, scale], i) => {
@@ -85,7 +86,7 @@ export function SkyBackdrop({ sky, condition }: { sky: SkyKind; condition: strin
         })
       }
 
-      if (sky === 'rain') {
+      if (raining) {
         ctx.strokeStyle = 'rgba(255,255,255,0.22)'
         ctx.lineWidth = 1.2
         ctx.lineCap = 'round'
@@ -101,12 +102,12 @@ export function SkyBackdrop({ sky, condition }: { sky: SkyKind; condition: strin
 
     raf = requestAnimationFrame(draw)
     return () => cancelAnimationFrame(raf)
-  }, [sky, cloudy, still])
+  }, [sky, cloudy, raining, still])
 
   return <canvas ref={ref} className="tane-sky-canvas" aria-hidden="true" />
 }
 
-export function WeatherPill({ condition, tempC, night }: { condition: string; tempC?: number | null; night?: boolean }) {
+export function WeatherPill({ condition, tempC, night, at }: { condition: string; at?: string; tempC?: number | null; night?: boolean }) {
   const Icon = night && condition === 'cerah'
     ? Moon
     : condition === 'cerah' || condition === 'terik'
@@ -118,7 +119,7 @@ export function WeatherPill({ condition, tempC, night }: { condition: string; te
           : condition === 'hujan'
             ? CloudRain
             : CloudLightning
-  const text = [conditionLabel(condition), tempC != null ? `${Math.round(tempC)}°` : null].filter(Boolean).join(' · ')
+  const text = [conditionLabel(condition), tempC != null ? `${Math.round(tempC)}°` : null, at && `Open-Meteo ${at.slice(11, 16)}`].filter(Boolean).join(' · ')
   return (
     <span className="tane-weather-pill" aria-label={`Cuaca: ${text}`}>
       <Icon size={17} aria-hidden="true" />

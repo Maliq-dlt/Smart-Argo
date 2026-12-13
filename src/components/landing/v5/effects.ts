@@ -1,10 +1,11 @@
+import { prefersStill } from '../../../lib/motionPreference'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { SplitText } from 'gsap/SplitText'
 
 gsap.registerPlugin(ScrollTrigger, SplitText)
 
-export const motionOk = () => matchMedia('(prefers-reduced-motion: no-preference)').matches
+export const motionOk = () => !prefersStill()
 
 /** Characters fade in one by one in random order, as on the Farm Minerals promo. Returns a paused timeline;
  * its `data` is the SplitText, which must be reverted before the element's text is replaced (a new split on the
@@ -50,7 +51,7 @@ const STOPS: [number, number[]][] = [[0, [195, 223, 149]], [.45, [111, 150, 86]]
 const IN = 70, SOLID = 160, DISSOLVE = 260, HOLD = 520, OUT = 520 // ms
 /** `source` returns what the hero shows right now: the live 3D canvas, or its poster before that. */
 export function pixelTrail(section: HTMLElement, canvas: HTMLCanvasElement, source: () => HTMLCanvasElement | HTMLImageElement | null) {
-  if (!matchMedia('(pointer: fine) and (min-width: 768px) and (prefers-reduced-motion: no-preference)').matches) return () => {}
+  if (prefersStill() || !matchMedia('(pointer: fine) and (min-width: 768px)').matches) return () => {}
   const ctx = canvas.getContext('2d')!
   const mosaic = document.createElement('canvas'), mctx = mosaic.getContext('2d')!
   const colorAt = (x: number) => {

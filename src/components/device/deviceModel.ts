@@ -1,3 +1,4 @@
+import { prefersStill } from '../../lib/motionPreference'
 import * as THREE from 'three'
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js'
 import { DecalGeometry } from 'three/addons/geometries/DecalGeometry.js'
@@ -456,7 +457,7 @@ export function createDeviceScene(canvas: HTMLCanvasElement, context: WebGL2Rend
   }
 
   // ---------- Interaction ----------
-  const reduced = !matchMedia('(prefers-reduced-motion: no-preference)').matches
+  const reduced = prefersStill()
   const REST = -0.35
   let spin = REST, velocity = 0, dragging = false, lastX = 0, idleSince = 0, lastTime = 0
   const down = (e: PointerEvent) => { dragging = true; lastX = e.clientX; velocity = 0; canvas.setPointerCapture(e.pointerId) }

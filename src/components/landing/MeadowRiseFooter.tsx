@@ -24,6 +24,7 @@
 // styles are a scoped <style> where every rule is .mrf- prefixed, and nothing
 // is fetched: faces come from the host page or the fallback stacks.
 
+import { prefersStill } from '../../lib/motionPreference'
 import * as React from "react"
 
 export interface MeadowPalette {
@@ -1343,7 +1344,7 @@ export default function MeadowRiseFooter({
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    const reduced = prefersStill()
     const rgb = (c: string, fb: number[]) => mrfHex(c) || fb
     const sky0 = rgb(colors.sky[0], [244, 244, 239])
     const sky1 = rgb(colors.sky[1], [233, 236, 227])
@@ -1718,7 +1719,7 @@ export default function MeadowRiseFooter({
     const fy = e.clientY - r.top
     el.style.setProperty("--fx", fx + "px")
     el.style.setProperty("--fy", fy + "px")
-    if (!interactive || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
+    if (!interactive || prefersStill()) return
     el.style.setProperty("--mx", ((fx / r.width - 0.5) * 10).toFixed(2) + "px")
     el.style.setProperty("--my", ((fy / r.height - 0.5) * 8).toFixed(2) + "px")
   }

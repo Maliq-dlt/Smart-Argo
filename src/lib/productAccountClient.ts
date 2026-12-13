@@ -156,7 +156,13 @@ export class ProductAccountClient {
     if (!validToken(value.access_token) || !validToken(value.refresh_token)) throw new Error('Respons sesi tidak valid.')
     const expires = typeof value.expires_at === 'number' ? value.expires_at : Date.now() / 1000 + Number(value.expires_in)
     this.session = parseSession({ ...value, expires_at: expires })
-    try { sessionStorage.setItem(storageKey, JSON.stringify(this.session)) } catch { this.session = null; throw new Error('Browser tidak dapat menyimpan sesi sementara.') }
+    try {
+      sessionStorage.setItem(storageKey, JSON.stringify(this.session))
+    } catch {
+      // A rejected write can leave the previous session in the tab after rotation.
+      try { this.clear() } catch { /* Storage may also deny removal. Memory was cleared first. */ }
+      throw new Error('Browser tidak dapat menyimpan sesi sementara.')
+    }
   }
 
   private async request(path: string, body?: unknown, token?: string, method = 'POST', timeout = 20000): Promise<Record<string, unknown>> {

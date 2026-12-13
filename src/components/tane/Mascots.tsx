@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Face } from '../../lib/taneDomain'
 import { NAGI_PEEK, NAGI_RATIO, RITSU_RATIO, useIsDarkTheme, useReducedMotion } from '../../lib/taneHooks'
 
@@ -156,7 +156,6 @@ interface MascotProps {
 function useMascotAnimation(targetPose: Pose, look: number | null, lookY: number | null, still: boolean) {
   const [pose, setPose] = useState<Pose>(targetPose)
   const [gaze, setGaze] = useState<{ x: number; y: number }>({ x: (look ?? 0) * 5, y: 0 })
-  const [blink, setBlink] = useState(0)
 
   const fromPose = useRef(targetPose)
   const currentPose = useRef(targetPose)
@@ -164,6 +163,7 @@ function useMascotAnimation(targetPose: Pose, look: number | null, lookY: number
   const startMs = useRef(0)
 
   useEffect(() => {
+    if (currentPose.current === targetPose) return
     if (still) {
       currentPose.current = targetPose
       toPose.current = targetPose
@@ -176,7 +176,7 @@ function useMascotAnimation(targetPose: Pose, look: number | null, lookY: number
     let raf = 0
     const step = (now: number) => {
       const t = Math.min(1, (now - startMs.current) / 320)
-      const next = lerpPose(fromPose.current, toPose.current, easeInOut(t))
+      const next = t === 1 ? targetPose : lerpPose(fromPose.current, toPose.current, easeInOut(t))
       currentPose.current = next
       setPose(next)
       if (t < 1) raf = requestAnimationFrame(step)
@@ -191,6 +191,7 @@ function useMascotAnimation(targetPose: Pose, look: number | null, lookY: number
   useEffect(() => {
     const endX = targetGx ?? currentPose.current.dx
     const endY = targetGy ?? currentPose.current.dy
+    if (gazeRef.current.x === endX && gazeRef.current.y === endY) return
     if (still) {
       gazeRef.current = { x: endX, y: endY }
       setGaze(gazeRef.current)
@@ -211,43 +212,7 @@ function useMascotAnimation(targetPose: Pose, look: number | null, lookY: number
     return () => cancelAnimationFrame(raf)
   }, [targetGx, targetGy, still])
 
-  // Natural eased blink (110ms close, 160ms open, every 3.5-6.5s; disabled on reduced motion)
-  useEffect(() => {
-    if (still) { setBlink(0); return }
-    let live = true
-    let timer = 0
-    let raf = 0
-    const runBlink = (count: number) => {
-      const t0 = performance.now()
-      const frame = (now: number) => {
-        if (!live) return
-        const dt = now - t0
-        if (dt < 110) {
-          setBlink(dt / 110)
-          raf = requestAnimationFrame(frame)
-        } else if (dt < 270) {
-          setBlink(1 - (dt - 110) / 160)
-          raf = requestAnimationFrame(frame)
-        } else {
-          setBlink(0)
-          if (count > 1) timer = window.setTimeout(() => runBlink(count - 1), 90)
-          else schedule()
-        }
-      }
-      raf = requestAnimationFrame(frame)
-    }
-    const schedule = () => {
-      timer = window.setTimeout(() => {
-        if (!live) return
-        runBlink(Math.random() < 0.2 ? 2 : 1)
-      }, 3200 + Math.random() * 3300)
-    }
-    schedule()
-    return () => { live = false; window.clearTimeout(timer); cancelAnimationFrame(raf) }
-  }, [still])
-
-  const finalPose = blink > 0 ? { ...pose, h: lerp(pose.h, 2.5, blink) } : pose
-  return { pose: finalPose, dx: targetGx === null ? finalPose.dx : gaze.x, dy: targetGy === null ? finalPose.dy : gaze.y }
+  return { pose, dx: targetGx === null ? pose.dx : gaze.x, dy: targetGy === null ? pose.dy : gaze.y }
 }
 
 function useMascotInteraction(interactive: boolean, draggable: boolean, still: boolean, onTap?: () => void, onDoubleTap?: () => void) {
@@ -261,6 +226,7 @@ function useMascotInteraction(interactive: boolean, draggable: boolean, still: b
   const tapCount = useRef(0)
 
   const triggerCheer = () => {
+    if (still) return
     setCheer(true)
     window.clearTimeout(cheerTimer.current)
     cheerTimer.current = window.setTimeout(() => setCheer(false), 900)
@@ -316,7 +282,7 @@ function useMascotInteraction(interactive: boolean, draggable: boolean, still: b
     onPointerCancel: () => { dragOrigin.current = null; setHeld(false); setPull({ x: 0, y: 0 }) },
   }
 
-  return { cheer: cheer || held, pull, held, handlers }
+  return { cheer: !still && (cheer || held), pull: still ? { x: 0, y: 0 } : pull, held, handlers }
 }
 
 /** Nagi: dark friendly face under a sprouting caping. */
@@ -338,7 +304,7 @@ export function Nagi({
   const ink = dark ? DARK_INK : LIGHT_INK
   const { cheer, pull, held, handlers } = useMascotInteraction(interactive, draggable, still, onTap, onDoubleTap)
   const shownFace: Face = cheer ? 'happy' : face
-  const target = nagiPose(shownFace)
+  const target = useMemo(() => nagiPose(shownFace), [shownFace])
   const { pose, dx, dy } = useMascotAnimation(target, look, lookY, still)
   const height = Math.round(width / NAGI_RATIO)
   const viewH = peeking ? 174 * NAGI_PEEK : 174
@@ -408,7 +374,7 @@ export function Ritsu({
   const ink = dark ? DARK_INK : LIGHT_INK
   const { cheer, pull, held, handlers } = useMascotInteraction(interactive, draggable, still, onTap, onDoubleTap)
   const shownFace: Face = cheer ? 'happy' : face
-  const target = ritsuPose(shownFace)
+  const target = useMemo(() => ritsuPose(shownFace), [shownFace])
   const { pose, dx, dy } = useMascotAnimation(target, look, lookY, still)
   const height = Math.round(width / RITSU_RATIO)
   const shineOpacity = 0.75 + 0.35 * Math.min(0, pose.brow)
