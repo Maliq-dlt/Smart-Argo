@@ -67,6 +67,22 @@ class WalletTest {
         assertEquals(balance.confirmed - balance.reserved, balance.available)
     }
 
+    @Test fun theBalanceLineWalksBackThroughTheLedger() {
+        val today = LocalDate.of(2026, 12, 13)
+        val noon = { d: Long -> today.minusDays(d).atTime(12, 0).toInstant(ZoneOffset.UTC) }
+        val ledger = listOf(LedgerEntry("a", 3, "Energi panel", noon(0)), LedgerEntry("b", -40, "Tukar", noon(2)),
+            LedgerEntry("c", 5, "Energi panel", noon(2)), LedgerEntry("old", 9, "Energi panel", noon(40)))
+        val line = balanceHistory(100, ledger, today, 7, ZoneOffset.UTC)
+        assertEquals(today, line.last().first)
+        assertEquals(listOf(132L, 132, 132, 132, 97, 97, 100), line.map { it.second })
+        // The practice month never dips below zero and ends on the example balance.
+        val sample = balanceHistory(sampleWallet(today).first.available, sampleLedger(today), today, 30, ZoneOffset.UTC)
+        assertTrue(sample.all { it.second >= 0 })
+        assertEquals(128L, sample.last().second)
+        assertArrayEquals(floatArrayOf(.5f, .5f), resample(listOf(4L, 4L)).copyOfRange(0, 2), 0f)
+        assertEquals(1f, resample(listOf(1L, 9L)).last(), 0f)
+    }
+
     private fun shot(name: String) = compose.runOnIdle {
         val view = compose.activity.window.decorView
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
@@ -118,9 +134,12 @@ class WalletTest {
             compose.activity.setContent { AgroTheme(false) { RewardsScreen(failed, {}, { _, _ -> }, {}) } }
         }
         compose.onNodeWithText("Energi").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Bukti energi belum dapat dimuat. Coba segarkan."))
         compose.onNodeWithText("Bukti energi belum dapat dimuat. Coba segarkan.").assertExists()
         compose.onNodeWithText("Memuat bukti energi dan meter perangkat…").assertDoesNotExist()
+        compose.onNode(hasScrollToNodeAction()).performScrollToIndex(0)
         compose.onNodeWithText("Banding").performClick()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Data banding belum dapat dimuat. Coba segarkan."))
         compose.onNodeWithText("Data banding belum dapat dimuat. Coba segarkan.").assertExists()
         compose.onNodeWithText("Belum ada kasus peninjauan reward.").assertDoesNotExist()
     }

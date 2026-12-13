@@ -99,7 +99,6 @@ internal fun RewardsScreen(
     var cancellation by rememberSaveable { mutableStateOf<String?>(null) }
     // Never save authenticator code in savedInstanceState.
     var otp by remember { mutableStateOf("") }
-    var ledger by rememberSaveable { mutableStateOf(false) }
     var appealStatement by rememberSaveable { mutableStateOf("") }
     var appealWindowId by rememberSaveable { mutableStateOf<String?>(null) }
     var appealRedemptionId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -157,7 +156,9 @@ internal fun RewardsScreen(
         if (state.demo) {
             // An example, said so on the balance and below; practice earns nothing.
             val (balance, example) = sampleWallet(LocalDate.now(ZoneOffset.UTC))
-            item(key = "wallet-hero") { WalletHero(balance, example, sample = true) }
+            val history = sampleLedger(LocalDate.now(ZoneOffset.UTC))
+            item(key = "wallet-hero") { WalletHero(balance, example, sample = true, ledger = history) }
+            item(key = "wallet-history") { LedgerDays(history) }
             item(key = "wallet-week") { EnergyWeek(example) }
             example.policy?.let { policy -> item(key = "wallet-halving") { HalvingSteps(policy) } }
             item(key = "wallet-plan") { OnChainPlan() }
@@ -165,11 +166,10 @@ internal fun RewardsScreen(
                 Footnote("Contoh tampilan. Masuk ke akun agar panel Anda sendiri menghasilkan ${Sinar.NAME}; latihan tidak menghasilkan ${Sinar.NAME}.")
             }
         } else {
-            item(key = "wallet-hero") { WalletHero(data?.balance ?: state.rewardBalance, summary, sample = false) }
-            item(key = "reward-tabs") {
-                Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-                    Segmented(listOf("Tukar", "Energi", "Banding"), section, { section = it })
-                }
+            // The hero's round buttons are the wallet's sections (Tukar, Riwayat, Energi, Banding), as in a crypto wallet.
+            item(key = "wallet-hero") {
+                WalletHero(data?.balance ?: state.rewardBalance, summary, sample = false, ledger = data?.ledger.orEmpty(),
+                    section = section, onSection = { section = it })
             }
             when (section) {
                 0 -> {
@@ -236,20 +236,6 @@ internal fun RewardsScreen(
                                 }
                             }
                         }
-                        item(key = "ledger-toggle") {
-                            Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
-                                PlainButton(if (ledger) "Tutup riwayat ${Sinar.NAME}" else "Lihat riwayat ${Sinar.NAME} (${data.ledger.size})", { ledger = !ledger })
-                            }
-                        }
-                        if (ledger) {
-                            items(data.ledger, key = { "ledger-${it.id}" }) { entry ->
-                                Panel(Modifier.padding(bottom = 8.dp)) {
-                                    Text("${if (entry.points > 0) "+" else ""}${grouped(entry.points)} ${Sinar.NAME}", style = T.headline, color = p.ink)
-                                    Text(entry.note, style = T.body, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
-                                    Text(time(entry.at), style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 2.dp))
-                                }
-                            }
-                        }
                     }
                 }
                 1 -> {
@@ -300,6 +286,10 @@ internal fun RewardsScreen(
                             }
                         }
                     }
+                }
+                3 -> item(key = "wallet-history") {
+                    if (data == null) Panel { Text(if (state.busy) "Memuat riwayat…" else "Riwayat belum tersedia. Coba segarkan.", style = T.body, color = p.secondary) }
+                    else LedgerDays(data.ledger)
                 }
                 else -> {
                     if (onAppeal != null) {
