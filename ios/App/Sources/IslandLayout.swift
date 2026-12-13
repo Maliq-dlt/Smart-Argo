@@ -4,27 +4,17 @@ import TaneCore
 import ActivityKit
 #endif
 
-/// Detects iPhone Dynamic Island (iPhone 14 Pro / 15 / 15 Pro / 16 / 16 Pro / 17+), Notch, and landscape cutouts
-/// directly from live window safe-area geometry — zero hard-coded device model tables (HIG `layout.md`).
+/// Additional spacing inside the current safe rectangle, independent of device model.
 public struct IslandMetrics: Equatable, Sendable {
     public let safeTop: CGFloat
     public let safeBottom: CGFloat
     public let safeLeading: CGFloat
     public let safeTrailing: CGFloat
 
-    /// True on iPhone 14 Pro, 15, 15 Pro, 16, 16 Pro, 17+ where top inset accommodates the Dynamic Island (>= 54 pt).
-    public var hasDynamicIsland: Bool { safeTop >= 54 }
-    /// True on Face ID notch iPhones (iPhone X–14, 44–53 pt top inset).
-    public var hasNotch: Bool { safeTop >= 44 && safeTop < 54 }
-    /// True when rotated to landscape on a Dynamic Island or Notch iPhone.
-    public var hasLandscapeCutout: Bool { safeLeading >= 44 || safeTrailing >= 44 }
-
-    /// Comfortable vertical inset below the Dynamic Island / status bar for floating top chrome.
-    public var chromeTopInset: CGFloat {
-        if hasDynamicIsland { return safeTop + 4 }
-        if hasNotch { return safeTop + 2 }
-        return max(safeTop, 16)
-    }
+    // GeometryReader already proposes the safe rect. Add breathing room, never
+    // the status-bar height twice. Insets are layout data, not hardware IDs.
+    public var chromeTopInset: CGFloat { safeTop >= 44 ? 8 : 12 }
+    public var sidePadding: CGFloat { max(safeLeading, safeTrailing) > 0 ? 12 : 18 }
 
     public init(insets: EdgeInsets) {
         self.safeTop = insets.top
@@ -45,11 +35,12 @@ private struct ScrollOffsetKey: PreferenceKey {
 /// - Background canvas extends full-bleed behind the Dynamic Island and home indicator.
 /// - Large Fraunces title collapses smoothly into a frosted translucent chrome bar tucked cleanly beneath
 ///   the Dynamic Island with a soft scroll-edge fade (zero harsh 1px line, respecting `accessibilityReduceTransparency`).
-/// - Supports pull-to-refresh and dynamic-type stacking automatically.
+/// - Supports explicit refresh and dynamic-type stacking automatically.
 public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content: View>: View {
     @Environment(\.tanePalette) private var palette
     @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var textSize
+    @State private var refreshing = false
 
     let title: String
     let subtitle: String?
@@ -79,6 +70,30 @@ public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content:
         self.content = content
     }
 
+    private var actions: some View {
+        HStack(spacing: 6) {
+            accessory()
+            if let onRefresh {
+                Button {
+                    guard !refreshing else { return }
+                    refreshing = true
+                    Task {
+                        defer { refreshing = false }
+                        await onRefresh()
+                    }
+                } label: {
+                    // A glass bar button, as on Android's bar (section 21b) and iOS 26's own bars.
+                    Image(systemName: "arrow.clockwise")
+                        .frame(width: 44, height: 44)
+                        .taneGlass(in: Circle(), opaque: reduceTransparency, solid: palette.soft, edge: palette.separator)
+                }
+                .buttonStyle(FluidPressButtonStyle())
+                .disabled(refreshing)
+                .accessibilityLabel(refreshing ? "Memperbarui" : "Perbarui")
+            }
+        }
+    }
+
     private var collapseProgress: CGFloat {
         // Collapses smoothly across 16...56 pt of upward scroll.
         min(1, max(0, (-scrollOffset - 16) / 40))
@@ -100,7 +115,8 @@ public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content:
                         .frame(height: 0)
 
                         // Large Fraunces editorial header tucked comfortably below Dynamic Island / Notch.
-                        HStack(alignment: .center, spacing: 12) {
+                        let header = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(spacing: 12))
+                        header {
                             leading()
                             VStack(alignment: .leading, spacing: 3) {
                                 Text(title)
@@ -115,26 +131,21 @@ public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content:
                                         .foregroundStyle(palette.secondary)
                                 }
                             }
-                            Spacer(minLength: 8)
-                            accessory()
+                            if !textSize.isAccessibilitySize { Spacer(minLength: 4) }
+                            actions
                         }
                         .padding(.top, 10)
                         .opacity(1 - Double(collapseProgress) * 0.65)
-                        .scaleEffect(reduceMotion ? 1.0 : (1.0 - collapseProgress * 0.03), anchor: .topLeading)
+                        .accessibilityHidden(collapseProgress >= 0.5)
+                        .allowsHitTesting(collapseProgress < 0.5)
 
                         content()
                     }
-                    .padding(.horizontal, 18)
-                    .padding(.bottom, 112)
+                    .padding(.horizontal, metrics.sidePadding)
+                    .padding(.bottom, 42)
                 }
                 .coordinateSpace(name: "taneScroll")
                 .onPreferenceChange(ScrollOffsetKey.self) { scrollOffset = $0 }
-                .refreshable {
-                    if let onRefresh {
-                        TaneHaptics.tick()
-                        await onRefresh()
-                    }
-                }
 
                 // Fluid frosted inline bar always mounted so scrolling across the threshold never triggers a 1-frame material blink.
                 VStack(spacing: 0) {
@@ -144,7 +155,7 @@ public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content:
                             .foregroundStyle(palette.ink)
                             .lineLimit(1)
                         Spacer(minLength: 6)
-                        if let pill = compactStatusPill {
+                        if let pill = compactStatusPill, !textSize.isAccessibilitySize {
                             HStack(spacing: 5) {
                                 Circle()
                                     .fill(pill.tint)
@@ -158,7 +169,7 @@ public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content:
                             .padding(.vertical, 5)
                             .background(palette.soft.opacity(0.9), in: Capsule())
                         }
-                        accessory()
+                        actions
                     }
                     .padding(.horizontal, 18)
                     .padding(.top, metrics.chromeTopInset)
@@ -184,8 +195,8 @@ public struct IslandAwareScrollScaffold<Leading: View, Accessory: View, Content:
                     .allowsHitTesting(false)
                 }
                 .opacity(Double(collapseProgress))
-                .allowsHitTesting(collapseProgress > 0.2)
-                .accessibilityHidden(collapseProgress <= 0.2)
+                .allowsHitTesting(collapseProgress >= 0.5)
+                .accessibilityHidden(collapseProgress < 0.5)
             }
         }
     }
@@ -264,7 +275,7 @@ public struct TanePrimaryButton: View {
             .padding(.horizontal, 18)
             .background(palette.tint.opacity(disabled ? 0.45 : 1), in: Capsule())
         }
-        .buttonStyle(FluidPressButtonStyle())
+        .buttonStyle(TaneLiquidPressStyle())
         .disabled(disabled)
     }
 }
@@ -300,67 +311,109 @@ public struct TaneSoftButton: View {
             .padding(.horizontal, 16)
             .background(palette.soft, in: Capsule())
         }
-        .buttonStyle(FluidPressButtonStyle())
+        .buttonStyle(TaneLiquidPressStyle())
     }
 }
 
 /// Manages real iOS Dynamic Island & Lock Screen Live Activities (`ActivityKit`) when supported on iPhone 14 Pro+.
 @MainActor
 public final class TaneLiveActivityController: ObservableObject {
-    @Published public private(set) var isActive: Bool = false
     @Published public private(set) var activePotID: String?
+    @Published public private(set) var changing = false
+    @Published public private(set) var message: String?
+    @Published public private(set) var isSupportedBySystem = false
+    private var operation = UUID()
+    public var isActive: Bool { activePotID != nil }
 
-    public init() {
-        if #available(iOS 16.2, *), let activity = Activity<TanePlantActivityAttributes>.activities.first {
-            activePotID = activity.content.state.summary.unitID
-            isActive = true
-        }
-    }
+    public init() { reconcile() }
 
-    public var isSupportedBySystem: Bool {
-        #if canImport(ActivityKit)
+    public func reconcile() {
         if #available(iOS 16.2, *) {
-            return ActivityAuthorizationInfo().areActivitiesEnabled
+            isSupportedBySystem = ActivityAuthorizationInfo().areActivitiesEnabled
+            activePotID = Activity<TanePlantActivityAttributes>.activities.first?.content.state.summary.unitID
         }
-        #endif
-        return false
     }
 
-    public func startOrUpdate(summary: DynamicIslandSummary) async {
-        #if canImport(ActivityKit)
-        guard #available(iOS 16.2, *) else { return }
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-
-        let state = TanePlantActivityAttributes.ContentState(summary: summary)
-        let content = ActivityContent(state: state, staleDate: Date().addingTimeInterval(75 * 60))
-
+    // A refresh must not resurrect a Live Activity dismissed on the lock screen.
+    func show(_ summary: DynamicIslandSummary, manual: Bool) async {
+        guard #available(iOS 16.2, *), !changing else { return }
+        reconcile()
+        guard isSupportedBySystem else { return }
+        guard manual || activePotID == summary.unitID else { return }
+        let token = UUID()
+        operation = token
+        changing = true
+        message = nil
+        defer { if token == operation { changing = false } }
+        let content = ActivityContent(state: TanePlantActivityAttributes.ContentState(summary: summary),
+                                      staleDate: summary.updatedAt.addingTimeInterval(CareRules.readingFreshSeconds))
         if let existing = Activity<TanePlantActivityAttributes>.activities.first {
-            await existing.update(content)
-            activePotID = summary.unitID
-            isActive = true
-            return
+            if existing.attributes.potID == summary.unitID {
+                await existing.update(content)
+                if token == operation { reconcile() }
+                return
+            }
+            guard manual else { return }
+            await existing.end(nil, dismissalPolicy: .immediate)
         }
-
-        let attrs = TanePlantActivityAttributes(potID: summary.unitID)
+        guard manual, token == operation, !Task.isCancelled else { return }
         do {
+            let attrs = TanePlantActivityAttributes(potID: summary.unitID)
             _ = try Activity.request(attributes: attrs, content: content, pushType: nil)
             activePotID = summary.unitID
-            isActive = true
             TaneHaptics.success()
         } catch {
-            isActive = false
+            reconcile()
+            message = "Pantauan gagal dimulai. Periksa izin Aktivitas Langsung di Pengaturan iOS."
         }
-        #endif
     }
 
     public func endAll() async {
-        #if canImport(ActivityKit)
         guard #available(iOS 16.2, *) else { return }
+        operation = UUID()
+        changing = true
+        message = nil
         for activity in Activity<TanePlantActivityAttributes>.activities {
             await activity.end(nil, dismissalPolicy: .immediate)
         }
-        #endif
-        isActive = false
         activePotID = nil
+        changing = false
+    }
+}
+
+struct PlantMonitorControl: View {
+    @ObservedObject var model: TaneAppModel
+    let unitID: String?
+    @Environment(\.tanePalette) private var palette
+
+    var body: some View {
+        let controller = model.liveActivity
+        let id = unitID ?? controller.activePotID ?? model.islandSummary?.unitID
+        let summary = id.flatMap { DynamicIslandSummary.pinned($0, in: model.snapshot) }
+        let active = controller.isActive && controller.activePotID == id
+        VStack(alignment: .leading, spacing: 6) {
+            Label("Pantauan pot", systemImage: "leaf.circle").font(TaneType.headline)
+            if let summary {
+                Text("\(summary.potName) · \(summary.statusShort) · \(summary.compactValue)")
+                    .font(TaneType.subhead)
+            }
+            Text(explanation).font(TaneType.footnote).foregroundStyle(palette.secondary)
+            if let message = controller.message { Text(message).font(TaneType.footnote).foregroundStyle(palette.warn) }
+            if active {
+                Button("Hentikan pantauan") { Task { await controller.endAll() } }
+                    .disabled(controller.changing)
+            } else if let summary, controller.isSupportedBySystem {
+                Button(controller.isActive ? "Pindah ke pot ini" : "Mulai pantauan") {
+                    Task { await controller.show(summary, manual: true) }
+                }.disabled(controller.changing)
+            }
+        }
+    }
+
+    private var explanation: String {
+        guard #available(iOS 16.2, *) else { return "Pantauan memerlukan iOS 16.2 atau lebih baru." }
+        if !model.liveActivity.isSupportedBySystem { return "Aktivitas Langsung tidak tersedia atau belum diizinkan di iOS." }
+        if model.snapshot.units.isEmpty { return "Tambahkan pot untuk mulai memantau." }
+        return "Lihat di layar kunci dan Dynamic Island jika tersedia. Bacaan diperbarui saat Tane menyegarkan data."
     }
 }
