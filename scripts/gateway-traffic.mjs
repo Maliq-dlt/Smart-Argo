@@ -12,11 +12,23 @@ function category(method, path) {
   return 'api'
 }
 
+// One IPv6 holder usually owns a whole /64, so count it as one peer; otherwise it could fill the table alone.
+export function peerKey(address = '') {
+  const ip = address.replace(/^::ffff:(?=\d+\.)/i, '')
+  if (!ip.includes(':')) return ip
+  const [head, tail = ''] = ip.toLowerCase().split('::')
+  const left = head ? head.split(':') : []
+  const right = tail ? tail.split(':') : []
+  const full = ip.includes('::') ? [...left, ...Array(8 - left.length - right.length).fill('0'), ...right] : left
+  return `${full.slice(0, 4).map(part => part.replace(/^0+(?=.)/, '')).join(':')}::/64`
+}
+
 export function createTrafficGuard({ development = false, now = () => performance.now(), maxPeers = 4096 } = {}) {
   const peers = new Map()
   const overflow = new Map()
   let nextSweep = 0
-  return (peer, method, path) => {
+  return (address, method, path) => {
+    const peer = peerKey(address)
     const time = now()
     if (time >= nextSweep) {
       for (const [id, state] of peers) if (time - state.last >= 120000) peers.delete(id)

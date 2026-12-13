@@ -38,6 +38,8 @@ export function startGateway({development=false, workLimits, settings, appOrigin
     try {
       let path
       try {path = new URL(req.url,config.url).pathname} catch {res.writeHead(400);res.end();return}
+      // Classification and forwarding must see the same path: refuse dot segments, backslashes, '//' and escapes on API routes.
+      if (req.url.split('?')[0] !== path || path.includes('//') || (/^\/(?:auth|functions)\/v1\//.test(path) && path.includes('%'))) {res.writeHead(400);res.end();return}
       operation = handlers[path] ? path.slice('/functions/v1/'.length) : path.startsWith('/auth/v1/') ? 'auth' : path.startsWith('/rest/v1/rpc/') ? 'rpc' : path.startsWith('/rest/v1/') ? 'rest' : path === '/health' ? 'health' : staticRoot ? 'static' : 'not_found'
       const origin = req.headers.origin
       res.setHeader('Cache-Control','no-store')
