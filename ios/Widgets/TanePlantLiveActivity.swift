@@ -39,13 +39,27 @@ private struct CareWidgetProvider: TimelineProvider {
     }
 
     func getSnapshot(in context: Context, completion: @escaping (CareWidgetEntry) -> Void) {
-        completion(CareWidgetEntry(date: Date(), summary: OverviewCache.loadWidgetSummary() ?? placeholder(in: context).summary))
+        let entry = currentEntry(at: Date())
+        completion(context.isPreview && entry.summary == nil ? placeholder(in: context) : entry)
+    }
+
+    private func currentEntry(at date: Date) -> CareWidgetEntry {
+        let summary = OverviewCache.loadWidgetSummary().map {
+            $0.display(stale: !CareRules.isFresh($0.updatedAt, now: date))
+        }
+        return CareWidgetEntry(date: date, summary: summary)
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<CareWidgetEntry>) -> Void) {
-        let entry = CareWidgetEntry(date: Date(), summary: OverviewCache.loadWidgetSummary())
-        let nextUpdate = Calendar.current.date(byAdding: .minute, value: 30, to: Date()) ?? Date().addingTimeInterval(1800)
-        completion(Timeline(entries: [entry], policy: .after(nextUpdate)))
+        let entry = currentEntry(at: Date())
+        var entries = [entry]
+        if let summary = entry.summary, summary.tone != .stale {
+            let expires = summary.updatedAt.addingTimeInterval(CareRules.readingFreshSeconds)
+            if expires > entry.date {
+                entries.append(CareWidgetEntry(date: expires, summary: summary.display(stale: true)))
+            }
+        }
+        completion(Timeline(entries: entries, policy: entries.count > 1 ? .atEnd : .never))
     }
 }
 
@@ -126,18 +140,18 @@ private struct CareHomeWidgetView: View {
 /// Follows Apple HIG (`live-activities.md`):
 /// - Compact leading & trailing snug to the TrueDepth pill, unified accent tint, concise text fitting limited width.
 /// - Minimal badge fits cleanly inside a 28pt circular pill.
-/// - Expanded region wraps closely around the TrueDepth camera with concentric `ContainerRelativeShape` and `.keylineTint`.
+/// - Expanded region wraps closely around the TrueDepth camera; `.keylineTint` and numbers that roll when they change.
 /// - Lock Screen & StandBy respect 14pt margins and deep-link directly to `tane://pot/<id>`.
 @available(iOS 16.2, *)
 struct TanePlantLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: TanePlantActivityAttributes.self) { context in
-            LockScreenPlantView(summary: context.state.summary)
-                .activityBackgroundTint(lockScreenBackground(for: context.state.summary.tone))
+            LockScreenPlantView(summary: context.state.summary.display(stale: context.isStale))
+                .activityBackgroundTint(lockScreenBackground(for: context.isStale ? .stale : context.state.summary.tone))
                 .activitySystemActionForegroundColor(Color(red: 0.93, green: 0.94, blue: 0.91))
                 .widgetURL(context.state.summary.deepLinkURL)
         } dynamicIsland: { context in
-            let summary = context.state.summary
+            let summary = context.state.summary.display(stale: context.isStale)
             let accent = islandAccent(for: summary.tone)
 
             return DynamicIsland {
@@ -164,6 +178,7 @@ struct TanePlantLiveActivity: Widget {
                         Text(summary.compactValue)
                             .font(.system(size: 20, weight: .semibold).monospacedDigit())
                             .foregroundStyle(accent)
+                            .contentTransition(.numericText())
                         Text(summary.statusShort)
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.secondary)
@@ -182,9 +197,9 @@ struct TanePlantLiveActivity: Widget {
                             HStack(spacing: 8) {
                                 GeometryReader { geo in
                                     ZStack(alignment: .leading) {
-                                        ContainerRelativeShape()
+                                        Capsule()
                                             .fill(Color.white.opacity(0.16))
-                                        ContainerRelativeShape()
+                                        Capsule()
                                             .fill(accent)
                                             .frame(width: geo.size.width * CGFloat(min(100, max(6, pct))) / 100.0)
                                     }
@@ -208,6 +223,7 @@ struct TanePlantLiveActivity: Widget {
                 Text(summary.compactValue)
                     .font(.system(size: 13, weight: .semibold).monospacedDigit())
                     .foregroundStyle(accent)
+                    .contentTransition(.numericText())
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
             } minimal: {

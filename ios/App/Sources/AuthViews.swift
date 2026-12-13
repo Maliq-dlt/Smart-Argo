@@ -4,7 +4,7 @@ import TaneCore
 /// Full-bleed Welcome screen: WelcomeGardenView extends smoothly behind Dynamic Island with zero Frame-0 blink.
 public struct WelcomeScreen: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
     @ObservedObject var model: TaneAppModel
 
     @StateObject private var beat = WelcomeBeatModel()
@@ -20,79 +20,82 @@ public struct WelcomeScreen: View {
             let metrics = IslandMetrics(insets: geo.safeAreaInsets)
             ZStack {
                 WelcomeGardenView { normX in
-                    beat.lookTowardTap(normalizedX: normX)
+                    if !reduceMotion { beat.lookTowardTap(normalizedX: normX) }
                 }
 
-                VStack(spacing: 0) {
-                    Spacer().frame(height: metrics.chromeTopInset + 18)
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 0) {
+                        Spacer().frame(height: metrics.chromeTopInset + 18)
 
-                    VStack(spacing: 8) {
-                        Text("Tane")
-                            .font(TaneType.largeTitle)
-                            .foregroundStyle(palette.ink)
-                        Text("Rawat kebun dengan tenang,\ndibantu Nagi dan Ritsu.")
-                            .font(TaneType.callout)
-                            .foregroundStyle(palette.secondary)
-                            .multilineTextAlignment(.center)
+                        VStack(spacing: 8) {
+                            Text("Tane")
+                                .font(TaneType.largeTitle)
+                                .foregroundStyle(palette.ink)
+                            Text("Rawat kebun dengan tenang,\ndibantu Nagi dan Ritsu.")
+                                .font(TaneType.callout)
+                                .foregroundStyle(palette.secondary)
+                                .multilineTextAlignment(.center)
+                        }
+                        .padding(.horizontal, 28)
+
+                        Spacer(minLength: 24)
+
+                        // Interactive mascots + blooming WaterSprout resting on the hills (1:1 Android WelcomeBeat).
+                        HStack(alignment: .bottom, spacing: 14) {
+                            NagiView(face: beat.nagiFace, lookX: beat.nagiLook, interactive: true)
+                                .frame(width: 110)
+                            RitsuView(face: beat.ritsuFace, lookX: beat.ritsuLook, interactive: true, onTap: {
+                                if !reduceMotion { beat.requestWatering() }
+                            })
+                            .frame(width: 78)
+                            WelcomeWaterSproutView(beat: beat)
+                                .padding(.bottom, 4)
+                        }
+                        .padding(.bottom, 22)
+
+                        // Action deck in comfortable one-handed thumb zone (HIG designing-for-ios.md).
+                        VStack(spacing: 11) {
+                            if let notice = model.noticeMessage {
+                                Text(notice).font(TaneType.footnote).foregroundStyle(palette.ink)
+                            }
+                            TanePrimaryButton("Masuk", systemImage: "person.fill") {
+                                showSignIn = true
+                            }
+                            TaneSoftButton("Daftar akun baru") {
+                                showSignUp = true
+                            }
+                            Button {
+                                TaneHaptics.press()
+                                model.enterDemoMode()
+                            } label: {
+                                Text("Coba tanpa akun")
+                                    .font(TaneType.subhead.weight(.medium))
+                                    .foregroundStyle(palette.tint)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(minHeight: 44)
+                            }
+                            .buttonStyle(FluidPressButtonStyle())
+                        }
+                        .padding(.horizontal, 22)
+                        .padding(.top, 18)
+                        .padding(.bottom, 22)
+                        .background(
+                            RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 30, style: .continuous)
+                                        .fill(palette.cell.opacity(0.68))
+                                )
+                                .ignoresSafeArea(edges: .bottom)
+                        )
                     }
-                    .padding(.horizontal, 28)
-
-                    Spacer(minLength: 24)
-
-                    // Interactive mascots + blooming WaterSprout resting on the hills (1:1 Android WelcomeBeat).
-                    HStack(alignment: .bottom, spacing: 14) {
-                        NagiView(face: beat.nagiFace, lookX: beat.nagiLook, interactive: true)
-                            .frame(width: 110)
-                        RitsuView(face: beat.ritsuFace, lookX: beat.ritsuLook, interactive: true, onTap: {
-                            beat.requestWatering()
-                        })
-                        .frame(width: 78)
-                        WelcomeWaterSproutView(beat: beat)
-                            .padding(.bottom, 4)
-                    }
-                    .padding(.bottom, 22)
-
-                    // Action deck in comfortable one-handed thumb zone (HIG designing-for-ios.md).
-                    VStack(spacing: 11) {
-                        if let notice = model.noticeMessage {
-                            Text(notice).font(TaneType.footnote).foregroundStyle(palette.ink)
-                        }
-                        TanePrimaryButton("Masuk", systemImage: "person.fill") {
-                            showSignIn = true
-                        }
-                        TaneSoftButton("Daftar akun baru") {
-                            showSignUp = true
-                        }
-                        Button {
-                            TaneHaptics.press()
-                            model.enterDemoMode()
-                        } label: {
-                            Text("Coba tanpa akun")
-                                .font(TaneType.subhead.weight(.medium))
-                                .foregroundStyle(palette.tint)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 44)
-                        }
-                        .buttonStyle(FluidPressButtonStyle())
-                    }
-                    .padding(.horizontal, 22)
-                    .padding(.top, 18)
-                    .padding(.bottom, max(metrics.safeBottom, 18) + 8)
-                    .background(
-                        RoundedRectangle(cornerRadius: 30, style: .continuous)
-                            .fill(.ultraThinMaterial)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                                    .fill(palette.cell.opacity(0.68))
-                            )
-                            .ignoresSafeArea(edges: .bottom)
-                    )
+                    .frame(minHeight: geo.size.height)
                 }
             }
         }
-        .task(id: reduceMotion) {
-            await beat.runLoop(reduced: reduceMotion)
-        }
+        .onAppear { beat.stop(reduced: reduceMotion) }
+        .onChange(of: reduceMotion) { beat.stop(reduced: $0) }
+        .onDisappear { beat.stop(reduced: reduceMotion) }
         .sheet(isPresented: $showSignIn) {
             SignInSheet(model: model)
                 .presentationDetents([.medium, .large])

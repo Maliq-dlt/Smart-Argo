@@ -1,20 +1,13 @@
 import SwiftUI
 import TaneCore
 
-/// Opsi 1 ("Tunas & Tirai"): 1:1 parity with Android `AppLaunchLoading` —
-/// canvas-matched frame 0, sprout & caping wake + deliberate capsule-eye blink, smooth upward glide revealing the
-/// Fraunces `Tane` wordmark and determinate bar, then rounded-curtain lift with zero overshoot.
+/// Keep the launch canvas opaque until restoration completes. No minimum wait.
 public struct AppLaunchCurtainView: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
+    @Environment(\.taneStill) private var still
     let ready: Bool
     let onFinished: () -> Void
-
-    @State private var startedAt = Date()
-    @State private var wakeDone = false
-    @State private var lifting = false
-    @State private var liftProgress: CGFloat = 0
+    @State private var clearing = false
 
     public init(ready: Bool, onFinished: @escaping () -> Void) {
         self.ready = ready
@@ -22,115 +15,37 @@ public struct AppLaunchCurtainView: View {
     }
 
     public var body: some View {
-        GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion || lifting)) { timeline in
-                let elapsed = reduceMotion ? 1.0 : max(0, timeline.date.timeIntervalSince(startedAt))
-                let t = min(1.0, elapsed / 0.88)
-                let wake = easeApple(min(1.0, t / 0.42))
-                // One deliberate capsule-eye blink around t = 0.34...0.52.
-                let blink: CGFloat = {
-                    if t < 0.34 || t > 0.52 { return 0 }
-                    let local = (t - 0.34) / 0.18
-                    return CGFloat(sin(local * .pi))
-                }()
-                let glide = easeApple(max(0, min(1, (t - 0.44) / 0.34)))
-                let barFill = easeApple(max(0, min(1, (t - 0.52) / 0.44)))
-
-                ZStack {
-                    palette.canvas
-
-                    VStack(spacing: 14) {
-                        Canvas { ctx, size in
-                            var c = ctx
-                            let scale = 0.88 + 0.12 * wake
-                            c.translateBy(x: size.width / 2, y: size.height / 2)
-                            c.scaleBy(x: scale, y: scale)
-                            c.translateBy(x: -size.width / 2, y: -size.height / 2)
-                            MascotGeometry.drawNagi(
-                                in: &c,
-                                size: size,
-                                face: t > 0.54 ? .happy : .neutral,
-                                lookX: 0,
-                                lookY: 0,
-                                blink: blink,
-                                isDark: palette.isDark
-                            )
-                        }
-                        .frame(width: 100, height: 92)
-                        .offset(y: -CGFloat(glide) * 18)
-
-                        Text("Tane")
-                            .font(TaneType.largeTitle)
-                            .foregroundStyle(palette.ink)
-                            .opacity(glide)
-                            .offset(y: CGFloat(1 - glide) * 14)
-
-                        Capsule()
-                            .fill(palette.fill)
-                            .frame(width: 120, height: 4)
-                            .overlay(alignment: .leading) {
-                                Capsule()
-                                    .fill(palette.tint)
-                                    .frame(width: 120 * max(0.14, CGFloat(barFill)), height: 4)
-                            }
-                            .opacity(glide)
-                    }
-                }
+        ZStack {
+            palette.canvas.ignoresSafeArea()
+            VStack(spacing: 14) {
+                BrandMarkView().frame(width: 96, height: 88).accessibilityHidden(true)
+                Text("Tane").font(TaneType.largeTitle).foregroundStyle(palette.ink)
+                Text("Menyiapkan kebun…").font(TaneType.subhead).foregroundStyle(palette.secondary)
             }
-            .clipShape(RoundedRectangle(cornerRadius: liftProgress * 36, style: .continuous))
-            .offset(y: -liftProgress * (geo.size.height + 64))
-            .ignoresSafeArea()
         }
-        .task {
-            startedAt = Date()
-            if reduceMotion {
-                wakeDone = true
-                if ready { onFinished() }
-                return
+        .opacity(clearing ? 0 : 1)
+        .task(id: ready) {
+            guard ready else { return }
+            if !still {
+                withAnimation(TaneMotion.element(reduced: false)) { clearing = true }
+                try? await Task.sleep(for: .milliseconds(170))
             }
-            try? await Task.sleep(for: .milliseconds(900))
-            wakeDone = true
-            tryLiftIfReady()
-        }
-        .onChange(of: ready) { _ in
-            tryLiftIfReady()
-        }
-    }
-
-    private func tryLiftIfReady() {
-        guard wakeDone, ready, !lifting else { return }
-        lifting = true
-        if reduceMotion {
-            onFinished()
-            return
-        }
-        Task {
-            withAnimation(.timingCurve(0.32, 0.72, 0.0, 1.0, duration: 0.48)) {
-                liftProgress = 1
-            }
-            try? await Task.sleep(for: .milliseconds(490))
-            onFinished()
+            if !Task.isCancelled { onFinished() }
         }
     }
 }
 
-/// Opsi 3 ("Kabut Pagi"): 1:1 parity with Android `LoginGardenCurtain` —
-/// Phase 1 (280 ms): frosted morning fog sweeps upward cleanly.
-/// Phase 2 (1750 ms): diagonal sunlight beam + 8 randomized Nagi & Ritsu mini-gameplays with vector cues (`?`, `!`, `♪`, `✦`),
-///   blooming caping flower, true depth z-order hide, editorial Fraunces greeting, and 3 staggered live telemetry bars.
-/// Phase 3 (460 ms): morning fog evaporates upward smoothly into Hari ini (zero bounce, zero blink).
+/// Login uses the Android illustrations on a stationary, opaque stage.
 public struct LoginGardenCurtainView: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
 
     let playSet: MascotPlaySet
     let firstName: String
     let isDemo: Bool
     let onFinished: () -> Void
 
-    @State private var riseProgress: CGFloat = 0
     @State private var playStart = Date()
-    @State private var playing = false
     @State private var clearProgress: CGFloat = 0
 
     public init(playSet: MascotPlaySet, firstName: String = "", isDemo: Bool = false, onFinished: @escaping () -> Void) {
@@ -163,127 +78,38 @@ public struct LoginGardenCurtainView: View {
     }
 
     public var body: some View {
-        GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: 1.0 / 60.0, paused: reduceMotion || !playing)) { timeline in
-                let elapsed = playing ? max(0, timeline.date.timeIntervalSince(playStart)) : 0
-                let t = min(1.0, elapsed / 1.75)
-
-                let stageIn = easeApple(min(1.0, t / 0.14))
-                let greetIn = easeApple(max(0, min(1, (t - 0.05) / 0.28)))
-                let barsIn = easeApple(max(0, min(1, (t - 0.10) / 0.26)))
-                let p1 = easeApple(max(0, min(1, (t - 0.14) / 0.60)))
-                let p2 = easeApple(max(0, min(1, (t - 0.24) / 0.58)))
-                let p3 = easeApple(max(0, min(1, (t - 0.34) / 0.54)))
-
-                ZStack {
-                    Rectangle()
-                        .fill(.ultraThinMaterial)
-                        .overlay(fogGradient)
-
-                    // Diagonal morning sunlight beam gliding softly across the frosted fog.
-                    Canvas { ctx, size in
-                        let beamX = -size.width * 0.55 + (size.width * 2.0) * CGFloat(t)
-                        var beamCtx = ctx
-                        beamCtx.translateBy(x: size.width / 2, y: size.height / 2)
-                        beamCtx.rotate(by: .degrees(20))
-                        beamCtx.translateBy(x: -size.width / 2, y: -size.height / 2)
-                        let rect = CGRect(x: beamX - size.width * 0.28, y: -size.height * 0.3, width: size.width * 0.56, height: size.height * 1.6)
-                        beamCtx.fill(
-                            Path(rect),
-                            with: .linearGradient(
-                                Gradient(colors: [.clear, Color.white.opacity(palette.isDark ? 0.08 : 0.24), .clear]),
-                                startPoint: CGPoint(x: rect.minX, y: rect.midY),
-                                endPoint: CGPoint(x: rect.maxX, y: rect.midY)
-                            )
-                        )
-                    }
-                    .allowsHitTesting(false)
-
+        ZStack {
+            palette.canvas.ignoresSafeArea()
+            fogGradient.ignoresSafeArea()
+            TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: reduceMotion || clearProgress > 0)) { timeline in
+                let t = min(1.0, max(0, timeline.date.timeIntervalSince(playStart) / 1.75))
+                ViewThatFits(in: .vertical) {
                     VStack(spacing: 16) {
-                        // 8-Set Randomized Mascot Mini-Gameplay Stage.
                         Canvas { context, size in
                             var ctx = context
                             drawPlayScene(ctx: &ctx, size: size, t: t)
                         }
-                        .frame(maxWidth: 310)
-                        .frame(height: 136)
-                        .opacity(stageIn)
-                        .offset(y: CGFloat(1 - stageIn) * 12)
-
-                        // Editorial Fraunces greeting.
-                        Text(greetingTitle)
-                            .font(TaneType.title1)
-                            .foregroundStyle(palette.isDark ? Color(hex: 0xF3F5EE) : palette.ink)
-                            .multilineTextAlignment(.center)
-                            .opacity(greetIn)
-                            .offset(y: CGFloat(1 - greetIn) * 12)
-
-                        // 3 staggered live telemetry progress bars matching Android.
-                        VStack(spacing: 10) {
-                            telemetryBar(label: "Kelembapan", progress: p1, fill: palette.water)
-                            telemetryBar(label: "Suhu tanah", progress: p2, fill: palette.dryInk)
-                            telemetryBar(label: "Sinar", progress: p3, fill: palette.sun)
-                        }
-                        .frame(width: 236)
-                        .padding(.top, 8)
-                        .opacity(barsIn)
-
-                        Text(playSet.caption)
-                            .font(TaneType.caption)
-                            .foregroundStyle(palette.isDark ? Color(hex: 0xE4ECE2).opacity(0.75) : palette.ink.opacity(0.72))
-                            .padding(.top, 2)
-                            .opacity(barsIn)
+                        .frame(maxWidth: 310, maxHeight: 136)
+                        .accessibilityHidden(true)
+                        Text(greetingTitle).font(TaneType.title1)
+                        Text(playSet.caption).font(TaneType.caption)
                     }
-                    .padding(.horizontal, 28)
+                    Text(greetingTitle).font(TaneType.headline)
                 }
+                .padding(24)
+                .multilineTextAlignment(.center)
+                .foregroundStyle(palette.ink)
             }
-            .scaleEffect(1 + 0.035 * clearProgress)
-            .offset(y: (1 - riseProgress) * geo.size.height - clearProgress * 44)
-            .opacity(Double(max(0, 1 - clearProgress)))
-            .ignoresSafeArea()
         }
-        .task {
-            if reduceMotion {
-                onFinished()
-                return
+        .opacity(reduceMotion ? 0 : Double(1 - clearProgress))
+        .task(id: reduceMotion) {
+            if !reduceMotion {
+                try? await Task.sleep(for: .milliseconds(1750))
+                guard !Task.isCancelled else { return }
+                withAnimation(TaneMotion.element(reduced: false)) { clearProgress = 1 }
+                try? await Task.sleep(for: .milliseconds(170))
             }
-            // Phase 1 (280 ms): smooth upward sweep.
-            withAnimation(.timingCurve(0.32, 0.72, 0.0, 1.0, duration: 0.28)) {
-                riseProgress = 1
-            }
-            try? await Task.sleep(for: .milliseconds(280))
-            // Phase 2 (1750 ms): randomized mini-gameplay.
-            playStart = Date()
-            playing = true
-            try? await Task.sleep(for: .milliseconds(1750))
-            // Phase 3 (460 ms): upward evaporation into Hari ini.
-            withAnimation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.46)) {
-                clearProgress = 1
-            }
-            try? await Task.sleep(for: .milliseconds(470))
-            onFinished()
-        }
-    }
-
-    private func telemetryBar(label: String, progress: Double, fill: Color) -> some View {
-        let trackBg = palette.isDark ? Color.white.opacity(0.14) : Color(hex: 0x18211B, alpha: 0.15)
-        return VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(label)
-                    .font(TaneType.caption)
-                    .foregroundStyle(palette.isDark ? Color(hex: 0xE4ECE2) : palette.ink)
-                Spacer()
-                Text("\(Int((progress * 100).rounded()))%")
-                    .font(TaneType.caption.monospacedDigit())
-                    .foregroundStyle(palette.isDark ? Color(hex: 0xE4ECE2).opacity(0.75) : palette.ink.opacity(0.72))
-            }
-            GeometryReader { barGeo in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(trackBg)
-                    Capsule().fill(fill).frame(width: max(6, barGeo.size.width * CGFloat(progress)))
-                }
-            }
-            .frame(height: 5)
+            if !Task.isCancelled { onFinished() }
         }
     }
 
@@ -311,17 +137,14 @@ public struct LoginGardenCurtainView: View {
         var showBloomOnCaping: CGFloat = 0
 
         let wave = sin(t * .pi * 4)
-        let hop = abs(sin(t * .pi * 3))
 
         switch playSet {
         case .tagChase:
             // Back-and-forth running chase with horizontal speed lines & dust puffs.
-            let run = CGFloat(sin(t * .pi * 2.0 - 0.6)) * (w * 0.25)
+            let run = CGFloat(sin(t * .pi * 2.0 - 0.6)) * (w * 0.10)
             let dir: CGFloat = cos(t * .pi * 2.0 - 0.6) >= 0 ? 1 : -1
             nagiPos.x = w * 0.42 + run
-            nagiPos.y -= CGFloat(abs(sin(t * .pi * 6.5))) * 13
             ritsuPos.x = w * 0.62 + run * 0.86
-            ritsuPos.y -= CGFloat(abs(cos(t * .pi * 6.5))) * 15
             nagiFace = dir > 0 ? .surprised : .happy
             ritsuFace = .happy
             nagiLook = dir * 0.95
@@ -340,11 +163,10 @@ public struct LoginGardenCurtainView: View {
 
         case .dewdropCatch:
             nagiPos.x = w * 0.34 + CGFloat(sin(t * .pi * 2)) * 20
-            nagiPos.y -= CGFloat(hop) * 15
             nagiFace = t > 0.52 ? .happy : .surprised
             ritsuFace = .focus
             let dropX = ritsuPos.x + (nagiPos.x - ritsuPos.x) * CGFloat(t)
-            let dropY = groundY - 66 - CGFloat(abs(sin(t * .pi * 2))) * 46
+            let dropY = groundY - 66 - CGFloat(sin(t * .pi)) * 18
             ctx.fill(Path(ellipseIn: CGRect(x: dropX - 5.5, y: dropY - 7, width: 11, height: 14)), with: .color(palette.water))
             if t > 0.5 {
                 drawSparkle(in: &ctx, center: CGPoint(x: nagiPos.x + 2, y: nagiPos.y - 10), radius: 7, color: palette.sun)
@@ -353,7 +175,6 @@ public struct LoginGardenCurtainView: View {
         case .capingPeekaboo:
             nagiFace = t < 0.36 ? .hidden : (t < 0.60 ? .peek : .happy)
             ritsuFace = t < 0.60 ? .focus : .surprised
-            ritsuPos.y -= t > 0.60 ? CGFloat(abs(sin((t - 0.60) * .pi * 5))) * 15 : 0
             blush = t > 0.60 ? 0.85 : 0
             // Vector cue: "?" while Nagi hides, "!" when Nagi pops out!
             let cuePoint = CGPoint(x: ritsuPos.x + 18, y: ritsuPos.y - 8)
@@ -382,18 +203,16 @@ public struct LoginGardenCurtainView: View {
         case .spinDance:
             // Figure-8 cross dance + floating music notes.
             let phase = t * .pi * 2
-            nagiPos.x = w * 0.36 + CGFloat(sin(phase)) * 32
-            ritsuPos.x = w * 0.64 - CGFloat(sin(phase)) * 32
-            nagiPos.y -= CGFloat(abs(sin(phase * 2))) * 14
-            ritsuPos.y -= CGFloat(abs(cos(phase * 2))) * 14
+            nagiPos.x = w * 0.36 + CGFloat(sin(phase)) * 12
+            ritsuPos.x = w * 0.64 - CGFloat(sin(phase)) * 12
             blush = 0.75
-            drawMusicNote(in: &ctx, at: CGPoint(x: w * 0.5, y: 24 - CGFloat(abs(wave)) * 8), color: palette.tint)
+            drawMusicNote(in: &ctx, at: CGPoint(x: w * 0.5, y: 24 - CGFloat(wave) * 2), color: palette.tint)
 
         case .hideAndSlide:
             // True depth z-order: Ritsu ducks behind Nagi then peeks left & right.
             ritsuBehindNagi = t < 0.68
             nagiPos.x = w * 0.48
-            let peekOffset = CGFloat(sin(t * .pi * 2.5)) * 46
+            let peekOffset = CGFloat(sin(t * .pi * 2)) * 36
             ritsuPos.x = w * 0.48 + peekOffset
             ritsuPos.y = groundY - ritsuSize.height * (ritsuBehindNagi ? 0.86 : 0.92)
             nagiFace = t < 0.5 ? .focus : .happy
@@ -403,19 +222,15 @@ public struct LoginGardenCurtainView: View {
         case .leafCatch:
             nagiPos.x = w * 0.36 + CGFloat(sin(t * .pi * 2.2)) * 28
             ritsuPos.x = w * 0.66 - CGFloat(sin(t * .pi * 1.6)) * 18
-            nagiPos.y -= CGFloat(hop) * 14
             let leafX = w * 0.50 + (nagiPos.x - w * 0.50) * CGFloat(t) + CGFloat(sin(t * .pi * 4)) * 12 * CGFloat(1 - t)
             let leafY = 14 + CGFloat(t) * (nagiPos.y - 8)
             ctx.fill(Path(ellipseIn: CGRect(x: leafX - 8, y: leafY - 4.5, width: 16, height: 9)), with: .color(palette.leaf2))
             nagiFace = t > 0.72 ? .happy : .focus
 
         case .synchronizedCheer:
-            let jump = CGFloat(abs(sin(t * .pi * 3.5))) * 18
-            nagiPos.y -= jump
-            ritsuPos.y -= jump
             blush = 0.85
             for cx in [w * 0.28, w * 0.50, w * 0.72] {
-                drawSparkle(in: &ctx, center: CGPoint(x: cx, y: 26 - jump * 0.35), radius: 6, color: palette.sun)
+                drawSparkle(in: &ctx, center: CGPoint(x: cx, y: 26 - CGFloat(t) * 6), radius: 6, color: palette.sun)
             }
         }
 
@@ -486,10 +301,4 @@ public struct LoginGardenCurtainView: View {
         stem.addQuadCurve(to: CGPoint(x: p.x + 7, y: p.y - 6), control: CGPoint(x: p.x + 6, y: p.y - 11))
         ctx.stroke(stem, with: .color(color), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
     }
-}
-
-private func easeApple(_ t: Double) -> Double {
-    let c = min(1, max(0, t))
-    let inv = 1 - c
-    return 1 - inv * inv * inv
 }

@@ -1,6 +1,6 @@
 # Tane untuk iOS (SwiftUI + TaneCore + Dynamic Island)
 
-Aplikasi iOS native (iOS 16+) yang setara dengan aplikasi Android (`android/`) dan memakai proyek Supabase yang sama.
+Aplikasi native iOS 16.0+ dengan tiga tab utama yang memakai proyek Supabase yang sama dengan [Android](../android/README.md). Widget dan Live Activity memerlukan iOS 16.2+. Kesetaraan alur dan tampilan perlu diuji pada perangkat.
 
 ## Struktur
 - `Sources/TaneCore/` — Paket Swift 6 (`TaneCore`) berisi:
@@ -11,14 +11,14 @@ Aplikasi iOS native (iOS 16+) yang setara dengan aplikasi Android (`android/`) d
   - `LiveActivityState.swift`: proyeksi status pot prioritas & atribut `ActivityKit` bersama untuk Dynamic Island.
 - `App/` — Aplikasi SwiftUI native (`Tane`):
   - Tipografi **Fraunces Soft** + SF Pro Dynamic Type, palet **Sage dan lumut** (terang) & **Radix olive** (gelap), tema `Otomatis / Terang / Gelap`.
-  - **Dynamic Island & Notch fluid layout** (`IslandLayout.swift`): latar langit/hero penuh di balik Dynamic Island, header Fraunces yang meluruh halus ke bar kaca translusen tepat di bawah pulau tanpa tabrakan, haptik native, pegas teredam kritis Apple, dan kontrol `ActivityKit`.
-  - **Maskot hidup Nagi & Ritsu** (`MascotViews.swift`), **Welcome Garden** tanpa kedip Frame-0 (`WelcomeGardenView.swift`), transisi masuk **Tunas & Tirai** + **Kabut Pagi 8 mini-gameplay acak** (`LoadingChoreographyView.swift`), serta `FloatingNagiPerch` yang dapat diseret dengan proyeksi momentum.
-  - Layar lengkap: `Welcome` / `SignIn` / `SignUp` / `MFA`, `Hari ini`, `Detail Pot` (grafik telusur jari + haptik), `Aktivitas` (Ritsu + kenaikan lembap + jurnal), dan `Akun` (Tampilan, Dynamic Island, Dompet Sinar, notifikasi, buat unit sensor).
+  - `TaneTabShell` mempertahankan layar yang pernah dibuka. Pergantian tab tanpa fade halaman; indikator 160 ms tanpa pegas. **Akun → Tampilan & iPhone → Tanpa animasi** melengkapi Kurangi Gerakan iOS. Maskot dapat diseret tanpa lontaran. Refresh melalui tombol, bukan tarik.
+  - `IslandLayout` mengikuti safe area. **Pantauan pot** dari Akun atau Detail menggunakan ActivityKit (iOS 16.2+). Pembaruan mengikuti refresh aplikasi, bukan push sensor kontinu. Pot terpilih dipertahankan sampai dihentikan, hilang, atau keluar. Perangkat tanpa pulau dapat menggunakan layar kunci jika diizinkan.
+  - `Hari ini`: pot per lokasi, siklus dan produk. `Detail`: sensor, mode belajar, perangkat dan perawatan. `Aktivitas`: Ritsu, grafik kapsul, ritme mingguan Datar/Timbul, jurnal dengan halaman lama dalam 31 hari, perbandingan dua minggu dan CSV pada akun terhubung. `Akun`: tampilan, notifikasi, keamanan, produk dan dompet.
 - `Widgets/` — Ekstensi `TaneWidgets` (iOS 16.2+) untuk **Dynamic Island** (Compact, Minimal, Expanded dengan `ContainerRelativeShape` & `.keylineTint`) serta **Lock Screen / StandBy** dengan deep link `tane://pot/<id>`.
 
 ## Menjalankan di Mac / Xcode
 1. Pasang [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
-2. (Opsional untuk akun cloud nyata) Salin `Config/Local.example.xcconfig` ke `Config/Local.xcconfig` lalu isi `TANE_SUPABASE_URL` dan `TANE_SUPABASE_ANON_KEY`. Tanpa itu, mode **"Coba tanpa akun"** langsung berfungsi penuh secara offline.
+2. (Opsional untuk akun cloud nyata) Salin `Config/Local.example.xcconfig` ke `Config/Local.xcconfig` lalu isi `TANE_SUPABASE_URL` serta `TANE_SUPABASE_ANON_KEY` publik. Tambahkan `TANE_TURNSTILE_SITE_KEY` jika CAPTCHA diaktifkan. Tanpa kredensial cloud, gunakan **Coba tanpa akun** untuk latihan luring.
 3. Dari folder `ios/`:
    ```bash
    xcodegen generate --spec project.yml

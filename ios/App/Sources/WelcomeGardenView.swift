@@ -1,7 +1,6 @@
 import SwiftUI
 
-/// Coordinates calm, living interactions on Welcome (1:1 parity with Android `WelcomeBeat`):
-/// every 5–9 seconds Nagi & Ritsu either glance at each other or Ritsu waters the sprout beside him until it flowers.
+/// Welcome interactions run on demand, not on an idle timer.
 @MainActor
 public final class WelcomeBeatModel: ObservableObject {
     @Published public var nagiLook: CGFloat = 0.25
@@ -10,49 +9,34 @@ public final class WelcomeBeatModel: ObservableObject {
     @Published public var ritsuFace: MascotFace = .neutral
     @Published public var dropProgress: CGFloat = 0
     @Published public var sproutGrowth: CGFloat = 0.35
-    @Published public var sproutPerk: CGFloat = 0
-
-    private var wateringTask: Task<Void, Never>?
+    private var interaction: Task<Void, Never>?
 
     public init() {}
 
-    public func runLoop(reduced: Bool) async {
-        if reduced {
-            sproutGrowth = 1.0
-            return
-        }
-        try? await Task.sleep(for: .milliseconds(2200))
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(Int.random(in: 5200...8800)))
-            guard !Task.isCancelled else { break }
-            if Bool.random() {
-                await triggerWatering()
-            } else {
-                await triggerGlance()
-            }
-        }
+    public func stop(reduced: Bool) {
+        interaction?.cancel()
+        interaction = nil
+        rest()
+        dropProgress = 0
+        if reduced { sproutGrowth = 1 }
     }
 
     public func lookTowardTap(normalizedX: CGFloat) {
+        guard interaction == nil else { return }
         nagiLook = normalizedX < 0.45 ? -0.9 : 0.9
-        Task {
-            try? await Task.sleep(for: .milliseconds(1400))
-            nagiLook = 0.25
+        interaction = Task {
+            do { try await Task.sleep(for: .milliseconds(1400)) } catch { return }
+            rest()
+            interaction = nil
         }
     }
 
     public func requestWatering() {
-        wateringTask?.cancel()
-        wateringTask = Task { await triggerWatering() }
-    }
-
-    private func triggerGlance() async {
-        nagiLook = 0.9
-        ritsuLook = -0.9
-        nagiFace = .happy
-        ritsuFace = .happy
-        try? await Task.sleep(for: .milliseconds(1500))
-        rest()
+        guard interaction == nil else { return }
+        interaction = Task {
+            await triggerWatering()
+            if !Task.isCancelled { interaction = nil }
+        }
     }
 
     private func triggerWatering() async {
@@ -64,22 +48,16 @@ public final class WelcomeBeatModel: ObservableObject {
         // Animate 3 drops smoothly over 1.2s without overshoot.
         let steps = 24
         for step in 1...steps {
-            guard !Task.isCancelled else { break }
+            guard !Task.isCancelled else { return }
             dropProgress = CGFloat(step) / CGFloat(steps)
-            if step == 15 {
-                withAnimation(.easeOut(duration: 0.75)) {
-                    sproutGrowth = min(1.0, sproutGrowth + 0.24)
-                }
-                withAnimation(.easeOut(duration: 0.20)) { sproutPerk = 1 }
-            } else if step == 20 {
-                withAnimation(.easeOut(duration: 0.35)) { sproutPerk = 0 }
-            }
+            if step >= 15 { sproutGrowth = min(1, sproutGrowth + 0.024) }
             try? await Task.sleep(for: .milliseconds(50))
         }
+        guard !Task.isCancelled else { return }
         dropProgress = 0
         ritsuFace = .happy
         nagiFace = .happy
-        try? await Task.sleep(for: .milliseconds(1100))
+        do { try await Task.sleep(for: .milliseconds(1100)) } catch { return }
         rest()
     }
 
@@ -107,12 +85,11 @@ public struct WelcomeWaterSproutView: View {
             ctx.fill(Path(ellipseIn: CGRect(x: base.x - 11, y: base.y - 3, width: 22, height: 6)), with: .color(palette.soilWet.opacity(0.8)))
 
             let stemH = 12 + 16 * g
-            let lean = -5 * beat.sproutPerk
-            let top = CGPoint(x: base.x + lean, y: base.y - stemH)
+            let top = CGPoint(x: base.x, y: base.y - stemH)
 
             var stem = Path()
             stem.move(to: base)
-            stem.addQuadCurve(to: top, control: CGPoint(x: base.x + lean * 0.4, y: base.y - stemH * 0.5))
+            stem.addQuadCurve(to: top, control: CGPoint(x: base.x - 1, y: base.y - stemH * 0.5))
             ctx.stroke(stem, with: .color(palette.leaf), style: StrokeStyle(lineWidth: 2.6, lineCap: .round))
 
             let leafW = 7 + 6 * g
@@ -153,13 +130,12 @@ public struct WelcomeWaterSproutView: View {
 }
 
 /// Full-bleed living Welcome Garden extending seamlessly behind the Dynamic Island & Notch on Frame 0 (zero blink).
-/// Draws time-of-day sun/moon + stars, drifting clouds, 3 layered sage hills, and swaying sprouts (interactive tap!).
+/// Sky and hills remain still between interactions. A tap can direct the mascot’s gaze.
 public struct WelcomeGardenView: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
 
     let onGardenTap: ((CGFloat) -> Void)?
-    @State private var tappedSide: CGFloat = 0
 
     public init(onGardenTap: ((CGFloat) -> Void)? = nil) {
         self.onGardenTap = onGardenTap
@@ -167,23 +143,14 @@ public struct WelcomeGardenView: View {
 
     public var body: some View {
         GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: reduceMotion ? 60 : (1.0 / 60.0), paused: reduceMotion)) { timeline in
-                Canvas { context, size in
-                    var ctx = context
-                    drawGarden(ctx: &ctx, size: size, now: timeline.date)
-                }
+            Canvas { context, size in
+                var ctx = context
+                drawGarden(ctx: &ctx, size: size, now: Date())
             }
             .contentShape(Rectangle())
             .onTapGesture { location in
-                let normX = location.x / max(geo.size.width, 1)
-                TaneHaptics.tick()
-                onGardenTap?(normX)
-                guard !reduceMotion else { return }
-                withAnimation(.easeOut(duration: 0.22)) { tappedSide = normX < 0.5 ? 1 : -1 }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(240))
-                    withAnimation(.easeOut(duration: 0.45)) { tappedSide = 0 }
-                }
+                guard !reduceMotion, let onGardenTap else { return }
+                onGardenTap(location.x / max(geo.size.width, 1))
             }
         }
         .ignoresSafeArea()
@@ -193,18 +160,18 @@ public struct WelcomeGardenView: View {
     private func drawGarden(ctx: inout GraphicsContext, size: CGSize, now: Date) {
         let w = max(size.width, 1)
         let h = max(size.height, 1)
-        let t = reduceMotion ? 0 : now.timeIntervalSinceReferenceDate
 
         let hour = Calendar.current.component(.hour, from: now)
         let minute = Calendar.current.component(.minute, from: now)
         let fractionalHour = Double(hour) + Double(minute) / 60.0
-        let isNight = hour < 6 || hour >= 18
+        // Dark appearance is always a real night (Maliq 12 Des: it read as an eclipse); light keeps the real hour.
+        let isNight = palette.isDark || hour < 6 || hour >= 18
 
         // Full-bleed atmospheric sky extending up behind Dynamic Island.
         let skyTop: Color
         let skyMid: Color
         if palette.isDark {
-            skyTop = isNight ? Color(hex: 0x0E1412) : Color(hex: 0x16211B)
+            skyTop = Color(hex: 0x0E1622) // night blue, not the green-black that read as an eclipse
             skyMid = palette.canvas
         } else {
             skyTop = isNight ? Color(hex: 0xC9D5CF) : Color(hex: 0xDCE7D8)
@@ -226,11 +193,21 @@ public struct WelcomeGardenView: View {
 
         if isNight {
             let moonCenter = CGPoint(x: celestialX, y: celestialY)
-            ctx.fill(Path(ellipseIn: CGRect(x: moonCenter.x - 18, y: moonCenter.y - 18, width: 36, height: 36)), with: .color(palette.sun.opacity(0.85)))
-            ctx.fill(Path(ellipseIn: CGRect(x: moonCenter.x - 10, y: moonCenter.y - 22, width: 32, height: 32)), with: .color(skyTop))
-            let stars: [(CGFloat, CGFloat, CGFloat)] = [
+            ctx.fill(
+                Path(ellipseIn: CGRect(x: moonCenter.x - 64, y: moonCenter.y - 64, width: 128, height: 128)),
+                with: .radialGradient(Gradient(colors: [palette.sun.opacity(palette.isDark ? 0.2 : 0.12), palette.sun.opacity(0)]),
+                                      center: moonCenter, startRadius: 12, endRadius: 64)
+            )
+            // Only the lit crescent is drawn (the shadow is cut away, not painted over), so no dark disc covers the glow.
+            var crescent = ctx
+            crescent.clip(to: Path(ellipseIn: CGRect(x: moonCenter.x - 10, y: moonCenter.y - 22, width: 32, height: 32)), options: .inverse)
+            crescent.fill(Path(ellipseIn: CGRect(x: moonCenter.x - 18, y: moonCenter.y - 18, width: 36, height: 36)), with: .color(palette.sun.opacity(0.85)))
+            var stars: [(CGFloat, CGFloat, CGFloat)] = [
                 (0.14, 0.14, 2.2), (0.84, 0.16, 2.5), (0.28, 0.24, 1.8), (0.72, 0.27, 2.0), (0.90, 0.25, 1.6),
             ]
+            if palette.isDark {
+                stars += [(0.06, 0.20, 1.4), (0.44, 0.12, 1.5), (0.58, 0.21, 1.2), (0.36, 0.30, 1.3), (0.66, 0.10, 1.7)]
+            }
             for (sx, sy, sr) in stars {
                 let cx = w * sx
                 let cy = max(68, h * sy)
@@ -250,10 +227,8 @@ public struct WelcomeGardenView: View {
             ctx.fill(Path(ellipseIn: CGRect(x: celestialX - 18, y: celestialY - 18, width: 36, height: 36)), with: .color(palette.sun.opacity(0.88)))
         }
 
-        // Two slow drifting clouds positioned safely below Dynamic Island.
         let cloudColor = palette.isDark ? Color.white.opacity(0.08) : Color.white.opacity(0.65)
-        let c1x = CGFloat(((t / 92.0).truncatingRemainder(dividingBy: 1.0)) * Double(w + 180)) - 90
-        let c2x = CGFloat((((t / 118.0) + 0.55).truncatingRemainder(dividingBy: 1.0)) * Double(w + 180)) - 90
+        let c1x = w * 0.16, c2x = w * 0.82
         drawCloud(in: &ctx, center: CGPoint(x: c1x, y: max(118, h * 0.22)), scale: 1.0, color: cloudColor)
         drawCloud(in: &ctx, center: CGPoint(x: c2x, y: max(152, h * 0.30)), scale: 0.78, color: cloudColor.opacity(0.85))
 
@@ -283,7 +258,7 @@ public struct WelcomeGardenView: View {
                 for fx in positions {
                     let x = fx * w
                     let y = h - (hill.base + hill.amp * (0.5 + 0.5 * sin(2 * .pi * (fx * hill.waves + hill.phase))))
-                    let sway = CGFloat(sin(t * 1.4 + Double(fx * 9))) * 2.5 + tappedSide * 5.0
+                    let sway = sin(fx * 9) * 2.5
                     drawSprout(in: &ctx, base: CGPoint(x: x, y: y + 2), sway: sway, scale: idx == 2 ? 1.05 : 0.85)
                 }
             }

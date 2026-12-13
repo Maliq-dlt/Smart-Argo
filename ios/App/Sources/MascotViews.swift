@@ -424,10 +424,10 @@ private nonisolated struct AnimatableMascotCanvas: View, Animatable {
     }
 }
 
-/// Interactive Nagi mascot with organic blink, tap-to-cheer, double-tap ask, and rubber-band pull.
+/// Interactive Nagi mascot with tap-to-cheer, double-tap ask and bounded drag.
 public struct NagiView: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
 
     let face: MascotFace
     let lookX: CGFloat
@@ -439,7 +439,7 @@ public struct NagiView: View {
 
     @State private var cheering = false
     @State private var dragOffset: CGSize = .zero
-    @State private var blinkProgress: CGFloat = 0
+    @State private var cheerTask: Task<Void, Never>?
 
     public init(
         face: MascotFace = .neutral,
@@ -468,7 +468,7 @@ public struct NagiView: View {
             isRitsu: false,
             isDark: palette.isDark,
             pose: MascotPose.nagi(activeFace),
-            blink: blinkProgress,
+            blink: 0,
             lookX: lookX,
             lookY: lookY
         )
@@ -490,16 +490,6 @@ public struct NagiView: View {
             triggerCheer()
             onTap?()
         }
-        .task(id: reduceMotion) {
-            guard !reduceMotion else { blinkProgress = 0; return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(Int.random(in: 3200...6200)))
-                guard !Task.isCancelled else { break }
-                withAnimation(.easeIn(duration: 0.10)) { blinkProgress = 1 }
-                try? await Task.sleep(for: .milliseconds(105))
-                withAnimation(.easeOut(duration: 0.14)) { blinkProgress = 0 }
-            }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Nagi")
         .accessibilityValue(activeFace.spokenLabel)
@@ -509,8 +499,8 @@ public struct NagiView: View {
         DragGesture(minimumDistance: 8)
             .onChanged { value in
                 guard !reduceMotion else { return }
-                let rx = TaneMotion.rubberband(overshoot: value.translation.width, dimension: 56)
-                let ry = TaneMotion.rubberband(overshoot: value.translation.height, dimension: 56)
+                let rx = min(16, max(-16, value.translation.width))
+                let ry = min(16, max(-16, value.translation.height))
                 dragOffset = CGSize(width: rx, height: ry)
             }
             .onEnded { _ in
@@ -521,10 +511,12 @@ public struct NagiView: View {
     }
 
     private func triggerCheer() {
+        guard !reduceMotion else { return }
+        cheerTask?.cancel()
         cheering = true
-        Task {
+        cheerTask = Task {
             try? await Task.sleep(for: .milliseconds(900))
-            cheering = false
+            if !Task.isCancelled { cheering = false }
         }
     }
 }
@@ -532,7 +524,7 @@ public struct NagiView: View {
 /// Interactive Ritsu water-drop mascot matching Android `Mascots.kt`.
 public struct RitsuView: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
 
     let face: MascotFace
     let lookX: CGFloat
@@ -543,7 +535,7 @@ public struct RitsuView: View {
 
     @State private var cheering = false
     @State private var dragOffset: CGSize = .zero
-    @State private var blinkProgress: CGFloat = 0
+    @State private var cheerTask: Task<Void, Never>?
 
     public init(
         face: MascotFace = .neutral,
@@ -570,7 +562,7 @@ public struct RitsuView: View {
             isRitsu: true,
             isDark: palette.isDark,
             pose: MascotPose.ritsu(activeFace),
-            blink: blinkProgress,
+            blink: 0,
             lookX: lookX,
             lookY: lookY
         )
@@ -584,8 +576,8 @@ public struct RitsuView: View {
                 .onChanged { value in
                     guard interactive, !reduceMotion else { return }
                     dragOffset = CGSize(
-                        width: TaneMotion.rubberband(overshoot: value.translation.width, dimension: 52),
-                        height: TaneMotion.rubberband(overshoot: value.translation.height, dimension: 52)
+                        width: min(16, max(-16, value.translation.width)),
+                        height: min(16, max(-16, value.translation.height))
                     )
                 }
                 .onEnded { _ in
@@ -604,26 +596,18 @@ public struct RitsuView: View {
             triggerCheer()
             onTap?()
         }
-        .task(id: reduceMotion) {
-            guard !reduceMotion else { blinkProgress = 0; return }
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(Int.random(in: 3500...6800)))
-                guard !Task.isCancelled else { break }
-                withAnimation(.easeIn(duration: 0.10)) { blinkProgress = 1 }
-                try? await Task.sleep(for: .milliseconds(105))
-                withAnimation(.easeOut(duration: 0.14)) { blinkProgress = 0 }
-            }
-        }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Ritsu")
         .accessibilityValue(activeFace.spokenLabel)
     }
 
     private func triggerCheer() {
+        guard !reduceMotion else { return }
+        cheerTask?.cancel()
         cheering = true
-        Task {
+        cheerTask = Task {
             try? await Task.sleep(for: .milliseconds(900))
-            cheering = false
+            if !Task.isCancelled { cheering = false }
         }
     }
 }
@@ -640,10 +624,10 @@ public struct BrandMarkView: View {
 }
 
 /// Draggable Floating Nagi perched cleanly above the tab bar and respecting Dynamic Island top safe area.
-/// Uses Apple velocity projection (`TaneMotion.project`) to snap fluidly to the nearest horizontal edge.
+/// Clamp to the safe rectangle, using the same coordinates during drag and release.
 public struct FloatingNagiPerch: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
 
     let face: MascotFace
     let bubbleText: String?
@@ -664,7 +648,10 @@ public struct FloatingNagiPerch: View {
     public var body: some View {
         GeometryReader { geo in
             let metrics = IslandMetrics(insets: geo.safeAreaInsets)
-            let maxUp = max(0, geo.size.height - metrics.chromeTopInset - 220)
+            let maxUp = max(0, geo.size.height - metrics.chromeTopInset - 146)
+            let travel = max(0, geo.size.width - 86)
+            let origin = dockedRight ? travel : 0
+            let clampedX = min(travel, max(0, origin + dragDelta.width)) - origin
             let clampedY = max(-maxUp, min(0, verticalOffset + dragDelta.height))
 
             HStack(alignment: .bottom, spacing: 8) {
@@ -683,12 +670,12 @@ public struct FloatingNagiPerch: View {
                                 state = value.translation
                             }
                             .onEnded { value in
-                                let projectedX = value.predictedEndLocation.x
-                                let nextRight = projectedX >= geo.size.width / 2
-                                let projectedY = verticalOffset + value.predictedEndTranslation.height * 0.45
+                                let projectedX = origin + value.translation.width
+                                let nextRight = projectedX >= travel / 2
+                                let projectedY = verticalOffset + value.translation.height
                                 let nextY = max(-maxUp, min(0, projectedY))
                                 TaneHaptics.tick()
-                                withAnimation(TaneMotion.momentum(reduced: reduceMotion)) {
+                                withAnimation(TaneMotion.element(reduced: reduceMotion)) {
                                     dockedRight = nextRight
                                     verticalOffset = nextY
                                 }
@@ -702,9 +689,9 @@ public struct FloatingNagiPerch: View {
                 if !dockedRight { Spacer(minLength: 0) }
             }
             .padding(.horizontal, 14)
-            .offset(x: dragDelta.width * 0.65, y: clampedY)
+            .offset(x: clampedX, y: clampedY)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-            .padding(.bottom, 64)
+            .padding(.bottom, 8)
         }
         .allowsHitTesting(true)
     }
@@ -729,6 +716,6 @@ public struct FloatingNagiPerch: View {
         }
         .buttonStyle(FluidPressButtonStyle())
         .frame(maxWidth: 215, alignment: dockedRight ? .trailing : .leading)
-        .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: dockedRight ? .bottomTrailing : .bottomLeading)))
+        .transition(.identity)
     }
 }

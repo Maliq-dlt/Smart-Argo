@@ -1,8 +1,9 @@
+import Combine
 import Foundation
 import TaneCore
 import UserNotifications
 
-/// Native iOS local care notification engine (1:1 parity with Android `CareNotifications.kt`):
+/// Local alerts are evaluated when an authenticated snapshot is refreshed.
 /// notifies on `soil_dry`, `soil_hot` (>= 35°C), `battery_low`, and `device_silent` with 6-hour deduplication.
 @MainActor
 public final class CareNotificationsManager: ObservableObject {
@@ -65,7 +66,9 @@ public final class CareNotificationsManager: ObservableObject {
         // 1. Soil dry from live carePlants.
         if prefs.kinds.contains("soil_dry") {
             for plant in snapshot.carePlants where CareRules.effectiveCareState(plant, now: now) == "below" {
-                let uid = plant.unitID ?? plant.slotID
+                guard let uid = plant.unitID, snapshot.units.contains(where: { $0.id == uid }),
+                      !snapshot.overviews.contains(where: { $0.id == uid && $0.alerts.contains("device_revoked") })
+                else { continue }
                 let pct = plant.moisture.map { String(format: " (%.0f%%)", $0) } ?? ""
                 await maybePost(
                     id: "soil_dry:\(uid)",
@@ -79,10 +82,9 @@ public final class CareNotificationsManager: ObservableObject {
         // 2. Soil hot (>= 35°C) from fresh unit overviews.
         if prefs.kinds.contains("soil_hot") {
             for ov in snapshot.overviews {
-                if let temp = ov.reading(for: .temperature),
-                   temp.quality == "ok", let val = temp.value, val >= CareRules.soilHotThresholdC,
-                   CareRules.isFresh(temp.at, now: now) {
-                    let name = snapshot.units.first { $0.id == ov.id }?.name ?? "Pot Tane"
+                if let name = snapshot.units.first(where: { $0.id == ov.id })?.name,
+                   let val = ov.currentReading(for: .temperature, now: now)?.value,
+                   val >= CareRules.soilHotThresholdC {
                     await maybePost(
                         id: "soil_hot:\(ov.id)",
                         title: "Suhu tanah \(name) terlalu panas",
@@ -95,7 +97,9 @@ public final class CareNotificationsManager: ObservableObject {
 
         // 3. Device issues (`battery_low`, `silent` — note: Wi-Fi `gap` stays in-app, matching Android CareNotificationsTest!).
         for issue in snapshot.deviceIssues {
-            let name = snapshot.units.first { $0.id == issue.unitID }?.name ?? "Perangkat pot"
+            guard let name = snapshot.units.first(where: { $0.id == issue.unitID })?.name,
+                  !snapshot.overviews.contains(where: { $0.id == issue.unitID && $0.alerts.contains("device_revoked") })
+            else { continue }
             if issue.kind == "battery_low", prefs.kinds.contains("battery_low") {
                 await maybePost(
                     id: "battery_low:\(issue.unitID)",

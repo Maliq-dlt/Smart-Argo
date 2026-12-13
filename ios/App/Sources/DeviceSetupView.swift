@@ -90,7 +90,7 @@ public struct DeviceSetupSheet: View {
             TaneCard {
                 Text("1. Sambungkan ke Wi-Fi alat & kalibrasi kering")
                     .font(TaneType.headline).foregroundStyle(palette.ink)
-                Text("Buka Pengaturan Wi-Fi iPhone lalu sambungkan ke jaringan SmartAgro-xxxx. Pastikan probe kelembapan kering di udara terbuka.")
+                Text("Buka Pengaturan Wi-Fi iPhone lalu sambungkan ke jaringan SmartAgro-xxxx. Pastikan sensor kelembapan kering dan tidak tertancap di tanah.")
                     .font(TaneType.footnote).foregroundStyle(palette.secondary)
                 liveVoltageBadge(label: "Tegangan lembap", mv: reading?.moistureMv, stable: moistureStable)
             }
@@ -111,7 +111,7 @@ public struct DeviceSetupSheet: View {
             TaneCard {
                 Text("2. Kalibrasi titik basah")
                     .font(TaneType.headline).foregroundStyle(palette.ink)
-                Text("Celupkan bagian sensor probe ke air bersih (jangan merendam konektor atas), tunggu tegangan stabil, lalu simpan.")
+                Text("Celupkan bagian sensor ke air bersih (jangan merendam konektor atas), tunggu tegangan stabil, lalu simpan.")
                     .font(TaneType.footnote).foregroundStyle(palette.secondary)
                 liveVoltageBadge(label: "Tegangan lembap", mv: reading?.moistureMv, stable: moistureStable)
             }
@@ -145,7 +145,7 @@ public struct DeviceSetupSheet: View {
             TaneCard {
                 DisclosureGroup("Kalibrasi sensor pH (opsional)", isExpanded: $showPHCalibration) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Celupkan probe pH ke larutan buffer pH 4,01 lalu pH 6,86 sampai tegangan stabil.")
+                        Text("Celupkan sensor pH ke cairan acuan pH 4,01 lalu pH 6,86 sampai tegangan stabil.")
                             .font(TaneType.caption).foregroundStyle(palette.secondary)
                         liveVoltageBadge(label: "Tegangan pH", mv: reading?.phMv, stable: phStable)
                         HStack(spacing: 8) {
