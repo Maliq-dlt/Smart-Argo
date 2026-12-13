@@ -39,3 +39,5 @@ media-src/
 .playwright-mcp/
 supabase/.temp/
 tsconfig.tsbuildinfo
+
+!.env.example

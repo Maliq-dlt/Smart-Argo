@@ -5,7 +5,8 @@ import hooks from 'eslint-plugin-react-hooks'
 import refresh from 'eslint-plugin-react-refresh'
 
 export default tseslint.config(
-  { ignores: ['dist', 'dist-live', 'node_modules', '.tmp', '.remember/**', 'android/.tmp', 'android/.cache', 'android/**/build', 'design-previews'] },
+  // motion/: separate video projects with vendored libs, not part of the app
+  { ignores: ['dist', 'dist-live', 'node_modules', '.tmp', '.remember/**', 'android/.tmp', 'android/.cache', 'android/**/build', 'design-previews', 'motion'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   { files: ['**/*.{ts,tsx,js,mjs}'], languageOptions: { globals: { ...globals.browser, ...globals.node } },

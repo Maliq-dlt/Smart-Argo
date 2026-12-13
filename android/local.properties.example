@@ -2,5 +2,7 @@
 sdk.dir=C\:/Users/YOUR_USER/AppData/Local/Android/Sdk
 SUPABASE_URL=https://YOUR_PROJECT.supabase.co
 SUPABASE_ANON_KEY=YOUR_PUBLIC_PUBLISHABLE_OR_ANON_KEY
-# Optional public Cloudflare Turnstile sitekey (leave blank for local Docker / tests).
-# TURNSTILE_SITE_KEY=0x4AAAAAAGlCdhHT5Qn3IL3K
+# Optional Google sign-in: the OAuth client of type "Web application" (not the Android client).
+GOOGLE_WEB_CLIENT_ID=
+# Optional public Cloudflare Turnstile site key, same as VITE_TURNSTILE_SITE_KEY (leave blank for local Docker / tests).
+TURNSTILE_SITE_KEY=
