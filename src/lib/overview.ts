@@ -83,7 +83,7 @@ export function wateringWindow(p: OverviewPlant): { from: number; to: number } |
 
 export type BandSource = 'profile' | 'own_pattern' | null
 export interface WateringOutlook { state: 'window' | 'below' | 'waiting' | 'learning'; from: string | null; to: string | null; band_source: BandSource }
-export const bandSourceLabel = (source: BandSource) => source === 'profile' ? 'Profil kurasi untuk pot ini' : source === 'own_pattern' ? 'Berdasarkan pola pot Anda' : 'Pola pot ini masih dipelajari'
+export const bandSourceLabel = (source: BandSource) => source === 'profile' ? 'Acuan dari Tane untuk tanaman ini' : source === 'own_pattern' ? 'Berdasarkan pola pot Anda' : 'Pola pot ini masih dipelajari'
 export const careTime = (iso: string) => new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' })
 export const outlookLabel = (outlook: WateringOutlook | null | undefined) => outlook?.state === 'below' ? 'Periksa media, waktunya menyiram' : outlook?.state === 'window' && outlook.from && outlook.to ? `Siram sekitar ${careTime(outlook.from)} - ${careTime(outlook.to)} WIB` : outlook?.state === 'learning' ? 'Pola pot ini masih dipelajari' : 'Data belum cukup untuk memperkirakan siram'
 export function careRecord(value: unknown): Record<string, unknown> {

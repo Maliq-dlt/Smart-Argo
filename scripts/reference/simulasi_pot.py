@@ -71,12 +71,12 @@ def evaluate(case):
         return {'decision': code, 'action': action, 'reason': reason, 'evidence': facts}
 
     if not p['validated'] or case.get('media_changed', False):
-        return result('KALIBRASI_LOKAL', 'Tetapkan kembali acuan pot', 'Profil belum disahkan atau media berubah; saran penyiraman ditahan.')
+        return result('KALIBRASI_LOKAL', 'Atur ulang acuan pot', 'Acuan pot belum disetel atau media tanam berubah. Saran siram ditunda dulu.')
     if not last['valid'] or now - last['t_h'] > 5 / 60:
-        return result('PULIHKAN_DATA', 'Periksa sensor dan sambungan', 'Data terakhir tidak valid atau lebih tua dari lima menit.')
+        return result('PULIHKAN_DATA', 'Periksa sensor dan sambungan', 'Data terakhir tidak terbaca atau sudah lebih dari lima menit.')
     if len(rows) > 1 and last['t_h'] - rows[-2]['t_h'] <= 2 / 60 and abs(last['moisture'] - rows[-2]['moisture']) > 20:
         if water is None or not rows[-2]['t_h'] <= water['t_h'] <= last['t_h']:
-            return result('PERIKSA_SENSOR', 'Periksa posisi probe dan ulangi pembacaan', 'Lonjakan lebih dari 20 poin dalam dua menit tanpa catatan penyiraman.')
+            return result('PERIKSA_SENSOR', 'Periksa posisi sensor', 'Angka berubah tajam dalam dua menit padahal belum ada catatan siram. Tancapkan ulang sensor, lalu tunggu bacaan baru.')
 
     ph_rows = [r for r in rows if r['valid'] and r['ph'] is not None and now - r['t_h'] <= 24]
     ph_problem = False
@@ -93,21 +93,21 @@ def evaluate(case):
             delta = median(r['moisture'] for r in after) - before[-1]['moisture']
             facts['watering_response'] = f'Perubahan {delta:+.1f} poin setelah {water["volume_ml"]} mL; hanya lokasi probe'
             if .5 <= now - water['t_h'] <= 1 and delta < 5 and last['moisture'] < low:
-                return result('PERIKSA_SIRAMAN', 'Periksa aliran air dan kontak probe sebelum menambah air', 'Respons lokal kurang dari lima poin; air belum tentu mencapai probe atau pembacaannya bermasalah.')
+                return result('PERIKSA_SIRAMAN', 'Cek aliran air dulu', 'Kelembapan belum banyak berubah setelah disiram. Periksa posisi sensor sebelum menambah air.')
 
     wet_rows = [r for r in recent if now - r['t_h'] <= 3.01]
     continuous_wet = (len(wet_rows) >= 4 and wet_rows[-1]['t_h']-wet_rows[0]['t_h'] >= 3
                       and all(r['valid'] and r['moisture'] >= wet for r in wet_rows)
                       and all(b['t_h']-a['t_h'] <= 1 for a,b in zip(wet_rows, wet_rows[1:])))
     if continuous_wet:
-        return result('PERIKSA_DRAINASE', 'Periksa media, lubang pot dan genangan tatakan', 'Bacaan berada di atas batas basah lokal selama tiga jam; ini petunjuk pemeriksaan, bukan diagnosis akar.')
+        return result('PERIKSA_DRAINASE', 'Tunda penyiraman', 'Tanah sudah basah lebih dari tiga jam. Periksa lubang pot dan air di tatakan.')
     tail = recent[-3:]
     if len(tail) == 3 and all(r['valid'] and r['moisture'] < low and now-r['t_h'] <= 1 for r in tail):
-        return result('PERIKSA_MEDIA_KERING', 'Konfirmasi media kering, lalu siram bertahap dan catat volume', 'Tiga sampel mutakhir berada di bawah acuan kebutuhan air pot ini.')
+        return result('PERIKSA_MEDIA_KERING', 'Siram hari ini', 'Tanah berada di bawah acuan pot. Siram sedikit demi sedikit, lalu catat jumlahnya.')
     if last['temp_c'] >= p['hot_c']:
-        return result('PERIKSA_PANAS', 'Periksa paparan panas dan kondisi tanaman', 'Suhu melewati batas demonstrasi profil; suhu tinggi sendiri bukan perintah menambah air.')
+        return result('PERIKSA_PANAS', 'Pindahkan ke tempat teduh', 'Suhu tanah di atas batas. Panas saja bukan alasan menambah air.')
     if ph_problem:
-        return result('UKUR_ULANG_PH', 'Ukur ulang pH dengan metode acuan sebelum mengubah media', 'Tiga pembacaan pH di luar rentang profil; sistem tidak menentukan dosis pupuk atau dolomit.')
+        return result('UKUR_ULANG_PH', 'Ukur ulang pH tanah', 'Tiga bacaan pH di luar rentang. Tane belum bisa menentukan takaran pupuk.')
 
     # ponytail: ekstrapolasi linear lokal maksimum 12 jam; ganti model setelah ada siklus lapangan berlabel.
     trend = [r for r in recent if water is None or r['t_h'] > water['t_h']]
@@ -122,8 +122,8 @@ def evaluate(case):
             if eta <= 12:
                 facts['eta_h'] = round(eta,2)
                 if eta <= p['next_visit_h']:
-                    return result('PERIKSA_SEBELUM_PERGI', 'Jadwalkan pemeriksaan sebelum kunjungan berikutnya', f'Jika laju kering bertahan, acuan terlewati sekitar {eta:.1f} jam; bukan waktu siram pasti.')
-    return result('AMATI', 'Lanjutkan pengamatan sesuai jadwal', 'Belum ada kondisi terkonfirmasi yang membutuhkan tindakan; ketiadaan peringatan bukan jaminan tanaman sehat.')
+                    return result('PERIKSA_SEBELUM_PERGI', 'Cek pot sebelum pergi', f'Bila tanah terus mengering, acuan terlewati sekitar {eta:.1f} jam lagi. Ini perkiraan, bukan jadwal siram.')
+    return result('AMATI', 'Semua aman', 'Tidak ada yang perlu dilakukan sekarang. Tetap lihat tanaman sesekali.')
 
 
 def cases():

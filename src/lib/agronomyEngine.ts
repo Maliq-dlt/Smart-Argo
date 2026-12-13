@@ -105,13 +105,13 @@ export function evaluate(input: unknown): Decision {
   const result = (decision: DecisionCode, action: string, reason: string): Decision => ({ decision, action, reason, evidence: facts })
 
   if (!p.validated || c.media_changed)
-    return result('KALIBRASI_LOKAL', 'Tetapkan kembali acuan pot', 'Profil belum disahkan atau media berubah; saran penyiraman ditahan.')
+    return result('KALIBRASI_LOKAL', 'Atur ulang acuan pot', 'Acuan pot belum disetel atau media tanam berubah. Saran siram ditunda dulu.')
   if (!last.valid || now - last.t_h > 5 / 60)
-    return result('PULIHKAN_DATA', 'Periksa sensor dan sambungan', 'Data terakhir tidak valid atau lebih tua dari lima menit.')
+    return result('PULIHKAN_DATA', 'Periksa sensor dan sambungan', 'Data terakhir tidak terbaca atau sudah lebih dari lima menit.')
   const prev = rows.at(-2)
   if (prev && last.t_h - prev.t_h <= 2 / 60 && Math.abs(last.moisture - prev.moisture) > 20 &&
     (!water || water.t_h < prev.t_h || water.t_h > last.t_h))
-    return result('PERIKSA_SENSOR', 'Periksa posisi probe dan ulangi pembacaan', 'Lonjakan lebih dari 20 poin dalam dua menit tanpa catatan penyiraman.')
+    return result('PERIKSA_SENSOR', 'Periksa posisi sensor', 'Angka berubah tajam dalam dua menit padahal belum ada catatan siram. Tancapkan ulang sensor, lalu tunggu bacaan baru.')
 
   const phRows = rows.filter(r => r.valid && r.ph !== null && now - r.t_h <= 24)
   let phProblem = false
@@ -129,21 +129,21 @@ export function evaluate(input: unknown): Decision {
       const delta = median(after.map(r => r.moisture)) - before.at(-1)!.moisture
       facts.watering_response = `Perubahan ${delta >= 0 ? '+' : ''}${delta.toFixed(1)} poin setelah ${water.volume_ml} mL; hanya lokasi probe`
       if (now - water.t_h >= .5 && now - water.t_h <= 1 && delta < 5 && last.moisture < low)
-        return result('PERIKSA_SIRAMAN', 'Periksa aliran air dan kontak probe sebelum menambah air', 'Respons lokal kurang dari lima poin; air belum tentu mencapai probe atau pembacaannya bermasalah.')
+        return result('PERIKSA_SIRAMAN', 'Cek aliran air dulu', 'Kelembapan belum banyak berubah setelah disiram. Periksa posisi sensor sebelum menambah air.')
     }
   }
   const wetRows = recent.filter(r => now - r.t_h <= 3.01)
   const noGaps = (items: Sample[]) => items.every((r, i) => !i || r.t_h - items[i - 1].t_h <= 1)
   if (wetRows.length >= 4 && wetRows.at(-1)!.t_h - wetRows[0].t_h >= 3 &&
     wetRows.every(r => r.valid && r.moisture >= wet) && noGaps(wetRows))
-    return result('PERIKSA_DRAINASE', 'Periksa media, lubang pot dan genangan tatakan', 'Bacaan berada di atas batas basah lokal selama tiga jam; ini petunjuk pemeriksaan, bukan diagnosis akar.')
+    return result('PERIKSA_DRAINASE', 'Tunda penyiraman', 'Tanah sudah basah lebih dari tiga jam. Periksa lubang pot dan air di tatakan.')
   const tail = recent.slice(-3)
   if (tail.length === 3 && tail.every(r => r.valid && r.moisture < low && now - r.t_h <= 1))
-    return result('PERIKSA_MEDIA_KERING', 'Konfirmasi media kering, lalu siram bertahap dan catat volume', 'Tiga sampel mutakhir berada di bawah acuan kebutuhan air pot ini.')
+    return result('PERIKSA_MEDIA_KERING', 'Siram hari ini', 'Tanah berada di bawah acuan pot. Siram sedikit demi sedikit, lalu catat jumlahnya.')
   if (last.temp_c >= p.hot_c)
-    return result('PERIKSA_PANAS', 'Periksa paparan panas dan kondisi tanaman', 'Suhu melewati batas demonstrasi profil; suhu tinggi sendiri bukan perintah menambah air.')
+    return result('PERIKSA_PANAS', 'Pindahkan ke tempat teduh', 'Suhu tanah di atas batas. Panas saja bukan alasan menambah air.')
   if (phProblem)
-    return result('UKUR_ULANG_PH', 'Ukur ulang pH dengan metode acuan sebelum mengubah media', 'Tiga pembacaan pH di luar rentang profil; sistem tidak menentukan dosis pupuk atau dolomit.')
+    return result('UKUR_ULANG_PH', 'Ukur ulang pH tanah', 'Tiga bacaan pH di luar rentang. Tane belum bisa menentukan takaran pupuk.')
 
   // ponytail: regresi lokal maksimum 12 jam; model baru perlu siklus lapangan berlabel.
   const trend = recent.filter(r => !water || r.t_h > water.t_h)
@@ -161,11 +161,11 @@ export function evaluate(input: unknown): Decision {
       if (eta <= 12) {
         facts.eta_h = round(eta, 2)
         if (eta <= p.next_visit_h)
-          return result('PERIKSA_SEBELUM_PERGI', 'Jadwalkan pemeriksaan sebelum kunjungan berikutnya', `Jika laju kering bertahan, acuan terlewati sekitar ${eta.toFixed(1)} jam; bukan waktu siram pasti.`)
+          return result('PERIKSA_SEBELUM_PERGI', 'Cek pot sebelum pergi', `Bila tanah terus mengering, acuan terlewati sekitar ${eta.toFixed(1)} jam lagi. Ini perkiraan, bukan jadwal siram.`)
       }
     }
   }
-  return result('AMATI', 'Lanjutkan pengamatan sesuai jadwal', 'Belum ada kondisi terkonfirmasi yang membutuhkan tindakan; ketiadaan peringatan bukan jaminan tanaman sehat.')
+  return result('AMATI', 'Semua aman', 'Tidak ada yang perlu dilakukan sekarang. Tetap lihat tanaman sesekali.')
 }
 
 /** The reference phase on day `day` (HST) of a curated species' journey; the phase table lives in species.ts. */

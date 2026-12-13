@@ -68,7 +68,7 @@ test('watering window: now when dry, ±25 % of the projection otherwise, none be
 // Scripted API examples: these are contract checks, not evidence from a physical pot.
 test('server care labels keep per-pot provenance and missing readings explicit', () => {
   assert.equal(bandSourceLabel('own_pattern'), 'Berdasarkan pola pot Anda')
-  assert.equal(bandSourceLabel('profile'), 'Profil kurasi untuk pot ini')
+  assert.equal(bandSourceLabel('profile'), 'Acuan dari Tane untuk tanaman ini')
   const row = { slot_id: 'slot', unit_id: 'unit', name: 'Cabai', species_id: 1, moisture: null, state: 'no_reading', band_source: null, outlook: null }
   const [p] = parseCarePlants({ ok: true, plants: [row] })
   assert.equal(p.status.attention, true); assert.equal(p.status.word, 'Bacaan belum tersedia'); assert.equal(p.moisture, null)

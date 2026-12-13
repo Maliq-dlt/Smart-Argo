@@ -50,11 +50,11 @@ export function explainDeviceEvidence(context: ExplanationContext, question = ''
     decision,action,reason,mascot_state,source_mode:'rule_fallback',rule_version:'agronomy-v1.telemetry-v1',ai_status:'not_configured',
     explanation:`${action}. ${reason} ${phNote}${question.trim() ? 'Pertanyaan dicatat sebagai konteks; jawaban ini dibatasi bukti sensor dan aturan. ' : ''}Penjelasan aturan. Bukan diagnosis kesehatan tanaman atau perintah aktuator.`,
   })
-  if (!last) return result('DATA_BELUM_ADA','Tunggu bacaan perangkat','Belum ada paket perangkat pada periode kepemilikan ini dalam 24 jam terakhir.')
-  if (context.device_status!=='active' || context.registry_status!=='active') return result('PULIHKAN_DATA','Periksa status perangkat','Perangkat atau registri tidak aktif; rekomendasi ditahan.')
-  if (last.clock_status!=='synced' || Date.parse(last.measured_at)>now) return result('PULIHKAN_DATA','Periksa sinkronisasi jam','Jam belum tersinkron atau pengukuran berada di masa depan; kondisi saat ini belum dapat dinilai.')
-  if (now-Date.parse(last.measured_at)>300000) return result('PULIHKAN_DATA','Periksa sensor dan sambungan','Data terakhir lebih tua dari lima menit; paket tersimpan ini bukan kondisi saat ini.')
-  if (last.sensors.moisture.status!=='ok' || last.sensors.soil_temperature.status!=='ok') return result('PULIHKAN_DATA','Pulihkan sensor yang belum layak','Kelembapan atau suhu terakhir error/tidak diukur; angka pengganti tidak dibuat.')
+  if (!last) return result('DATA_BELUM_ADA','Tunggu bacaan perangkat','Belum ada bacaan dari alat dalam 24 jam terakhir.')
+  if (context.device_status!=='active' || context.registry_status!=='active') return result('PULIHKAN_DATA','Periksa status alat','Alat ini sedang tidak aktif, jadi Tane belum memberi saran.')
+  if (last.clock_status!=='synced' || Date.parse(last.measured_at)>now) return result('PULIHKAN_DATA','Periksa jam alat','Jam alat belum cocok, jadi kondisi saat ini belum bisa dinilai.')
+  if (now-Date.parse(last.measured_at)>300000) return result('PULIHKAN_DATA','Periksa sensor dan sambungan','Data terakhir tidak terbaca atau sudah lebih dari lima menit.')
+  if (last.sensors.moisture.status!=='ok' || last.sensors.soil_temperature.status!=='ok') return result('PULIHKAN_DATA','Periksa sensor','Kelembapan atau suhu terakhir tidak terbaca. Tane tidak menebak angkanya.')
   if (context.profile?.provenance_status!=='pinned') return result('PROFIL_BELUM_LAYAK','Periksa sumber profil','Profil lama belum mempunyai salinan sumber yang tetap; rekomendasi ditahan.')
   const profile=context.profile?.parameters
   if (!record(profile)) return result('PROFIL_BELUM_LAYAK','Periksa profil unit','Profil terbit tidak memuat parameter aturan yang dapat digunakan.')
