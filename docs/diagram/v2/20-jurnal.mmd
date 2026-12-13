@@ -1,0 +1,40 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+flowchart TD
+  A([Pilih pot dan tindakan]) --> B{Akun terhubung?}
+  B -->|Latihan| C[Simpan di sesi latihan]
+  B -->|Ya| D[Periksa unit dan pemilik]
+  D -->|Hak tidak sesuai| E[Hentikan penyimpanan]
+  D -->|Sah| F[Kirim tindakan, waktu<br/>dan ID permintaan]
+  F -->|Sudah tersimpan| G[Ambil entri sebelumnya]
+  F -->|Baru dan valid| H[Tambah entri jurnal]
+  G --> I([Segarkan Aktivitas])
+  H --> I
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class I utama

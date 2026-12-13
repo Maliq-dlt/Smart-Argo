@@ -1,0 +1,38 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+flowchart TD
+  A([ESP32 mengirim paket v2]) --> B{Format dan tanda<br/>tangan Ed25519 sah?}
+  B -->|Tidak| C[Tolak paket]
+  B -->|Ya| D{Identitas, waktu<br/>dan urutan valid?}
+  D -->|Konflik| E[Tolak tanpa menimpa data]
+  D -->|Duplikat identik| F[Akui tanpa menambah data]
+  D -->|Paket baru| G[Simpan paket dan status<br/>setiap sensor]
+  G --> H[Perbarui riwayat unit]
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class G utama

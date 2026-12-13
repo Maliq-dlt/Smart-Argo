@@ -1,38 +1,30 @@
 @startuml
 left to right direction
-skinparam backgroundColor #FFFFFF
 skinparam shadowing false
+skinparam backgroundColor #FBFCF9
 skinparam defaultFontName Arial
 skinparam defaultFontSize 15
-skinparam roundcorner 10
-skinparam linetype ortho
-skinparam nodesep 32
-skinparam ranksep 75
-skinparam ArrowColor #52665D
-skinparam actorBorderColor #243E32
-skinparam actorFontColor #243E32
-skinparam usecaseBackgroundColor #F3F8F4
-skinparam usecaseBorderColor #527C63
-skinparam rectangleBorderColor #A8BAAF
-skinparam rectangleFontColor #243E32
-title Pengetahuan terbuka
-
-actor "Pengguna" as User
-actor "Kontributor ahli" as Expert
-actor "Kurator agronomi" as Curator
-rectangle "SMART AGRO | KOMUNITAS - RENCANA" {
-  usecase "KB-01\nBaca profil tanaman\ndan sumber rujukan" as K1
-  usecase "KB-02\nAjukan data, bukti\ndan lisensi kontribusi" as K2
-  usecase "KB-03\nPerbaiki kontribusi\nberdasarkan tinjauan" as K3
-  usecase "KB-04\nTinjau dan terbitkan\nversi profil tanaman" as K4
+skinparam defaultFontColor #18211B
+skinparam actorBorderColor #2F5A3C
+skinparam actorBackgroundColor #EEF3E9
+skinparam arrowColor #56755F
+skinparam usecaseBorderColor #56755F
+skinparam usecaseBackgroundColor #EEF3E9
+skinparam rectangleBorderColor #94AD99
+skinparam rectangleBackgroundColor #FFFFFF
+skinparam nodesep 20
+skinparam ranksep 50
+actor "Pembaca" as Pembaca
+actor "Kontributor" as Penulis
+actor "Kurator" as Kurator
+rectangle "Tane · Kurasi profil" {
+  usecase "KB-01\nBaca profil terbit" as U0
+  usecase "KB-02\nKirim bukti dan izin" as U1
+  usecase "KB-03\nPerbaiki pengajuan" as U2
+  usecase "KB-04\nTinjau dan terbitkan versi" as U3
 }
-User -- K1
-Expert -- K2
-Expert -- K3
-K4 -- Curator
-
-legend bottom
-  Stickman = peran eksternal, bukan anggota tim pengembang.
-  Garis tanpa panah = interaksi; urutan ada pada flowchart.
-endlegend
+Pembaca -- U0
+Penulis -- U1
+Penulis -- U2
+Kurator -- U3
 @enduml

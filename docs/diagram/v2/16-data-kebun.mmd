@@ -1,0 +1,58 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+erDiagram
+  account ||--o{ garden_site : mengelola
+  garden_site ||--o{ garden_slot : memuat
+  unit |o--o{ garden_slot : terhubung
+  garden_slot ||--o{ plant_cycle : riwayat
+  plant_species ||--o{ plant_cycle : jenis
+  account {
+    uuid id PK
+  }
+  garden_site {
+    uuid id PK
+    uuid account_id FK
+    text name
+  }
+  garden_slot {
+    uuid id PK
+    uuid site_id FK
+    uuid unit_id FK
+  }
+  plant_species {
+    integer species_id PK
+    text name
+  }
+  plant_cycle {
+    uuid id PK
+    uuid slot_id FK
+    integer species_id FK
+    date planted_on
+    date ended_on
+  }

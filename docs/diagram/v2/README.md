@@ -1,84 +1,64 @@
-# Tane — rancangan produk, revisi 2
+# Diagram sistem Tane
 
-Revisi 26 September 2026. Memasukkan klarifikasi pemilik proyek: dua varian produk, energi panel surya–baterai, identitas produk berbasis QR, blockchain, hadiah berkebun, AI dan maskot 2D, serta kontribusi pengetahuan terbuka.
+[Buka atlas offline](../index.html) · [Spesifikasi](SPESIFIKASI.md) · [Cara memeriksa paket](VERIFIKASI.md)
 
-**Keputusan terkonfirmasi:** “mining” berarti hadiah token/poin dari aktivitas dan energi terverifikasi, tanpa mining komputasi berat. Pilihan komponen, ambang daya, nilai hadiah dan jadwal perluasan demo belum ditetapkan. Rincian kontrol teknis dalam paket ini merupakan rancangan yang disarankan, bukan fitur yang sudah selesai dibangun.
+Edisi 12 Desember 2026. Pilih **Sumber** untuk mengedit Mermaid atau PlantUML, **SVG** untuk memperbesar tanpa kehilangan ketajaman, atau **PNG** untuk presentasi. Nomor diagram dipertahankan agar rujukan dari dokumen lain mudah dilacak.
 
-## Mulai dari sini
+## Aplikasi
 
-1. Lihat `00-alur-produk.mmd` untuk perjalanan produk secara utuh.
-2. Gunakan empat `use-case-*.puml` untuk aktor stickman dan tujuan tiap peran.
-3. Gunakan flowchart modul untuk urutan, keputusan, serta kegagalannya.
-4. Gunakan tiga model data untuk entitas dan hubungan; baca batas integritas dalam [SPESIFIKASI.md](SPESIFIKASI.md) sebelum membuat schema DB.
-5. Lihat `14-simulator-saat-ini.mmd` untuk kemampuan yang benar-benar tersedia sekarang.
+| No. | Diagram | Berkas | Acuan |
+| --- | --- | --- | --- |
+| 00 | Dari pot ke tindakan | [Sumber](00-alur-produk.mmd) · [SVG](svg/00-alur-produk.svg) · [PNG](png/00-alur-produk.png) | [App.tsx](../../../src/App.tsx) |
+| 14 | Latihan dan kebun terhubung | [Sumber](14-latihan-dan-akun.mmd) · [SVG](svg/14-latihan-dan-akun.svg) · [PNG](png/14-latihan-dan-akun.png) | [siteRoute.ts](../../../src/lib/siteRoute.ts) |
+| 01 | Perawatan tanaman | [Sumber](01-use-case-pemilik.puml) · [SVG](svg/01-use-case-pemilik.svg) · [PNG](png/01-use-case-pemilik.png) | [SPESIFIKASI.md](../../../docs/diagram/v2/SPESIFIKASI.md) |
+| 20 | Jurnal perawatan | [Sumber](20-jurnal.mmd) · [SVG](svg/20-jurnal.svg) · [PNG](png/20-jurnal.png) | [care-history-api.md](../../../docs/care-history-api.md) |
+| 21 | Peringatan dan privasi akun | [Sumber](21-peringatan.mmd) · [SVG](svg/21-peringatan.svg) · [PNG](png/21-peringatan.png) | [index.ts](../../../supabase/functions/alert-dispatch/index.ts) |
 
-## Indeks kode
+## Kepemilikan produk
 
-| Nomor | Diagram | Sumber |
-| --- | --- | --- |
-| 00 | Perjalanan produk: beli, rawat, hadiah, penukaran | [Mermaid](00-alur-produk.mmd) |
-| 01 | Pemilik, pemantauan dan maskot AI | [PlantUML](01-use-case-pemilik.puml) |
-| 02 | Keaslian, aktivasi dan kepemilikan produk | [PlantUML](02-use-case-produk.puml) |
-| 03 | Hadiah dan penukaran produk | [PlantUML](03-use-case-reward.puml) |
-| 04 | Kontribusi ahli dan kurasi pengetahuan | [PlantUML](04-use-case-komunitas.puml) |
-| 05 | Aktivasi QR dan pengikatan pemilik | [Mermaid](05-aktivasi-qr.mmd) |
-| 06 | Data, keputusan, AI dan emosi maskot | [Mermaid](06-data-ai-maskot.mmd) |
-| 07 | Jalur energi panel, baterai dan beban | [Mermaid](07-energi-surya-baterai.mmd) |
-| 08 | Perolehan hadiah dan penukaran | [Mermaid](08-reward-dan-penukaran.mmd) |
-| 09 | Kontribusi sampai publikasi profil tanaman | [Mermaid](09-kontribusi-pengetahuan.mmd) |
-| 10 | Arsitektur aplikasi dan backend | [Mermaid](10-arsitektur.mmd) |
-| 11 | Data akun, perangkat, pot/zona dan pengukuran | [Mermaid ERD](11-data-operasional.mmd) |
-| 12 | Data energi, hadiah, ledger dan stok | [Mermaid ERD](12-data-reward.mmd) |
-| 13 | Data kontribusi, tinjauan dan versi profil | [Mermaid ERD](13-data-pengetahuan.mmd) |
-| 14 | Simulator yang sudah berjalan | [Mermaid](14-simulator-saat-ini.mmd) |
-| 15 | Pencatatan dan pemeriksaan bukti blockchain | [Mermaid](15-bukti-blockchain.mmd) |
+| No. | Diagram | Berkas | Acuan |
+| --- | --- | --- | --- |
+| 02 | Identitas produk | [Sumber](02-use-case-produk.puml) · [SVG](svg/02-use-case-produk.svg) · [PNG](png/02-use-case-produk.png) | [SPESIFIKASI.md](../../../docs/diagram/v2/SPESIFIKASI.md) |
+| 05 | Klaim pertama | [Sumber](05-aktivasi-qr.mmd) · [SVG](svg/05-aktivasi-qr.svg) · [PNG](png/05-aktivasi-qr.png) | [index.ts](../../../supabase/functions/product-claim/index.ts) |
+| 25 | Perpindahan kepemilikan | [Sumber](25-transfer-produk.mmd) · [SVG](svg/25-transfer-produk.svg) · [PNG](png/25-transfer-produk.png) | [20261113010000_ownership_transfer.sql](../../../supabase/migrations/20261113010000_ownership_transfer.sql) |
+| 15 | Dua jalur bukti | [Sumber](15-bukti-dan-outbox.mmd) · [SVG](svg/15-bukti-dan-outbox.svg) · [PNG](png/15-bukti-dan-outbox.png) | [chainProof.ts](../../../src/lib/chainProof.ts) |
 
-Folder `svg/` berisi hasil render vektor; `png/` berisi gambar untuk unggah cepat. Diagram dipisah agar tidak ada satu board dengan puluhan garis saling melintas. Hubungan use case tidak diberi panah urutan: urutan berada di flowchart. Tidak ada `include` atau `extend` yang dipaksakan untuk menyatakan urutan menu.
+## Sensor, perawatan dan kurasi
 
-## Impor ke alat lain
+| No. | Diagram | Berkas | Acuan |
+| --- | --- | --- | --- |
+| 18 | Dari ESP32 ke riwayat | [Sumber](18-telemetri.mmd) · [SVG](svg/18-telemetri.svg) · [PNG](png/18-telemetri.png) | [telemetry-v2.md](../../../docs/telemetry-v2.md) |
+| 19 | Kapan pot perlu disiram | [Sumber](19-keputusan-perawatan.mmd) · [SVG](svg/19-keputusan-perawatan.svg) · [PNG](png/19-keputusan-perawatan.png) | [sensor-care-api.md](../../../docs/sensor-care-api.md) |
+| 06 | Asal penjelasan | [Sumber](06-data-ai-maskot.mmd) · [SVG](svg/06-data-ai-maskot.svg) · [PNG](png/06-data-ai-maskot.png) | [index.ts](../../../supabase/functions/unit-explanation/index.ts) |
+| 04 | Kurasi profil | [Sumber](04-use-case-komunitas.puml) · [SVG](svg/04-use-case-komunitas.svg) · [PNG](png/04-use-case-komunitas.png) | [SPESIFIKASI.md](../../../docs/diagram/v2/SPESIFIKASI.md) |
+| 09 | Dari usulan ke profil | [Sumber](09-kontribusi-pengetahuan.mmd) · [SVG](svg/09-kontribusi-pengetahuan.svg) · [PNG](png/09-kontribusi-pengetahuan.png) | [profile-curation.md](../../../docs/profile-curation.md) |
 
-### Mermaid
+## Energi dan Sinar
 
-Buka [Mermaid Live](https://mermaid.live/), lalu tempel seluruh isi satu `.mmd`. Mermaid menyediakan flowchart dan ERD dalam paket ini. **Mermaid tidak memiliki tipe use case UML native dengan stickman**; gunakan PlantUML atau gambar hasil render untuk use case.
+| No. | Diagram | Berkas | Acuan |
+| --- | --- | --- | --- |
+| 07 | Dua titik ukur energi | [Sumber](07-energi-surya-baterai.mmd) · [SVG](svg/07-energi-surya-baterai.svg) · [PNG](png/07-energi-surya-baterai.png) | [README.md](../../../firmware/README.md) |
+| 08 | Dari meter ke Sinar | [Sumber](08-kredit-sinar.mmd) · [SVG](svg/08-kredit-sinar.svg) · [PNG](png/08-kredit-sinar.png) | [20261206020000_energy_daily_allowance.sql](../../../supabase/migrations/20261206020000_energy_daily_allowance.sql) |
+| 03 | Program Sinar | [Sumber](03-use-case-reward.puml) · [SVG](svg/03-use-case-reward.svg) · [PNG](png/03-use-case-reward.png) | [SPESIFIKASI.md](../../../docs/diagram/v2/SPESIFIKASI.md) |
+| 22 | Penukaran hadiah | [Sumber](22-penukaran.mmd) · [SVG](svg/22-penukaran.svg) · [PNG](png/22-penukaran.png) | [energy-rewards.md](../../../docs/energy-rewards.md) |
 
-### PlantUML
+## Data dan layanan
 
-Tempel `.puml` utuh, termasuk `@startuml` dan `@enduml`, pada editor PlantUML. Empat diagram memakai aktor stickman, oval use case, batas sistem, dan asosiasi tanpa panah. Layout orthogonal sudah diuji dengan PlantUML 1.2025.4. Tata letak dapat sedikit berbeda pada versi engine lain.
+| No. | Diagram | Berkas | Acuan |
+| --- | --- | --- | --- |
+| 10 | Arsitektur layanan | [Sumber](10-arsitektur.mmd) · [SVG](svg/10-arsitektur.svg) · [PNG](png/10-arsitektur.png) | [backend-gateway.mjs](../../../scripts/backend-gateway.mjs) |
+| 11 | Akun, produk dan hak akses | [Sumber](11-data-operasional.mmd) · [SVG](svg/11-data-operasional.svg) · [PNG](png/11-data-operasional.png) | [migrations](../../../supabase/migrations/) |
+| 16 | Lokasi dan siklus tanam | [Sumber](16-data-kebun.mmd) · [SVG](svg/16-data-kebun.svg) · [PNG](png/16-data-kebun.png) | [migrations](../../../supabase/migrations/) |
+| 17 | Penempatan alat dan bacaan | [Sumber](17-data-sensor.mmd) · [SVG](svg/17-data-sensor.svg) · [PNG](png/17-data-sensor.png) | [migrations](../../../supabase/migrations/) |
+| 13 | Asal profil tanaman | [Sumber](13-data-pengetahuan.mmd) · [SVG](svg/13-data-pengetahuan.svg) · [PNG](png/13-data-pengetahuan.png) | [migrations](../../../supabase/migrations/) |
+| 12 | Energi, kredit dan penukaran | [Sumber](12-data-reward.mmd) · [SVG](svg/12-data-reward.svg) · [PNG](png/12-data-reward.png) | [migrations](../../../supabase/migrations/) |
+| 23 | Model pot pada web | [Sumber](23-model-pot.mmd) · [SVG](svg/23-model-pot.svg) · [PNG](png/23-model-pot.png) | [taneDomain.ts](../../../src/lib/taneDomain.ts) |
+| 24 | Model Dompet Sinar | [Sumber](24-model-sinar.mmd) · [SVG](svg/24-model-sinar.svg) · [PNG](png/24-model-sinar.png) | [taneDomain.ts](../../../src/lib/taneDomain.ts) |
 
-### Miro
+## Membaca diagram
 
-Unggah PNG atau SVG sebagai gambar ke board; PNG tersedia jika SVG tidak didukung pada workspace. Jika aplikasi Mermaid/PlantUML tersedia, tempel sumbernya di sana. Simpan sumber sebagai lampiran untuk revisi berikutnya. Unggah gambar tidak otomatis mengubahnya menjadi shape Miro yang dapat diedit. Impor langsung pada akun Miro pengguna belum diuji.
-
-### diagrams.net
-
-Gunakan penyisipan Mermaid jika versi editor mendukungnya, atau impor SVG/PNG. Sumber PlantUML juga dapat dipakai pada editor yang mendukung PlantUML. Tidak perlu menyalin seluruh paket ke satu diagram.
-
-## Status implementasi
-
-| Bagian | Status |
-| --- | --- |
-| Simulator, aturan agronomi lokal, regresi linear lokal, sesi, grafik dan JSON | Sudah ada pada aplikasi |
-| Pratinjau telemetri JSON | Sudah ada; terpisah dari mesin keputusan simulator |
-| Akun, aktivasi QR dan identitas perangkat fisik | Rancangan baru |
-| AI backend dan maskot 2D interaktif | Rancangan; penjelasan aturan lokal saat ini bukan layanan AI tersebut |
-| Blockchain identitas dan audit | Rancangan; belum terhubung pada aplikasi |
-| Energi surya, baterai, pengukuran energi dan IoT nyata | Rancangan; perangkat belum tersedia |
-| Reward, penukaran, multi-zona dan kontribusi komunitas | Rancangan baru |
-
-Dokumen makalah lama belum diubah. Pembaruan ini berada pada paket diagram dan spesifikasi pendamping. Penambahan model data bukan migrasi DB atau implementasi fitur.
-
-## Verifikasi
-
-Empat sumber PlantUML dirender dengan engine lokal; dua belas Mermaid lolos parser dan renderer Mermaid 11.12.2. Hasil diperiksa secara visual. Pemeriksaan tambahan mencakup ID use case, hubungan aktor, kode status, konsistensi berkas, XML SVG, dan kemasan ZIP. Catatan perintah dan hasil ada dalam [VERIFIKASI.md](VERIFIKASI.md).
-
-## Referensi
-
-- Implementasi: `src/App.tsx`, `src/lib/agronomyEngine.ts`, `src/lib/sessionStore.ts`, `src/lib/telemetry.ts`, `docs/telemetry-v1.md`; makalah awal dan klarifikasi pemilik proyek.
-- [PlantUML: use case](https://plantuml.com/use-case-diagram): aktor, oval, batas sistem dan relasi.
-- [OWASP: Authentication](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html): autentikasi, pembatasan percobaan dan perlindungan akun.
-- [OWASP: Forgot Password](https://cheatsheetseries.owasp.org/cheatsheets/Forgot_Password_Cheat_Sheet.html): prinsip token acak, sekali pakai, penyimpanan aman dan masa berlaku; diadaptasi untuk challenge aktivasi, bukan standar sertifikasi QR produk.
-- [OWASP: Cryptographic Storage](https://cheatsheetseries.owasp.org/cheatsheets/Cryptographic_Storage_Cheat_Sheet.html): minimisasi data, enkripsi dan pengelolaan kunci.
-- [PostgreSQL: Unique Indexes](https://www.postgresql.org/docs/current/indexes-unique.html): dasar batas unik untuk kepemilikan dan idempotensi.
-- [Texas Instruments BQ24650](https://www.ti.com/product/BQ24650): contoh kelas pengendali pengisian baterai dengan input surya dan MPPT; bukan keputusan memilih komponen ini untuk Tane.
-
-Referensi web di atas dibaca pada 26 September 2026. Tidak ada klaim bahwa blockchain menjamin perangkat mustahil dikloning, data sensor benar, atau program hadiah pasti mengurangi emisi.
+- **Perawatan.** Lihat diagram 18 untuk paket ESP32 dan 19 untuk keputusan siram. Tampilan kondisi pot mengikuti usia bacaan, ketersediaan profil dan riwayat tindakan. Latihan memakai data contoh.
+- **Energi.** Jalur fisik pada diagram 07 mengikuti [panduan firmware](../../../firmware/README.md). Dua meter opsional mengukur panen dan beban. Akurasi masih perlu [uji bangku](../../../firmware/UJI-BANGKU.md). Poin Sinar mengikuti [kebijakan server](../../energy-rewards.md).
+- **Data.** Lima ERD menampilkan tabel dan kolom terpilih. Lingkaran berarti opsional, garis tunggal berarti satu dan kaki bercabang berarti banyak. PK menunjukkan kunci primer dan FK menunjukkan kunci asing. Hubungan antardiagram dilacak lewat nama tabel dan kolom. [Migrasi SQL](../../../supabase/migrations/) menjadi acuan lengkap.
+- **Model web.** Diagram 23 dan 24 memuat bagian yang dipakai tampilan dari [taneDomain.ts](../../../src/lib/taneDomain.ts). Tanda tanya menandai nilai yang bisa kosong.
+- **Batas bukti.** Diagram 15 membedakan verifikasi berkas sesi lama, komitmen kepemilikan dan pencatatan poin internal. Dukungan kode tidak menjamin layanan eksternal telah diaktifkan.

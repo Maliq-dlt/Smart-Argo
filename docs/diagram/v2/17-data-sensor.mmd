@@ -1,0 +1,67 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+erDiagram
+  device ||--o{ device_placement : riwayat
+  unit ||--o{ device_placement : lokasi
+  unit ||--o{ telemetry_packet : tujuan
+  telemetry_packet |o--o{ measurement : rincian
+  unit ||--o{ care_journal : tindakan
+  device {
+    uuid id PK
+    uuid product_id FK
+  }
+  device_placement {
+    uuid id PK
+    uuid device_id FK
+    uuid unit_id FK
+    timestamptz start_at
+    timestamptz end_at
+  }
+  unit {
+    uuid id PK
+    uuid product_id FK
+  }
+  telemetry_packet {
+    uuid id PK
+    uuid unit_id FK
+    uuid device_id FK
+    integer sequence
+  }
+  measurement {
+    uuid id PK
+    uuid packet_id FK
+    text sensor_id
+    text quality_status
+  }
+  care_journal {
+    uuid id PK
+    uuid unit_id FK
+    uuid ownership_id FK
+    text kind
+  }

@@ -1,0 +1,56 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+classDiagram
+  direction TB
+  class RewardBalance {
+    number confirmed
+    number reserved
+    number available
+    boolean active
+  }
+  class EnergySummary {
+    EnergyDay[] days
+    EnergyPolicy policy?
+  }
+  class EnergyDay {
+    Date date
+    number windows
+    number solarWh
+    number loadWh
+    number creditedPoints
+  }
+  class EnergyPolicy {
+    string version
+    number effectiveWh
+    number remainderWh
+    number dailyCap
+    number era
+  }
+  EnergySummary "1" *-- "*" EnergyDay : hari
+  EnergySummary "1" o-- "0..1" EnergyPolicy : aturan

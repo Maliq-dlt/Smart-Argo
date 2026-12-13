@@ -1,39 +1,32 @@
 @startuml
 left to right direction
-skinparam backgroundColor #FFFFFF
 skinparam shadowing false
+skinparam backgroundColor #FBFCF9
 skinparam defaultFontName Arial
 skinparam defaultFontSize 15
-skinparam roundcorner 10
-skinparam linetype ortho
-skinparam nodesep 32
-skinparam ranksep 75
-skinparam ArrowColor #52665D
-skinparam actorBorderColor #243E32
-skinparam actorFontColor #243E32
-skinparam usecaseBackgroundColor #F3F8F4
-skinparam usecaseBorderColor #527C63
-skinparam rectangleBorderColor #A8BAAF
-skinparam rectangleFontColor #243E32
-title Hadiah dan penukaran
-
-actor "Pemilik" as Owner
-actor "Operator program" as Operator
-rectangle "SMART AGRO | REWARD - RENCANA" {
-  usecase "RW-01\nLihat saldo, riwayat\ndan aturan hadiah" as R1
-  usecase "RW-02\nAjukan klaim aktivitas\ndan energi terverifikasi" as R2
-  usecase "RW-03\nTukar saldo dengan\nproduk yang tersedia" as R3
-  usecase "RW-04\nTinjau klaim mencurigakan\ndan keberatan" as R4
-  usecase "RW-05\nKelola katalog, stok\ndan pemenuhan pesanan" as R5
+skinparam defaultFontColor #18211B
+skinparam actorBorderColor #2F5A3C
+skinparam actorBackgroundColor #EEF3E9
+skinparam arrowColor #56755F
+skinparam usecaseBorderColor #56755F
+skinparam usecaseBackgroundColor #EEF3E9
+skinparam rectangleBorderColor #94AD99
+skinparam rectangleBackgroundColor #FFFFFF
+skinparam nodesep 20
+skinparam ranksep 50
+actor "Pemilik" as Pemilik
+actor "Meter energi" as Meter
+actor "Operator program" as Petugas
+rectangle "Tane · Program Sinar" {
+  usecase "RW-01\nLihat saldo dan riwayat" as U0
+  usecase "RW-02\nKirim bukti energi" as U1
+  usecase "RW-03\nTukar Sinar dengan hadiah" as U2
+  usecase "RW-04\nTinjau kasus dan koreksi" as U3
+  usecase "RW-05\nAtur kebijakan, stok\ndan pemenuhan" as U4
 }
-Owner -- R1
-Owner -- R2
-Owner -- R3
-R4 -- Operator
-R5 -- Operator
-
-legend bottom
-  Stickman = peran eksternal, bukan anggota tim pengembang.
-  Garis tanpa panah = interaksi; urutan ada pada flowchart.
-endlegend
+Pemilik -- U0
+Meter -- U1
+Pemilik -- U2
+Petugas -- U3
+Petugas -- U4
 @enduml

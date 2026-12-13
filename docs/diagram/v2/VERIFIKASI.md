@@ -1,46 +1,36 @@
-# Verifikasi paket diagram revisi 2
+# Verifikasi diagram Tane
 
-Tanggal: 26 September 2026. Acuan aplikasi: commit `3cb7cc55f9457e77c51adb068a67f6a6e5b85b20`.
+Edisi 12 Desember 2026, berdasarkan berkas lokal pada cabang `codex/ios-foundation`. Acuan Git awal `1b0dcd1` dan perubahan lokal pada web serta aplikasi mobile ikut diperiksa.
 
-## Hasil render
+## Pemeriksaan paket
 
-- 4 sumber `.puml`: berhasil dirender dengan PlantUML 1.2025.4 dan runtime Java lokal.
-- 12 sumber `.mmd`: lolos parser dan renderer Mermaid 11.12.2 pada Chrome lokal.
-- SVG dan PNG disertakan. `render-manifest.json` mencatat engine, dimensi dan SHA-256 tiap sumber serta gambar.
-- Pemeriksaan visual mencakup figur aktor, batas sistem, kepadatan garis, teks keputusan, judul kelompok dan label hubungan ERD. Empat use case memiliki lebar kurang dari 1.000 piksel, dengan oval yang tidak saling menimpa.
-
-## Pemeriksaan paket yang dapat dijalankan
-
-Dari folder hasil ekstraksi paket:
+Jalankan dari root repositori dengan Python 3.
 
 ```powershell
-python check_diagrams.py
+python -B docs/diagram/v2/check_diagrams.py
 ```
 
-Pemeriksaan memakai Python standard library. Memeriksa jumlah diagram, 20 ID use case, kesamaan hubungan aktor antara sumber dan SVG PlantUML, figur stickman, oval yang tidak saling bertumpuk, integritas sumber/gambar, serta tautan dokumen. Ini bukan pengujian fitur produk yang belum diimplementasikan. Jika sumber diubah, render dan manifest perlu diperbarui; kegagalan hash mencegah gambar lama dianggap cocok dengan sumber baru.
+Pemeriksa memakai pustaka standar Python. Pemeriksaan mencakup inventaris sumber, SHA-256 sumber dan hasil render, ukuran PNG, struktur SVG, kecocokan atlas offline, 20 kode use case, hubungan aktor, batas elips dan tautan dokumen.
 
-Hasil pemeriksaan paket: **PASS** untuk 16 diagram, 20 use case, asosiasi aktor, figur stickman, posisi oval, hash dan tautan. Seluruh SVG lolos parser XML dan tidak memakai `foreignObject` untuk label HTML.
+| Jenis | Jumlah | Verifikasi |
+| --- | --- | --- |
+| Alur dan arsitektur | 15 | Mermaid 11.12.2, label keputusan dan arah aliran |
+| Use case | 4 | PlantUML 1.2025.4, aktor dan asosiasi untuk APP, ID, RW dan KB |
+| ERD | 5 | Mermaid, relasi dan kolom dibandingkan dengan migrasi SQL |
+| Model TypeScript | 2 | Mermaid, nama tipe serta bidang dibandingkan dengan `src/lib/taneDomain.ts` |
 
-## Perintah render yang dipakai di workspace
+Pemeriksaan terpisah pada edisi ini mencocokkan 87 nama kolom dan 22 relasi kunci asing di ERD dengan migrasi SQL, serta 31 nama bidang dengan antarmuka TypeScript. Jalankan pemeriksaan skema kembali jika model berubah.
 
-Dijalankan dari folder `simulasi-web`:
+## Cakupan dan revisi
 
-```powershell
-$env:TEMP = Join-Path (Get-Location) '.tmp'
-$env:TMP = $env:TEMP
-$javaExe = Get-ChildItem -LiteralPath '.tmp/plantuml' -Filter java.exe -Recurse | Select-Object -First 1 -ExpandProperty FullName
-& $javaExe "-Djava.io.tmpdir=$env:TEMP" '-Djava.awt.headless=true' -jar '.tmp/plantuml/plantuml-1.2025.4.jar' -charset UTF-8 -tsvg 'docs/diagram/v2/*.puml' -o svg
-$env:PLAYWRIGHT_MODULE = 'C:\Users\malik\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\node_modules\playwright'
-node .tmp/diagram-revision/render.cjs
-python docs/diagram/v2/check_diagrams.py
-git diff --check
-git diff
-```
+Alur utama sekarang mengikuti Hari ini, Aktivitas dan Akun. Editor skenario, terminal dan impor sesi lama telah dikeluarkan dari navigasi aktif. Latihan dan akun terhubung dibahas dalam diagram 14. Bukti sesi lama dipisahkan dari antrean komitmen dan saldo Sinar pada diagram 15.
 
-Runtime renderer berada dalam `.tmp` workspace dan tidak dimasukkan ke ZIP. Dependency aplikasi tidak ditambah atau diubah. Pengguna alat web dapat merender kode melalui Mermaid/PlantUML tanpa menyalin runtime lokal tersebut.
+Rancangan daya, kredit dan penukaran dipisah agar perhitungan energi tidak disamakan dengan pemberian hadiah. Model data memisahkan identitas produk, kebun, telemetri, kurasi dan transaksi. Diagram lama yang mendokumentasikan simulator, serta ekspor board Oktober, digantikan oleh paket ini.
 
-## Batas pengujian
+## Format dan pemeliharaan
 
-Impor langsung ke akun Miro belum diuji. PNG/SVG tidak menjamin konversi menjadi shape Miro native. Diagram PlantUML merupakan use case UML; Mermaid digunakan untuk flowchart dan ERD.
+Sunting sumber `.mmd` atau `.puml`, lalu render ulang SVG dan PNG yang bersesuaian. PNG dibuat pada skala 2× dari SVG di Chrome. Pertahankan nomor dan nama sumber untuk tautan yang sudah dipakai. Sinkronkan gambar pada [atlas HTML](../index.html) dan nilai SHA-256 di [manifest](render-manifest.json), kemudian jalankan pemeriksaan di atas.
 
-Tidak ada perubahan source aplikasi, firmware, kontrak blockchain atau schema DB. Test, lint, type-check dan build aplikasi tidak diulang karena perubahan hanya dokumentasi dan artefak diagram. Skenario aktivasi, serangan replay, penukaran, energi dan AI dalam spesifikasi adalah kriteria penerimaan untuk implementasi berikutnya, bukan hasil uji fitur yang sudah berjalan.
+Pratinjau HTML menyertakan Fraunces dan General Sans agar dapat dibuka tanpa jaringan. Pemeriksa paket mencocokkan data font yang disematkan dengan tiga berkas WOFF2 di [public/fonts](../../../public/fonts/). Pemeriksa umum diagram-design menolak CSS yang memakai URL data, termasuk ketiga font lokal ini.
+
+Dalam pemeriksaan Chrome, seluruh 26 gambar dimuat tanpa permintaan jaringan pada halaman atlas. Navigasi dan lebar halaman diperiksa pada 320, 390, 768, 1024 dan 1440 piksel. Pemeriksaan tampilan di browser desktop dan emulasi lebar ponsel tidak membuktikan fungsi perangkat fisik, keadaan cloud maupun pembaruan board Miro.

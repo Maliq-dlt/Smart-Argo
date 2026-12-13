@@ -1,54 +1,60 @@
 ---
-title: "RANCANGAN: data pengetahuan"
 config:
-  htmlLabels: false
   theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
   themeVariables:
-    fontFamily: Arial
-    fontSize: 15px
-    primaryColor: "#F3F8F4"
-    primaryTextColor: "#111827"
-    primaryBorderColor: "#527C63"
-    lineColor: "#52665D"
-    secondaryColor: "#eff6ff"
-    tertiaryColor: "#ffffff"
-  themeCSS: '.edgeLabel .label rect.background { fill: #ffffff; } .edgeLabel .label text { fill: #111827; }'
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
   flowchart:
     htmlLabels: false
-    curve: stepAfter
-    nodeSpacing: 24
-    rankSpacing: 40
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
 ---
 erDiagram
-    direction LR
-    PLANT_PROFILE ||--o{ PROFILE_VERSION : memiliki_versi
-    CONTRIBUTION ||--o{ REVIEW : ditinjau
-    CONTRIBUTION ||--o{ PROFILE_VERSION : menjadi_sumber
-    PLANT_PROFILE {
-        uuid id PK
-        string species_variety
-        string context_scope
-    }
-    CONTRIBUTION {
-        uuid id PK
-        uuid author_account_id FK
-        string source_method_license
-        string evidence_ref
-        string status
-    }
-    REVIEW {
-        uuid id PK
-        uuid contribution_id FK
-        uuid reviewer_account_id FK
-        string decision_reason
-        datetime reviewed_at
-    }
-    PROFILE_VERSION {
-        uuid id PK
-        uuid profile_id FK
-        uuid contribution_id FK
-        int version
-        string parameters_and_scope
-        string evidence_level
-        datetime published_at
-    }
+  plant_profile ||--o{ contribution : menerima
+  contribution ||--o{ contribution_revision : revisi
+  contribution ||--o{ review : ditinjau
+  contribution ||--o{ profile_version : sumber
+  plant_profile {
+    uuid id PK
+    text species_variety
+  }
+  contribution {
+    uuid id PK
+    uuid profile_id FK
+    uuid author_account_id FK
+    text status
+  }
+  contribution_revision {
+    uuid id PK
+    uuid contribution_id FK
+    integer revision
+  }
+  review {
+    uuid id PK
+    uuid contribution_id FK
+    uuid reviewer_account_id FK
+    text decision
+  }
+  profile_version {
+    uuid id PK
+    uuid profile_id FK
+    uuid contribution_id FK
+    integer version
+  }

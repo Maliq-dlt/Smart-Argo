@@ -1,32 +1,41 @@
 ---
 config:
-  htmlLabels: false
   theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
   themeVariables:
-    fontFamily: Arial
-    fontSize: 15px
-    primaryColor: "#F3F8F4"
-    primaryTextColor: "#111827"
-    primaryBorderColor: "#527C63"
-    lineColor: "#52665D"
-    secondaryColor: "#eff6ff"
-    tertiaryColor: "#ffffff"
-  themeCSS: '.edgeLabel .label rect.background { fill: #ffffff; } .edgeLabel .label text { fill: #111827; }'
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
   flowchart:
     htmlLabels: false
-    curve: stepAfter
-    nodeSpacing: 24
-    rankSpacing: 40
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
 ---
-flowchart TB
-    Start(["RANCANGAN PRODUK SMART AGRO"]) --> Buy["Periksa produk dan aktifkan kepemilikan<br/>QR publik + kode tersegel + bukti perangkat"]
-    Buy --> Mode{"Varian produk?"}
-    Mode -->|Satu pot| Pot["Satu unit pengamatan<br/>kolektor dan pemula"]
-    Mode -->|Satu kebun| Garden["Beberapa zona dan titik sensor<br/>kebun kecil dan petani menengah"]
-    Pot --> Monitor["Pantau tanaman dan energi surya-baterai"]
-    Garden --> Monitor
-    Monitor --> Care["Lihat saran dan maskot AI<br/>catat tindakan perawatan"]
-    Care --> Choice{"Ikut program hadiah?"}
-    Choice -->|Tidak| Continue(["Lanjutkan perawatan dan pemantauan"])
-    Choice -->|Ya| Reward["Klaim hadiah atas bukti yang layak<br/>sesuai kebijakan dan batas program"]
-    Reward --> Redeem(["Tukar saldo dengan produk tersedia"])
+flowchart TD
+  A([Buka Tane]) --> B{Sumber data}
+  B -->|Latihan di demo| C[Pot contoh]
+  B -->|Akun| D[Kebun dan lokasi pemilik]
+  C --> E[Hari ini]
+  D --> E
+  E -->|Pilih pot| F[Detail tanaman]
+  E -->|Tab| G[Aktivitas]
+  E -->|Tab| H[Akun]
+  F -->|Catat perawatan| G
+  H --> I[Dompet Sinar]
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class E utama

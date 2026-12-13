@@ -1,30 +1,38 @@
 ---
 config:
-  htmlLabels: false
   theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
   themeVariables:
-    fontFamily: Arial
-    fontSize: 15px
-    primaryColor: "#F3F8F4"
-    primaryTextColor: "#111827"
-    primaryBorderColor: "#527C63"
-    lineColor: "#52665D"
-    secondaryColor: "#eff6ff"
-    tertiaryColor: "#ffffff"
-  themeCSS: '.edgeLabel .label rect.background { fill: #ffffff; } .edgeLabel .label text { fill: #111827; }'
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
   flowchart:
     htmlLabels: false
-    curve: stepAfter
-    nodeSpacing: 24
-    rankSpacing: 40
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
 ---
-flowchart TB
-    S(["RENCANA: kontributor mengajukan data"]) --> Submit["Sertakan tanaman, media, fase, lokasi konteks,<br/>metode, bukti, sumber dan lisensi"]
-    Submit --> Check{"Struktur, izin berbagi, atribusi<br/>dan privasi data memadai?"}
-    Check -->|Tidak| Fix(["Kembalikan untuk diperbaiki<br/>belum menjadi acuan rekomendasi"])
-    Check -->|Ya| Queue["Simpan sebagai kontribusi pending<br/>pisahkan dari profil produksi"]
-    Queue --> Review["Kurator agronomi menilai bukti,<br/>kecocokan konteks dan hasil pengujian"]
-    Review --> Accepted{"Layak diterbitkan?"}
-    Accepted -->|Tidak| Revise(["Minta revisi atau tolak dengan alasan"])
-    Accepted -->|Ya| Version["Terbitkan versi profil beserta sumber,<br/>cakupan berlaku, status bukti dan reviewer"]
-    Version --> Apply(["Gunakan pada evaluasi baru yang sesuai<br/>riwayat lama tetap merujuk versi asal"])
+flowchart TD
+  A([Kontributor]) --> B[Kirim metode, bukti dan lisensi]
+  B --> C{Kurator berwenang<br/>dan bukan penulis?}
+  C -->|Tidak| D[Tolak akses tinjauan]
+  C -->|Ya| E{Keputusan kurator}
+  E -->|Perbaiki| F[Catat revisi dan ajukan ulang]
+  E -->|Tolak| G[Simpan alasan penolakan]
+  E -->|Setujui| H[Terbitkan versi profil]
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class H utama

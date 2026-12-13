@@ -1,34 +1,39 @@
 ---
 config:
-  htmlLabels: false
   theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
   themeVariables:
-    fontFamily: Arial
-    fontSize: 15px
-    primaryColor: "#F3F8F4"
-    primaryTextColor: "#111827"
-    primaryBorderColor: "#527C63"
-    lineColor: "#52665D"
-    secondaryColor: "#eff6ff"
-    tertiaryColor: "#ffffff"
-  themeCSS: '.edgeLabel .label rect.background { fill: #ffffff; } .edgeLabel .label text { fill: #111827; }'
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
   flowchart:
     htmlLabels: false
-    curve: stepAfter
-    nodeSpacing: 24
-    rankSpacing: 40
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
 ---
-flowchart TB
-    S(["RENCANA: periksa atau aktifkan produk"]) --> Scan["Pindai QR publik<br/>ID produk dan manifest bertanda tangan"]
-    Scan --> Registry{"Tanda tangan penerbit sah<br/>dan produk berstatus aktif?"}
-    Registry -->|Tidak / belum dapat diperiksa| Invalid(["Tolak aktivasi atau tampilkan belum terverifikasi<br/>jangan menyatakan produk asli"])
-    Registry -->|Ya| Status["Tampilkan identitas terdaftar<br/>salinan QR belum membuktikan barang fisik asli"]
-    Status --> Activate{"Ingin mengaktifkan?"}
-    Activate -->|Tidak| Public(["Pemeriksaan publik selesai"])
-    Activate -->|Ya| Account["Masuk akun; buka kode aktivasi tersegel<br/>buktikan penguasaan perangkat dengan nonce"]
-    Account --> Verify{"Kode, nonce terikat akun-produk,<br/>tanda tangan perangkat dan batas percobaan sah?"}
-    Verify -->|Tidak| Reject(["Tolak; kode belum dikonsumsi<br/>catat percobaan dan batasi pengulangan"])
-    Verify -->|Ya| Atomic["Satu transaksi DB:<br/>konsumsi kode dan nonce jika unused,<br/>ikat pemilik aktif dan tulis outbox"]
-    Atomic --> Won{"Transaksi berhasil<br/>tanpa konflik kepemilikan?"}
-    Won -->|Tidak| Used(["Sudah diklaim / konflik<br/>pemulihan lewat proses dukungan"])
-    Won -->|Ya| Bound(["Kepemilikan tersimpan<br/>bukti blockchain diproses asinkron;<br/>login berikutnya memakai akun"])
+flowchart TD
+  A([Pindai QR atau isi nomor seri]) --> B{Produk tersedia?}
+  B -->|Tidak| C[Tampilkan status produk]
+  B -->|Ya| D[Masuk dan minta tantangan]
+  D --> E[Kirim kode tersegel dan<br/>tanda tangan perangkat]
+  E --> F{Bukti dan sesi sah?}
+  F -->|Tidak| G[Tolak klaim]
+  F -->|Ya| H[Ikat pemilik dan catat<br/>komitmen dalam antrean]
+  H --> I([Produk aktif])
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class H utama

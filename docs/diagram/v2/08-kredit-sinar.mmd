@@ -1,0 +1,39 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+flowchart TD
+  A([Paket meter]) --> B{Tanda tangan, meter<br/>dan pemilik sah?}
+  B -->|Tidak| C[Tolak tanpa kredit]
+  B -->|Ya| D{Jendela baru?}
+  D -->|Tidak| E[Tanpa kredit tambahan]
+  D -->|Ya| F{Bukti wajar?}
+  F -->|Tidak| G[Tinjauan operator]
+  F -->|Ya| H[Hitung Wh dan batas harian]
+  H --> I[Catat hasil dan kredit<br/>yang memenuhi syarat]
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class H utama

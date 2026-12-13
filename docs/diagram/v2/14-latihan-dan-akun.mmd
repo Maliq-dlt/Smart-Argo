@@ -1,0 +1,40 @@
+---
+config:
+  theme: base
+  htmlLabels: false
+  themeCSS: ".edgeLabel .background { fill: #fbfcf9 !important; opacity: 1 !important; } .edgeLabel text { fill: #2f5a3c !important; }"
+  themeVariables:
+    fontFamily: "General Sans, Arial, sans-serif"
+    fontSize: "16px"
+    background: "#fbfcf9"
+    primaryColor: "#eef3e9"
+    primaryBorderColor: "#56755f"
+    primaryTextColor: "#18211b"
+    secondaryColor: "#fbfcf9"
+    secondaryTextColor: "#18211b"
+    tertiaryColor: "#deead5"
+    lineColor: "#44654f"
+    textColor: "#18211b"
+    edgeLabelBackground: "#fbfcf9"
+    attributeBackgroundColorOdd: "#fbfcf9"
+    attributeBackgroundColorEven: "#eef3e9"
+  flowchart:
+    htmlLabels: false
+    curve: linear
+    nodeSpacing: 36
+    rankSpacing: 46
+    padding: 14
+    diagramPadding: 20
+---
+flowchart TD
+  A([Buka aplikasi web]) --> B{Mode dan pilihan}
+  B -->|Demo tanpa akun| C[Data latihan lokal]
+  B -->|Masuk atau live| D[Verifikasi sesi dan MFA<br/>bila diperlukan]
+  D -->|Belum sah| E[Kembali ke layar masuk]
+  D -->|Sah| F[Muat unit dan saldo akun]
+  C --> G[Pot dan Sinar contoh]
+  F --> H[Kebun terhubung]
+  G --> I([Hari ini])
+  H --> I
+  classDef utama fill:#2f5a3c,stroke:#2f5a3c,color:#ffffff
+  class I utama
