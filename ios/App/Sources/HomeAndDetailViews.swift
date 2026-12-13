@@ -84,6 +84,7 @@ public struct HomeView: View {
 
     private var pots: [PotItem] {
         let now = Date()
+        let demo = model.isDemo
         let overviewByID = Dictionary(model.snapshot.overviews.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let careByUnit = Dictionary(model.snapshot.carePlants.compactMap { p in p.unitID.map { ($0, p) } }, uniquingKeysWith: { a, _ in a })
         let sitesByID = Dictionary((model.snapshot.garden?.sites ?? []).map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -96,11 +97,11 @@ public struct HomeView: View {
             let slot = slotsByUnit[unit.id.lowercased()]
             let cycle = slot.flatMap { cyclesBySlot[$0.id] }
             let species = cycle.flatMap { SpeciesCatalog.byCode($0.speciesID) } ?? SpeciesCatalog.ofCrop(unit.crop)
-            let ref = CareRules.liveReference(species: species, plant: care, demo: model.isDemo)
+            let ref = CareRules.liveReference(species: species, plant: care, demo: demo)
             func currentValue(_ sensor: SensorKind) -> Double? {
                 guard let reading = ov?.reading(for: sensor), reading.synced, reading.quality == "ok",
                       let value = reading.value, sensor.validRange.contains(value),
-                      model.isDemo || CareRules.isFresh(reading.at, now: now) else { return nil }
+                      demo || CareRules.isFresh(reading.at, now: now) else { return nil }
                 return value
             }
             let moisture = currentValue(.moisture)
@@ -109,7 +110,7 @@ public struct HomeView: View {
             let careState = care.map { CareRules.effectiveCareState($0, now: now) }
             let attention = CareRules.attentionOf(careState: careState, word: word, ready: ready)
             let wet = careState == "above" || word?.tone == .wet
-            let day = cycle?.daysSincePlanted() ?? (model.isDemo ? DemoCatalog.practiceDay(unitID: unit.id) : nil)
+            let day = cycle?.daysSincePlanted() ?? (demo ? DemoCatalog.practiceDay(unitID: unit.id) : nil)
             let siteName = slot.flatMap { sitesByID[$0.siteID] }
 
             return PotItem(
