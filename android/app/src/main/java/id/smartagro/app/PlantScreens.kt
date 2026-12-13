@@ -97,7 +97,7 @@ internal enum class SensorStatus(val label: String) {
     Stale("Bacaan lama"),
     Unmeasured("Belum diukur"),
     Error("Sensor bermasalah"),
-    UntrustedClock("Jam perangkat belum sinkron"),
+    UntrustedClock("Jam alat belum cocok"),
     Revoked("Perangkat dicabut"),
     Unknown("Status sensor tidak dikenali"),
 }
@@ -200,7 +200,7 @@ internal fun health(state: AppState, unit: PlantUnit, now: Instant): Health {
                         SensorStatus.Stale -> "Periksa daya dan koneksi perangkat, lalu muat ulang."
                         SensorStatus.Unmeasured -> "Periksa apakah sensor ini tersedia pada perangkat."
                         SensorStatus.Error -> probeErrorHint(sample?.error) ?: "Periksa pemasangan sensor, lalu tunggu bacaan berikutnya."
-                        SensorStatus.UntrustedClock -> "Periksa koneksi perangkat dan tunggu sinkronisasi jam."
+                        SensorStatus.UntrustedClock -> "Periksa sambungan alat, lalu tunggu jamnya menyesuaikan."
                         SensorStatus.Revoked -> "Periksa status perangkat di Kelola produk & QR."
                         SensorStatus.Unknown -> "Muat ulang. Jika status tetap muncul, hubungi dukungan."
                     }

@@ -62,6 +62,21 @@ fun readDemo(context: Context): AppState {
     return AppState(screen = Screen.Products, products = products, units = units, overviews = overviews,
         catalogLoaded = true, demo = true, demoAdvice = advice, demoScenarios = titles, email = "Mode latihan tanpa akun")
 }
+/**
+ * Practice: how much each drying pot's soil loses per practice reading (half an hour of garden time), from the median of
+ * its scenario's last steps. Only pots clearly drying (12 %/h or faster in the scenario, halved per half hour, at most 6
+ * points) move; flat, wet and one-off jumps (the median ignores a single spike) stay as their scenario shows them.
+ */
+internal fun practiceDrying(scenarios: List<org.json.JSONObject>): Map<String, Double> = scenarios.mapIndexedNotNull { i, item ->
+    val all = item.array("samples").objects(200).filter { it.has("moisture") && !it.isNull("moisture") }
+    val perHour = all.takeLast(4).zipWithNext { a, b ->
+        (b.getDouble("moisture") - a.getDouble("moisture")) / (b.getDouble("t_h") - a.getDouble("t_h"))
+    }.sorted()
+    val median = perHour.getOrNull(perHour.size / 2) ?: return@mapIndexedNotNull null
+    if (median <= -4.0) "case-$i" to maxOf(-6.0, median * .5) else null
+}.toMap()
+internal fun practiceDrying(context: Context) = practiceDrying(scenarios(context))
+
 fun demoHistory(context: Context, unitId: String): List<Reading> {
     val index = unitId.removePrefix("case-").toInt()
     val case = samples(scenarios(context)[index])

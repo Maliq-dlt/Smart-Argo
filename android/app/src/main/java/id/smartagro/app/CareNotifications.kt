@@ -22,19 +22,45 @@ import androidx.work.WorkerParameters
 import kotlinx.coroutines.CancellationException
 import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
-data class Notice(val key: String, val title: String, val body: String)
+data class Notice(val key: String, val unitId: String, val title: String, val body: String)
+
+private const val OPEN_CARE = "id.smartagro.app.OPEN_CARE."
+internal fun careLinkUnit(intent: Intent): String? = intent.action?.takeIf { it.startsWith(OPEN_CARE) }
+    ?.removePrefix(OPEN_CARE)?.takeIf { it.isNotBlank() && it.length <= 36 && it.none(Char::isISOControl) }
+
+// An explicit intent is still untrusted. A target is only a lookup into this account's active catalog.
+internal fun careDestination(state: AppState, unitId: String): PlantUnit? {
+    if (state.email.isBlank() || state.demo || !state.catalogLoaded || state.cachedAt != null ||
+        state.deletion != null || state.deletionScheduled != null ||
+        state.screen in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending, Screen.Intro)) return null
+    return state.units.firstOrNull { it.id == unitId }
+}
+
+internal fun Double.isHotSoil() = this in 35.0..Sensor.Temperature.max
+
+private fun Overview.hotSoil(now: Instant): Boolean {
+    val sample = readings.filter { it.sensor == Sensor.Temperature }.maxByOrNull { it.at } ?: return false
+    return sensorStatus(sample, now, stale(now), "device_revoked" in alerts) == SensorStatus.Ready &&
+        sample.value?.isHotSoil() == true
+}
 
 private fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
 
 /**
- * The conditions in one my_overview snapshot that deserve a phone notification, given the alert kinds the owner keeps on.
+ * The care snapshot supplies pot names and device issues. Only my_unit_overview supplies soil temperatures.
  * Pure: the worker stores the returned keys and passes them back next time, so a condition that lasts is announced once,
  * and again only after it cleared.
  */
-internal fun noticesFor(previous: Set<String>, overview: JSONObject, kinds: Set<String>): Pair<List<Notice>, Set<String>> {
+internal fun noticesFor(
+    previous: Set<String>, overview: JSONObject, kinds: Set<String>,
+    readings: List<Overview>? = null, now: Instant = Instant.now(),
+): Pair<List<Notice>, Set<String>> {
     val current = linkedMapOf<String, Notice>()
+    val watchHeat = "soil_hot" in kinds
+    val hot = if (watchHeat) readings.orEmpty().filter { it.hotSoil(now) }.map { it.id }.toSet() else emptySet()
     val names = mutableMapOf<String, String>()
     val plants = overview.optJSONArray("plants") ?: JSONArray()
     for (i in 0 until plants.length()) {
@@ -43,9 +69,13 @@ internal fun noticesFor(previous: Set<String>, overview: JSONObject, kinds: Set<
         if (unit.isBlank()) continue  // a slot without a probe has nothing to report
         val name = plant.text("name").ifBlank { "Tanaman" }
         names[unit] = name
+        if (unit in hot) {
+            val key = "$unit:hot"
+            current[key] = Notice(key, unit, "Suhu tanah $name terlalu panas", "Suhu tanah mencapai 35 °C atau lebih. Periksa tempat teduh untuk pot ini.")
+        }
         if ("soil_dry" in kinds && plant.text("state") == "below") {
             val key = "$unit:below"
-            current[key] = Notice(key, "$name perlu disiram", "Kelembapan tanah di bawah batas pot ini.")
+            current[key] = Notice(key, unit, "$name perlu disiram", "Kelembapan tanah di bawah batas pot ini.")
         }
     }
     val issues = overview.optJSONObject("devices")?.optJSONArray("issues") ?: JSONArray()
@@ -55,13 +85,15 @@ internal fun noticesFor(previous: Set<String>, overview: JSONObject, kinds: Set<
         val name = names[unit] ?: "Pot"
         val key = "$unit:${issue.text("device_id")}:${issue.text("kind")}"
         when (issue.text("kind")) {
-            "silent" -> if ("device_silent" in kinds) current[key] = Notice(key, "$name: perangkat tidak mengirim data",
+            "silent" -> if ("device_silent" in kinds) current[key] = Notice(key, unit, "$name: perangkat tidak mengirim data",
                 "Belum ada kiriman lebih dari 90 menit. Periksa daya atau Wi-Fi.")
-            "battery_low" -> if ("battery_low" in kinds) current[key] = Notice(key, "$name: baterai perangkat lemah",
+            "battery_low" -> if ("battery_low" in kinds) current[key] = Notice(key, unit, "$name: baterai perangkat lemah",
                 "Tegangan di bawah 3,4 V. Pastikan panel surya terkena sinar matahari.")
         }
     }
-    return current.values.filter { it.key !in previous } to current.keys
+    // An unavailable optional RPC does not mean a hot pot cooled down.
+    val retained = if (watchHeat && readings == null) previous.filter { it.endsWith(":hot") && it.removeSuffix(":hot") in names } else emptyList()
+    return current.values.filter { it.key !in previous } to (current.keys + retained)
 }
 
 /** Checks the garden once an hour while the owner keeps phone notifications on. */
@@ -76,6 +108,8 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val kinds = api.rpc("my_alert_preferences").optJSONArray("kinds")
                 ?.let { list -> (0 until list.length()).map(list::getString).toSet() }.orEmpty()
             val overview = api.rpc("my_overview")
+            val readings = if ("soil_hot" in kinds && CareNotifications.enabled(context))
+                fetchOptional { parseOverviews(api.rpc("my_unit_overview")) }.getOrNull() else null
             synchronized(SessionStore.lock) {
                 val account = api.session!!.email
                 if (SessionStore(context, config.url).read()?.refreshToken != api.session?.refreshToken || !CareNotifications.enabled(context) && !CareWidget.active(context)) return Result.success()
@@ -86,7 +120,7 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 cache.save(key, previous.put("care", overview).toString(), cache.load(key)?.at ?: java.time.Instant.now())
                 CareWidget.refresh(context)
                 if (CareNotifications.enabled(context)) {
-                    CareNotifications.notifyChanges(context, overview, kinds)
+                    CareNotifications.notifyChanges(context, overview, kinds, readings)
                     CareNotifications.markChecked(context)
                 }
             }
@@ -135,9 +169,11 @@ internal object CareNotifications {
         WorkManager.getInstance(context).enqueueUniqueWork(MANUAL, androidx.work.ExistingWorkPolicy.KEEP, request)
     }
 
-    fun notifyChanges(context: Context, overview: JSONObject, kinds: Set<String>) {
+    fun notifyChanges(context: Context, overview: JSONObject, kinds: Set<String>, readings: List<Overview>? = null) {
         val previous = seen(context)
-        val (notices, current) = noticesFor(previous, overview, kinds)
+        val (notices, current) = noticesFor(previous, overview, kinds, readings)
+        val manager = NotificationManagerCompat.from(context)
+        (previous - current).forEach { manager.cancel(it, 0) }
         val delivered = previous.intersect(current).toMutableSet()
         notices.forEach { if (post(context, it)) delivered.add(it.key) }
         remember(context, delivered)
@@ -168,11 +204,12 @@ internal object CareNotifications {
         context.getSystemService(NotificationManager::class.java)
             .createNotificationChannel(NotificationChannel(CHANNEL, "Perawatan tanaman", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(context, 0,
-            Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            Intent(context, MainActivity::class.java).setAction(OPEN_CARE + notice.unitId).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return try {
-            NotificationManagerCompat.from(context).notify(notice.key.hashCode(), NotificationCompat.Builder(context, CHANNEL)
+            NotificationManagerCompat.from(context).notify(notice.key, 0, NotificationCompat.Builder(context, CHANNEL)
                 .setSmallIcon(R.drawable.ic_agro_mono).setContentTitle(notice.title).setContentText(notice.body)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(open).setAutoCancel(true).build())
             true
         } catch (_: SecurityException) {

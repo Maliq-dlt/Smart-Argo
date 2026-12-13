@@ -410,8 +410,8 @@ internal fun ProductsManageScreen(state: AppState, model: AgroViewModel, initial
     placing?.let { (device, target) ->
         val from = device.unitId?.let { id -> state.units.find { it.id == id }?.name ?: "unit lain" }
         AgroSheet(if (from == null) "Pasang di ${target.name}?" else "Pindahkan ke ${target.name}?", { placing = null }) {
-            Footnote(if (from == null) "Bacaan berikutnya dari perangkat ${device.id.take(8)} tercatat di ${target.name}. Pastikan probe sudah ditanam di pot ini."
-                else "Bacaan berikutnya tercatat di ${target.name}. Riwayat di $from tetap tersimpan. Pindahkan juga probe ke pot ini agar bacaannya sesuai.")
+            Footnote(if (from == null) "Bacaan berikutnya dari perangkat ${device.id.take(8)} tercatat di ${target.name}. Pastikan sensornya sudah ditancapkan di pot ini."
+                else "Bacaan berikutnya tercatat di ${target.name}. Riwayat di $from tetap tersimpan. Pindahkan juga sensornya ke pot ini agar bacaannya sesuai.")
             PrimaryButton(
                 if (from == null) "Pasang perangkat" else "Pindahkan perangkat",
                 { model.placeDevice(device.id, target.id); placing = null },

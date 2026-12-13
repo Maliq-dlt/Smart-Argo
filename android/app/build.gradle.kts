@@ -70,6 +70,10 @@ dependencies {
     implementation(platform("androidx.compose:compose-bom:2026.04.01"))
     implementation("androidx.compose.material3:material3")
     implementation("dev.chrisbanes.haze:haze:1.6.10")
+    // Liquid Glass refraction (LiquidGlass.kt). 1.0.6 is the newest that fits this toolchain (Kotlin 2.3 metadata, which our
+    // 2.2 compiler reads, and compileSdk 36). ponytail: 2.x needs compileSdk 37 and AGP past 9.0; move with that upgrade.
+    implementation("io.github.kyant0:backdrop:1.0.6")
+    implementation("io.github.kyant0:shapes:1.2.0") // the capsule the lens can bend; backdrop keeps it off our classpath
     implementation("androidx.core:core-splashscreen:1.2.0")
     implementation("androidx.compose.ui:ui-tooling-preview")
     debugImplementation("androidx.compose.ui:ui-tooling")

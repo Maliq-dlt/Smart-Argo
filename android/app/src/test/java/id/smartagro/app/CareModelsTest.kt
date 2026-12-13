@@ -13,7 +13,7 @@ class CareModelsTest {
             assertEquals(state,plant.state)
             assertEquals("Berdasarkan pola pot Anda",bandSourceLabel(plant.bandSource))
         }
-        assertEquals("Profil kurasi untuk pot ini",bandSourceLabel("profile"))
+        assertEquals("Acuan dari Tane untuk tanaman ini",bandSourceLabel("profile"))
     }
     @Test fun parsesOutlookRiseAndDeviceHealthFromRpcContracts() {
         val outlook=parseOutlook(JSONObject("""{"ok":true,"outlook":{"state":"window","from":"2026-11-23T14:00:00+07:00","to":"2026-11-23T16:00:00+07:00","band_source":"profile"}}"""))

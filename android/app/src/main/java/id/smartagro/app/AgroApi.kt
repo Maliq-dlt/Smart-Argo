@@ -204,7 +204,9 @@ class AgroApi(private val config: BackendConfig, private val store: SessionStore
     suspend fun weather(latitude: Double, longitude: Double): WeatherSnapshot {
         require(latitude.isFinite() && longitude.isFinite() && latitude in -90.0..90.0 && longitude in -180.0..180.0) { "Koordinat kebun tidak valid." }
         refresh()
-        return parseWeatherSnapshot(request("/functions/v1/weather-forecast",JSONObject().put("lat",latitude).put("lon",longitude),session!!.accessToken).getJSONObject("weather"))
+        fun grid(value: Double) = kotlin.math.floor(value * 100.0 + 0.5) / 100.0
+        val body = JSONObject().put("lat", grid(latitude)).put("lon", grid(longitude))
+        return parseWeatherSnapshot(request("/functions/v1/weather-forecast", body, session!!.accessToken).getJSONObject("weather"))
     }
     suspend fun explain(unitId: String, deviceId: String, question: String): UnitExplanation {
         listOf(unitId,deviceId).forEach { JSONObject().put("id",it).id("id") }

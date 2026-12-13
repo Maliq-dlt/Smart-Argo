@@ -73,8 +73,8 @@
     "expected": "PERIKSA_SEBELUM_PERGI",
     "result": {
       "decision": "PERIKSA_SEBELUM_PERGI",
-      "action": "Jadwalkan pemeriksaan sebelum kunjungan berikutnya",
-      "reason": "Jika laju kering bertahan, acuan terlewati sekitar 1.3 jam; bukan waktu siram pasti.",
+      "action": "Cek pot sebelum pergi",
+      "reason": "Bila tanah terus mengering, acuan terlewati sekitar 1.3 jam lagi. Ini perkiraan, bukan jadwal siram.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -164,8 +164,8 @@
     "expected": "AMATI",
     "result": {
       "decision": "AMATI",
-      "action": "Lanjutkan pengamatan sesuai jadwal",
-      "reason": "Belum ada kondisi terkonfirmasi yang membutuhkan tindakan; ketiadaan peringatan bukan jaminan tanaman sehat.",
+      "action": "Semua aman",
+      "reason": "Tidak ada yang perlu dilakukan sekarang. Tetap lihat tanaman sesekali.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -266,8 +266,8 @@
     },
     "result": {
       "decision": "PERIKSA_DRAINASE",
-      "action": "Periksa media, lubang pot dan genangan tatakan",
-      "reason": "Bacaan berada di atas batas basah lokal selama tiga jam; ini petunjuk pemeriksaan, bukan diagnosis akar.",
+      "action": "Tunda penyiraman",
+      "reason": "Tanah sudah basah lebih dari tiga jam. Periksa lubang pot dan air di tatakan.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -361,8 +361,8 @@
     },
     "result": {
       "decision": "PERIKSA_SIRAMAN",
-      "action": "Periksa aliran air dan kontak probe sebelum menambah air",
-      "reason": "Respons lokal kurang dari lima poin; air belum tentu mencapai probe atau pembacaannya bermasalah.",
+      "action": "Cek aliran air dulu",
+      "reason": "Kelembapan belum banyak berubah setelah disiram. Periksa posisi sensor sebelum menambah air.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -459,8 +459,8 @@
     "expected": "PERIKSA_SENSOR",
     "result": {
       "decision": "PERIKSA_SENSOR",
-      "action": "Periksa posisi probe dan ulangi pembacaan",
-      "reason": "Lonjakan lebih dari 20 poin dalam dua menit tanpa catatan penyiraman.",
+      "action": "Periksa posisi sensor",
+      "reason": "Angka berubah tajam dalam dua menit padahal belum ada catatan siram. Tancapkan ulang sensor, lalu tunggu bacaan baru.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -550,8 +550,8 @@
     "expected": "UKUR_ULANG_PH",
     "result": {
       "decision": "UKUR_ULANG_PH",
-      "action": "Ukur ulang pH dengan metode acuan sebelum mengubah media",
-      "reason": "Tiga pembacaan pH di luar rentang profil; sistem tidak menentukan dosis pupuk atau dolomit.",
+      "action": "Ukur ulang pH tanah",
+      "reason": "Tiga bacaan pH di luar rentang. Tane belum bisa menentukan takaran pupuk.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -642,7 +642,7 @@
     "result": {
       "decision": "PULIHKAN_DATA",
       "action": "Periksa sensor dan sambungan",
-      "reason": "Data terakhir tidak valid atau lebih tua dari lima menit.",
+      "reason": "Data terakhir tidak terbaca atau sudah lebih dari lima menit.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -732,8 +732,8 @@
     "expected": "AMATI",
     "result": {
       "decision": "AMATI",
-      "action": "Lanjutkan pengamatan sesuai jadwal",
-      "reason": "Belum ada kondisi terkonfirmasi yang membutuhkan tindakan; ketiadaan peringatan bukan jaminan tanaman sehat.",
+      "action": "Semua aman",
+      "reason": "Tidak ada yang perlu dilakukan sekarang. Tetap lihat tanaman sesekali.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Bawang merah",
@@ -823,8 +823,8 @@
     "expected": "PERIKSA_MEDIA_KERING",
     "result": {
       "decision": "PERIKSA_MEDIA_KERING",
-      "action": "Konfirmasi media kering, lalu siram bertahap dan catat volume",
-      "reason": "Tiga sampel mutakhir berada di bawah acuan kebutuhan air pot ini.",
+      "action": "Siram hari ini",
+      "reason": "Tanah berada di bawah acuan pot. Siram sedikit demi sedikit, lalu catat jumlahnya.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",
@@ -914,8 +914,8 @@
     "expected": "PERIKSA_PANAS",
     "result": {
       "decision": "PERIKSA_PANAS",
-      "action": "Periksa paparan panas dan kondisi tanaman",
-      "reason": "Suhu melewati batas demonstrasi profil; suhu tinggi sendiri bukan perintah menambah air.",
+      "action": "Pindahkan ke tempat teduh",
+      "reason": "Suhu tanah di atas batas. Panas saja bukan alasan menambah air.",
       "evidence": {
         "pot_id": "P1",
         "crop": "Cabai",

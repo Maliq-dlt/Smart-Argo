@@ -134,13 +134,31 @@ private fun onMajor(v: Double, major: Double) = abs(v / major - (v / major).roun
     }
 }
 
+/** Reserve both endpoints first, then keep the intermediate ticks that fit at the user's font size. */
+internal fun axisLabelOffsets(width: Int, ticks: List<Float>, widths: List<Int>, gap: Int): List<Int?> {
+    if (ticks.isEmpty()) return emptyList()
+    fun left(i: Int) = (ticks[i] * width - widths[i] / 2f).roundToInt().coerceIn(0, (width - widths[i]).coerceAtLeast(0))
+    val last = ticks.lastIndex
+    val end = left(last)
+    var next = 0
+    return ticks.indices.map { i ->
+        val x = left(i)
+        when {
+            i == last -> end
+            x < next || x + widths[i] + gap > end -> null
+            else -> { next = x + widths[i] + gap; x }
+        }
+    }
+}
+
 /** Labels centered under their tick, kept inside the row; they scale with the system text size. */
 @Composable internal fun AxisLabels(labels: List<Pair<Float, String>>, modifier: Modifier = Modifier) {
     val p = palette
     Layout({ labels.forEach { Text(it.second, style = T.caption, color = p.secondary) } }, modifier.fillMaxWidth().padding(top = 4.dp).clearAndSetSemantics { }) { ms, c ->
         val placed = ms.map { it.measure(c.copy(minWidth = 0)) }
+        val offsets = axisLabelOffsets(c.maxWidth, labels.map { it.first }, placed.map { it.width }, 6.dp.roundToPx())
         layout(c.maxWidth, placed.maxOfOrNull { it.height } ?: 0) {
-            placed.forEachIndexed { i, pl -> pl.place((labels[i].first * c.maxWidth - pl.width / 2f).roundToInt().coerceIn(0, (c.maxWidth - pl.width).coerceAtLeast(0)), 0) }
+            placed.forEachIndexed { i, pl -> offsets[i]?.let { x -> pl.place(x, 0) } }
         }
     }
 }

@@ -314,7 +314,7 @@ class AgroApiTest {
         reply("/functions/v1/weather-forecast",JSONObject().put("ok",true).put("weather",weather)) {
             assertEquals(-6.91,it.getDouble("lat"),0.0);assertEquals(107.61,it.getDouble("lon"),0.0)
         }
-        assertEquals("hujan",api.weather(-6.91,107.61).condition)
+        assertEquals("hujan",api.weather(-6.9138,107.6088).condition)
         reply("/functions/v1/weather-forecast",JSONObject().put("ok",false).put("code","weather_unavailable"),status=503)
         try { api.weather(-6.91,107.61);fail("Expected temporary outage") } catch(error: ApiFailure) { assertFalse(error.expired) }
         assertNotNull(api.session);assertNotNull(store.read())

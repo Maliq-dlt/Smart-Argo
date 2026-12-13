@@ -645,7 +645,7 @@ private fun sentTo(before: String, email: String, after: String) =
                         inner()
                     }
                 }
-                val edge = Modifier.fillMaxWidth().padding(start = 16.dp, end = if (secure) 0.dp else 16.dp)
+                val edge = Modifier.fillMaxWidth().padding(start = 16.dp, end = if (secure || enabled) 0.dp else 16.dp)
                 if (stacked) Column(edge.padding(vertical = 10.dp)) {
                     Text(label, style = T.subhead, color = p.secondary)
                     Box(Modifier.padding(top = 4.dp)) { field() }
@@ -657,7 +657,7 @@ private fun sentTo(before: String, email: String, after: String) =
         if (secure) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { shown = !shown; onShown(shown) }
             .semantics { contentDescription = if (shown) "Sembunyikan kata sandi" else "Tampilkan kata sandi" }, contentAlignment = Alignment.Center) {
             Icon(icon(if (shown) PhosphorPaths.EyeSlash else PhosphorPaths.Eye), null, Modifier.size(20.dp), tint = p.secondary)
-        }
+        } else if (enabled) ClearDroplet(value.isNotEmpty()) { onValue("") }
     }
 }
 
@@ -728,4 +728,26 @@ private fun sentTo(before: String, email: String, after: String) =
 @Composable private fun WebsiteResetFallback(enabled: Boolean) {
     val uri = LocalUriHandler.current
     PlainButton("Atur ulang lewat website", { uri.openUri(WEB + "#masuk") }, Modifier.padding(top = 2.dp), enabled = enabled)
+}
+
+/**
+ * The clear button of a field as a droplet of it (Liquid Glass UI's GlassInput, MIT): it swells out of the field's
+ * edge while there is text and melts back in when there is none, on the soft liquid spring. It always keeps its
+ * 44 dp place, so the text never shifts; hidden, it takes no touches and TalkBack skips it.
+ */
+@Composable private fun ClearDroplet(visible: Boolean, onClear: () -> Unit) {
+    val p = palette
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val still = LocalReducedMotion.current
+    val out = androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f,
+        if (still) androidx.compose.animation.core.snap() else Motion.liquid(), label = "Tetes hapus")
+    Box(Modifier.size(44.dp).then(if (visible) Modifier.clip(CircleShape).clickable(role = Role.Button) {
+        UiSounds.play(context, UiSounds.Cue.Close); onClear()
+    }.semantics { contentDescription = "Hapus isian" } else Modifier), contentAlignment = Alignment.Center) {
+        // A drop leaving the field: a little wider than tall on the way out, round once it is there.
+        Box(Modifier.size(20.dp).graphicsLayer { val k = out.value; alpha = k.coerceIn(0f, 1f); scaleX = k * (1f + .25f * (1f - k)); scaleY = k }
+            .clip(CircleShape).background(p.tertiary.copy(alpha = .55f)), contentAlignment = Alignment.Center) {
+            Icon(icon(PhosphorPaths.XBold), null, Modifier.size(10.dp), tint = p.raised)
+        }
+    }
 }

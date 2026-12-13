@@ -29,7 +29,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -202,12 +202,13 @@ private fun phaseAnswer(f: PotFacts): String {
  * A mascot that speaks: a tap says the next line in a bubble above it (which closes by itself, or on a tap anywhere), two
  * taps open "Tanya", and a long press still lets it be dragged.
  */
-@Composable internal fun TalkingMascot(who: Speaker, facts: () -> PotFacts?, modifier: Modifier = Modifier, face: Face = Face.Neutral,
+@Composable internal fun TalkingMascot(model: AgroViewModel, unitId: String?, who: Speaker, facts: () -> PotFacts?, modifier: Modifier = Modifier, face: Face = Face.Neutral,
                                      look: Float? = null, lookY: Float? = null, draggable: Boolean = true, greeting: String? = null,
                                      dismissBubble: Int = 0, onActivity: (() -> Unit)? = null, onTalkingChange: ((Boolean) -> Unit)? = null) {
-    var said by remember { mutableStateOf<String?>(null) }
+    val owner = model.state.email
+    var said by remember(owner, unitId) { mutableStateOf<String?>(null) }
     var turn by remember { mutableIntStateOf(0) }
-    var asking by rememberSaveable { mutableStateOf(false) }
+    var asking by remember(owner, unitId) { mutableStateOf(false) }
     var dismissed by remember { mutableStateOf(false) }
     LaunchedEffect(dismissBubble) { if (dismissBubble > 0) { dismissed = true; said = null } }
     val talking = said != null || asking
@@ -223,7 +224,7 @@ private fun phaseAnswer(f: PotFacts): String {
         }
         SpeechBubble(said) { said = null }
     }
-    if (asking) AskSheet(who, facts(), onDismiss = { asking = false })
+    if (asking) key(owner, unitId) { AskSheet(model, owner, unitId, who, facts(), onDismiss = { asking = false }) }
 }
 
 /** Above the anchor when there is room, else below it, always inside the window; reports where the tail should point. */
@@ -293,18 +294,19 @@ private class BubblePlacement(private val gap: Int, private val margin: Int, pri
 
 private data class ChatLine(val id: Int, val mine: Boolean, val text: String)
 
-private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "Kenapa daun layu?", "pH tanahnya?")
+private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "Kenapa daun layu?", "pH tanahnya?", "Cuaca hari ini?")
 
 /**
  * "Tanya Nagi": the mascot greets with the pot's state, then answers typed questions or the quick ones under the
  * conversation. Each message rises in (320 ms); while the answer is being made, three dots breathe in turn.
  */
-@Composable internal fun AskSheet(who: Speaker, facts: PotFacts?, onDismiss: () -> Unit) {
+@Composable internal fun AskSheet(model: AgroViewModel, owner: String, unitId: String?, who: Speaker, facts: PotFacts?, onDismiss: () -> Unit) {
     val p = palette
     val scope = rememberCoroutineScope()
+    val demo = model.state.demo
     var lines by remember { mutableStateOf(listOf(ChatLine(0, false, if (facts == null) mascotLines(who, null).first() else "Hai! ${summaryLine(facts)}"))) }
     var typing by remember { mutableStateOf(false) }
-    var draft by rememberSaveable { mutableStateOf("") }
+    var draft by remember { mutableStateOf("") }
     val list = rememberLazyListState()
     fun send(question: String) {
         val text = question.trim()
@@ -313,9 +315,18 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
         draft = ""
         typing = true
         scope.launch {
-            delay(700L + (text.length * 12L).coerceAtMost(600L))
-            lines = lines + ChatLine(lines.size, false, answer(text, facts))
-            typing = false
+            val reply = try {
+                when {
+                    unitId == null -> "Pilih pot dulu."
+                    demo -> "Latihan · " + if (mascotTopic(text) == "Cuaca?") "Cuaca contoh ${practiceWeather(unitId)}." else answer(text, facts)
+                    else -> model.askMascot(owner, unitId, text)
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                "Penjelasan belum tersedia. Periksa sensor dan sambungan pot ini."
+            } finally { typing = false }
+            lines = lines + ChatLine(lines.size, false, reply)
         }
     }
     LaunchedEffect(lines.size, typing) { list.animateScrollToItem((lines.size - 1 + if (typing) 1 else 0).coerceAtLeast(0)) }
@@ -346,7 +357,7 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
                 Icon(icon(PhosphorPaths.ArrowUpRight), "Kirim", Modifier.size(18.dp).rotate(-45f), tint = if (ready) p.onTint else p.tertiary)
             }
         }
-        Text("Untuk sementara ${who.label} menjawab dari data pot ini.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        Text(if (demo) "Jawaban latihan, tanpa AI." else "AI menerima topik dan ringkasan sensor. Jangan tulis data pribadi.", Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
             style = T.footnote, color = p.secondary)
     }
 }

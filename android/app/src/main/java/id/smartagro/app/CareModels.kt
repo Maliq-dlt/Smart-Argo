@@ -47,7 +47,7 @@ fun parseAlertPreferences(json: JSONObject): AlertPreferences = careOk(json).let
     require(values.all { kind -> kind in careKinds })
     AlertPreferences(it.getBoolean("email_enabled"),values)
 }
-internal fun bandSourceLabel(source: String?) = when(source) { "own_pattern" -> "Berdasarkan pola pot Anda"; "profile" -> "Profil kurasi untuk pot ini"; else -> "Pita perawatan belum tersedia" }
-internal fun careStateLabel(state: String) = when(state) { "below" -> "Perlu disiram"; "ok" -> "Dalam pita pot"; "above" -> "Di atas pita pot"; "learning" -> "Sedang mempelajari pola pot"; "no_device" -> "Belum terhubung ke perangkat"; else -> "Menunggu bacaan sensor yang valid" }
+internal fun bandSourceLabel(source: String?) = when(source) { "own_pattern" -> "Berdasarkan pola pot Anda"; "profile" -> "Acuan dari Tane untuk tanaman ini"; else -> "Pita perawatan belum tersedia" }
+internal fun careStateLabel(state: String) = when(state) { "below" -> "Perlu disiram"; "ok" -> "Dalam pita pot"; "above" -> "Di atas pita pot"; "learning" -> "Sedang mempelajari pola pot"; "no_device" -> "Belum terhubung ke perangkat"; else -> "Menunggu bacaan sensor" }
 
 internal fun careState(plant: CarePlant, now: Instant): String = if (plant.state in setOf("below", "ok", "above") && (plant.measuredAt == null || !fresh(plant.measuredAt, now))) "no_reading" else plant.state

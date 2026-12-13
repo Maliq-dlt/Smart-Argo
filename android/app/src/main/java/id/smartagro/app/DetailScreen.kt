@@ -1,11 +1,24 @@
 package id.smartagro.app
 
+import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -28,6 +41,7 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -70,6 +84,7 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
     val unit = state.selectedUnit ?: return
     val now = rememberNow()
     val h = health(state, unit, now)
+    val awaitingReading = waitsForReading(state, unit.id, now)
     val product = state.products.find { it.id == unit.productId }
     var renaming by rememberSaveable(unit.id) { mutableStateOf(false) }
     var why by rememberSaveable(unit.id) { mutableStateOf(false) }
@@ -118,10 +133,13 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
 
     val render = renderFor(species.speciesId, if (today != null) shownDay else null)
     val sway = rememberSway()
+    // The floating back and rename buttons are lensed glass over the sky, the plant and the list that slides over them.
+    val stageLayer = if (liquidGlassSupported) rememberLayerBackdrop() else null
+    val listLayer = if (liquidGlassSupported) rememberLayerBackdrop() else null
+    val under = if (stageLayer != null && listLayer != null) rememberCombinedBackdrop(stageLayer, listLayer) else null
     Box(Modifier.fillMaxSize().zoom("unit-${unit.id}").background(p.canvas)) {
-        Box(Modifier.fillMaxWidth().height(stage)) {
-            // The weather is part of the stage, with nothing to tap (spec 2026-12-06): the sky behind the plant, the light
-            // the plant stands in, and a capsule that names it. The forecast itself stays in its own section below.
+        Box(Modifier.fillMaxWidth().height(stage).backdropSource(stageLayer)) {
+            // The sky stays in the stage. The weather button scrolls with its touch target above it.
             SkyBackdrop(sky, condition, Modifier.matchParentSize())
             // Cabai and bawang stand as renders (their stage follows the day ruler); other plants keep the drawn scene.
             if (render != null) PlantStage(render, Modifier.fillMaxSize().padding(top = top + 30.dp, bottom = 26.dp), sway,
@@ -129,21 +147,49 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                 breeze = !covered, light = sky.light)
             else PlantScene(Modifier.fillMaxSize().padding(top = top + 44.dp, bottom = 34.dp), onion = species.speciesId == 2, speciesId = species.speciesId,
                 moisture = h.moisture, cutaway = true, day = if (today != null) shownDay else null, arrival = moistureAt)
-            if (condition != null && outdoor) WeatherPill(condition, weather?.tempC, sky == Sky.Night,
-                Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 40.dp))
+
         }
-        LazyColumn(Modifier.fillMaxSize().hazeSource(haze), state = list, contentPadding = PaddingValues(bottom = LocalBottomClearance.current + 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize().padding(bottom = LocalReadingInset.current).hazeSource(haze).backdropSource(listLayer),
+            state = list, contentPadding = PaddingValues(bottom = LocalBottomClearance.current + 24.dp)) {
             item(key = "stage") {
                 // The list lies over the stage, so this gap is where a finger reaches the plant: sideways brushes it.
-                Spacer(Modifier.fillMaxWidth().height(stage - 26.dp).then(if (render != null) Modifier.brushes(sway) else Modifier)
-                    .semantics { contentDescription = (if (render != null) "Gambar ${species.name.lowercase()} tahap ${render.phase}" else "Penampang pot") +
-                        " ${unit.name}, ${word?.text ?: h.status}" })
+                Box(Modifier.fillMaxWidth().height(stage - 26.dp)) {
+                    Spacer(Modifier.matchParentSize().then(if (render != null) Modifier.brushes(sway) else Modifier)
+                        .semantics { contentDescription = (if (render != null) "Gambar ${species.name.lowercase()} tahap ${render.phase}" else "Penampang pot") +
+                            " ${unit.name}, ${word?.text ?: h.status}" })
+                    if (condition != null && outdoor) {
+                        var expanded by remember(unit.id) { mutableStateOf(false) }
+                        Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 6.dp)) {
+                            TanePopup("Cuaca luar", expanded, { expanded = false }, Opening.Unfold, trigger = {
+                                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Lihat cuaca") {
+                                    expanded = true
+                                }, contentAlignment = Alignment.Center) {
+                                    WeatherPill(condition, weather?.tempC, sky == Sky.Night)
+                                }
+                            }) { progress ->
+                                Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                                    .graphicsLayer { alpha = progress() }.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (weather != null) {
+                                        WeatherValues(weather)
+                                        Text("Open-Meteo · CC BY 4.0", style = T.footnote, color = p.secondary)
+                                    } else {
+                                        Text(conditionLabel(condition), style = T.title3, color = p.ink)
+                                        Text("Cuaca latihan untuk ${unit.name}.", style = T.body, color = p.secondary)
+                                    }
+                                    PlainButton("Tutup", { expanded = false }, Modifier.align(Alignment.End))
+                                }
+                            }
+                        }
+                    }
+                }
             }
             item(key = "title") {
                 // The same words as Hari ini's focus card: the number, then one plain sentence that carries the state.
                 val care = state.carePlants.firstOrNull { it.unitId == unit.id }?.let { careState(it, now) }
                 val attention = attentionOf(care, word, h.sensorStatuses[Sensor.Moisture] == SensorStatus.Ready)
-                val sentence = statusSentence(attention, care == "above" || word?.tone == Tone.Wet, false, moistureAt?.let { time(it) })
+                val sentence = if (attention == Attention.NeedsWater && awaitingReading) "Tunggu bacaan berikutnya."
+                    else statusSentence(attention, care == "above" || word?.tone == Tone.Wet, false, moistureAt?.let { time(it) })
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(p.canvas)
                     .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp)) {
                     // At very large text the name takes the whole width (one size smaller) and the capsule goes under it.
@@ -173,7 +219,7 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                     Panel {
                         Text(plant?.let { careStateLabel(careState(it, now)) } ?: h.status, style = T.headline, color = p.ink)
                         Text(bandSourceLabel(plant?.bandSource), style = T.subhead, color = p.secondary)
-                        if (state.careDetailsUnit == unit.id) {
+                        if (state.careDetailsUnit == unit.id && !awaitingReading) {
                             val outlook = state.wateringOutlook
                             Text(when(outlook?.state) {
                                 "window" -> "Siram sekitar ${hhmm(outlook.from!!)} - ${hhmm(outlook.to!!)}"
@@ -185,6 +231,7 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                         @OptIn(ExperimentalLayoutApi::class)
                         FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             when {
+                                pending == null && awaitingReading -> Text("Siram dicatat", style = T.subhead, color = p.secondary)
                                 pending == null -> TintedButton("Catat siram", { watering = true }, path = PhosphorPaths.Drop,
                                     enabled = !state.busy && state.pendingCare == null)
                                 state.pendingCareSending -> TintedButton("Coba simpan lagi", model::retryPendingCare, enabled = !state.busy)
@@ -229,6 +276,24 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                         val journal = state.careJournal.filter { it.unitId == unit.id }
                         val (summary, lastCheck) = remember(species.name, state.history, journal) { ObservationEngine.fromHistory(species.name, state.history, journal) }
                         ModeBelajarCard(species.name, summary, lastCheck, state.busy) { picked -> logLearningCheck(model, unit.id, picked) }
+                    }
+                }
+            }
+            item(key = "island-pin") {
+                Sheet {
+                    val pinned = state.islandUnitId == unit.id
+                    val other = state.units.firstOrNull { it.id == state.islandUnitId }
+                    val ready = state.demo || (state.cachedAt == null && !state.busy)
+                    val caption = when {
+                        !Appearance.island -> "Kabar di sekitar kamera dimatikan di Akun › Tampilan."
+                        !ready -> "Menunggu pembaruan daftar pot."
+                        pinned -> "Tampil di sekitar kamera. Matikan untuk mode otomatis."
+                        other != null -> "Gantikan ${other.name} di sekitar kamera."
+                        else -> "Otomatis memilih pot yang paling perlu perhatian."
+                    }
+                    Group(Modifier.padding(top = 12.dp)) {
+                        ToggleCell("Sematkan pot ini", pinned, { model.setIslandPin(unit.id, it) },
+                            Modifier.testTag("pin-pot"), subtitle = caption, enabled = ready && (Appearance.island || pinned))
                     }
                 }
             }
@@ -323,8 +388,10 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
                 }
             }
         }
-        NavBar(unit.name, glass, Modifier.align(Alignment.TopCenter), glass, if (state.dashboardFromGarden) "Kebun" else "Hari ini", model::back, haze,
-            floating = !covered, actions = { BarButton(PhosphorPaths.PencilSimple, "Ubah nama tanaman", { renaming = true }, enabled = !state.busy, floating = !covered) })
+        CompositionLocalProvider(LocalFloatingBackdrop provides under) {
+            NavBar(unit.name, glass, Modifier.align(Alignment.TopCenter), glass, if (state.dashboardFromGarden) "Kebun" else "Hari ini", model::back, haze,
+                floating = !covered, actions = { BarButton(PhosphorPaths.PencilSimple, "Ubah nama tanaman", { renaming = true }, enabled = !state.busy, floating = !covered) })
+        }
     }
     if (renaming) RenameSheet(unit.name, state.busy, { renaming = false }) { model.renameUnit(it); renaming = false }
     if (why) AgroSheet("Kenapa?", { why = false }) {
@@ -360,12 +427,30 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
     val recent = state.careJournal.filter { it.unitId == unit.id && it.kind == "watering" }.maxByOrNull { it.observedAt }
         ?.takeIf { Duration.between(it.observedAt, Instant.now()).toHours() < 3 }
     val loggedAt = pending?.at ?: recent?.observedAt
-    val act = action != null && word?.tone in setOf(Tone.Dry, Tone.Wet)
+    val act = loggedAt == null && action != null && word?.tone in setOf(Tone.Dry, Tone.Wet)
     val fg = if (act) p.onTint else p.ink
     val fg2 = if (act) p.onTint2 else p.secondary
-    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(if (act) p.tint else p.cell)
+    // A note just saved swells the card once by 2 % while its ring leaves (Liquid Glass UI's sweep pulse, approved for
+    // 29k: the one card that grows past its size); one read back from the journal does not.
+    val still = LocalReducedMotion.current
+    val swell = remember { Animatable(1f) }
+    LaunchedEffect(pending?.at) {
+        if (pending != null && !still) {
+            swell.animateTo(1.02f, tween(260, easing = Swell))
+            swell.animateTo(1f, tween(340, easing = Swell))
+        }
+    }
+    // Green advice turning into the white confirmation fades and settles in height instead of swapping in one frame.
+    // The shape and fill sit before the size animation so they follow the settling height (after it, they would jump to
+    // the final size and leave a gap under the card).
+    val fill by animateColorAsState(if (act) p.tint else p.cell, if (still) snap() else Motion.fade(300), label = "Kartu aksi")
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().graphicsLayer { scaleX = swell.value; scaleY = swell.value }
+        .clip(RoundedCornerShape(22.dp)).background(fill)
+        .then(if (still) Modifier else Modifier.animateContentSize(tween(300, easing = Swell)))
         .padding(start = 18.dp, end = 18.dp, top = 18.dp, bottom = 14.dp)) {
         when {
+            loggedAt != null -> Unit // The confirmation replaces advice based on the previous reading.
+            state.demo && action == null -> Text(word?.text ?: "Menunggu bacaan", style = T.headline, color = fg)
             action != null -> {
                 Text(action, style = T.title3, color = fg, modifier = Modifier.semantics { heading() })
                 Text(reason.orEmpty(), style = T.subhead, color = fg2, modifier = Modifier.padding(top = 6.dp))
@@ -377,13 +462,15 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
         }
         if (loggedAt != null) {
             val after = readingAt?.takeIf { it.isAfter(loggedAt) }
-            Row(Modifier.padding(top = 14.dp).semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+            Row(Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 DrawnCheck(fg)
-                Text("Siram dicatat ${hhmm(loggedAt)}", Modifier.weight(1f), style = T.headline, color = fg)
+                Text(lettersIn("Siram dicatat ${hhmm(loggedAt)}", fg, play = pending != null && !still), Modifier.weight(1f), style = T.headline)
             }
-            Text(if (after != null && moisture != null) "Bacaan ${hhmm(after)} sesudah disiram: ${formatValue(Sensor.Moisture, moisture)}% lembap."
-                else "Bacaan berikutnya akan menunjukkan hasilnya.", style = T.subhead, color = fg2, modifier = Modifier.padding(top = 4.dp))
+            if (after != null && moisture != null) {
+                Text("Bacaan ${hhmm(after)} sesudah disiram: ${formatValue(Sensor.Moisture, moisture)}% lembap.",
+                    style = T.subhead, color = fg2, modifier = Modifier.padding(top = 4.dp))
+            }
             Row(Modifier.padding(top = 4.dp)) {
                 if (pending != null) LinkButton("Urungkan", fg, onUndo)
                 if (state.demo && pending == null && after == null) LinkButton("Simulasikan bacaan berikutnya", fg, onSimulate)
@@ -392,9 +479,25 @@ internal fun careMarks(entries: List<CareEntry>, from: LocalDate, to: LocalDate,
             if (word?.tone == Tone.Dry) CardButton("Catat siram", PhosphorPaths.Drop, if (act) p.onTint else p.tint, if (act) p.tint else p.onTint, onWater)
             if (!state.demo) LinkButton(if (action == null) "Minta saran" else "Kenapa?", fg, onWhy)
         }
-        if (state.demo) Text(
-            state.demoScenarios[unit.id]?.let { "Saran dari skenario latihan ($it), bukan dari pot Anda." } ?: "Saran dari skenario latihan, bukan dari pot Anda.",
-            style = T.footnote, color = fg2, modifier = Modifier.padding(top = 10.dp))
+        // Practice is marked once per screen, by the Latihan capsule in the header.
+    }
+}
+
+private val Swell = CubicBezierEasing(.45f, 0f, .2f, 1f)
+
+/**
+ * A label that comes in letter by letter, 250 ms each and 10 ms apart, as Liquid Glass UI's sweep writes "Deployed" (its
+ * 10 px blur is left out: no blur on words being read). Whole when [play] is false.
+ */
+@Composable private fun lettersIn(text: String, color: Color, play: Boolean): AnnotatedString {
+    val span = 250f + 10f * text.length
+    val shown = remember(text) { Animatable(if (play) 0f else span) }
+    LaunchedEffect(text) { if (shown.value < span) shown.animateTo(span, tween(span.toInt(), easing = LinearEasing)) }
+    return buildAnnotatedString {
+        text.forEachIndexed { i, letter ->
+            val a = ((shown.value - 10f * i) / 250f).coerceIn(0f, 1f)
+            withStyle(SpanStyle(color = color.copy(alpha = color.alpha * a * a * (3 - 2 * a)))) { append(letter) }
+        }
     }
 }
 

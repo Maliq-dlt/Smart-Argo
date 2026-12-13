@@ -1,7 +1,7 @@
 package id.smartagro.app
 
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,8 +13,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -22,16 +20,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -76,45 +72,77 @@ private fun axisFor(window: HistoryWindow, range: HistoryRange, live: Boolean): 
     }
 }
 
-/** Only contiguous, trusted samples share a stroke. Horizontal tangents keep each interval inside its endpoints. */
+/**
+ * Range capsules (Maliq 2026-12-12: the line was too default; Apple Health draws a range per slot). The window is cut
+ * into equal slots, each a capsule from its lowest to its highest trusted reading, green inside the reference and in
+ * the dry or wet ink outside it. A slot without readings stays empty, so a pause in sending shows as a gap. On arrival
+ * the capsules open from their mean outward in a wave from the left (reveal 0 to 1). The picked reading sits on its
+ * slot's capsule with a guide line.
+ */
 @Composable private fun SensorTrace(segments: List<List<Reading>>, window: HistoryWindow, sensor: Sensor, ref: Reference?,
                                     height: Dp, modifier: Modifier = Modifier, picked: Reading? = null, reveal: () -> Float = { 1f }) {
     val p = palette
     val span = Duration.between(window.from, window.to).toMillis().coerceAtLeast(1)
+    // Half-hour slots over a day, four-hour slots over a week.
+    val count = if (span > Duration.ofHours(36).toMillis()) 42 else 48
+    val slots = remember(segments, window, count) { slotsOf(segments, window, count) }
+    val inks = remember(slots, sensor, ref, p) { Array(count) { i -> slots.mean[i].let { if (it.isNaN()) p.tint else zoneInk(sensor, it, ref, p) } } }
+    val columns = remember(inks, p) {
+        // Keep the sensor's zone colour legible from top to bottom.
+        inks.map { ink -> Brush.verticalGradient(listOf(
+            androidx.compose.ui.graphics.lerp(ink, p.water, .16f), ink,
+            androidx.compose.ui.graphics.lerp(ink, p.soilDry, .18f))) }
+    }
     Canvas(modifier.fillMaxWidth().height(height)) {
         val inset = 5.dp.toPx()
-        fun x(r: Reading) = inset + (size.width - 2 * inset) * (Duration.between(window.from, r.at).toMillis().toDouble() / span).toFloat()
+        val pitch = (size.width - 2 * inset) / count
+        val w = (pitch * .6f).coerceAtMost(6.dp.toPx())
         fun y(v: Double) = size.height - inset - tapeFraction(v, scaleOf(sensor)) * (size.height - 2 * inset)
         bandOf(sensor, ref)?.let { band ->
             drawRoundRect(p.band, Offset(0f, y(band.endInclusive)), Size(size.width, y(band.start) - y(band.endInclusive)), CornerRadius(4.dp.toPx()))
         }
-        // The line is drawn in from the left once (reveal 0 to 1); the band behind it is there from the start.
-        clipRect(right = size.width * reveal()) { segments.forEach { segment ->
-            val line = Path()
-            segment.forEachIndexed { i, r ->
-                val px = x(r)
-                val py = y(requireNotNull(r.value))
-                if (i == 0) line.moveTo(px, py) else {
-                    val previous = segment[i - 1]
-                    val middle = (x(previous) + px) / 2
-                    line.cubicTo(middle, y(requireNotNull(previous.value)), middle, py, px, py)
-                }
-            }
-            if (segment.size > 1) {
-                // A soft area under the line, fading to nothing at the floor of the chart.
-                val area = Path().apply { addPath(line); lineTo(x(segment.last()), size.height); lineTo(x(segment.first()), size.height); close() }
-                drawPath(area, Brush.verticalGradient(listOf(p.tint.copy(alpha = .2f), p.tint.copy(alpha = 0f))))
-            }
-            drawPath(line, p.tint, style = Stroke(2.dp.toPx()))
-            if (segment.size == 1) drawCircle(p.tint, 2.5.dp.toPx(), Offset(x(segment.first()), y(requireNotNull(segment.first().value))))
-        } }
-        picked?.let { r ->
-            val dot = Offset(x(r), y(requireNotNull(r.value)))
+        val r = reveal()
+        for (i in 0 until count) {
+            val mean = slots.mean[i]
+            if (mean.isNaN()) continue
+            val f = ((r * (count + 10f) - i) / 10f).coerceIn(0f, 1f)
+            if (f <= 0f) continue
+            val ym = y(mean)
+            val top = ym + (y(slots.high[i]) - ym) * f
+            val bottom = ym + (y(slots.low[i]) - ym) * f
+            drawRoundRect(columns[i], Offset(inset + (i + .5f) * pitch - w / 2, top - w / 2), Size(w, bottom - top + w), CornerRadius(w / 2), alpha = f)
+        }
+        picked?.let { reading ->
+            val i = slotIndex(reading.at, window, count)
+            val dot = Offset(inset + (i + .5f) * pitch, y(requireNotNull(reading.value)))
             drawLine(p.secondary.copy(alpha = .4f), Offset(dot.x, 0f), Offset(dot.x, size.height))
             drawCircle(p.cell, 4.dp.toPx(), dot)
-            drawCircle(p.tint, 4.dp.toPx(), dot, style = Stroke(2.dp.toPx()))
+            drawCircle(zoneInk(sensor, requireNotNull(reading.value), ref, p), 4.dp.toPx(), dot, style = Stroke(2.dp.toPx()))
         }
     }
+}
+
+/** The lowest, highest and mean trusted reading of each equal slot of a window; NaN where none arrived. */
+internal class Slots(val low: DoubleArray, val high: DoubleArray, val mean: DoubleArray)
+
+internal fun slotIndex(at: java.time.Instant, window: HistoryWindow, count: Int): Int {
+    val span = Duration.between(window.from, window.to).toMillis().coerceAtLeast(1)
+    return (Duration.between(window.from, at).toMillis() * count / span).toInt().coerceIn(0, count - 1)
+}
+
+internal fun slotsOf(segments: List<List<Reading>>, window: HistoryWindow, count: Int): Slots {
+    val low = DoubleArray(count) { Double.NaN }
+    val high = DoubleArray(count) { Double.NaN }
+    val sum = DoubleArray(count)
+    val n = IntArray(count)
+    segments.forEach { segment -> segment.forEach { r ->
+        val v = requireNotNull(r.value)
+        val i = slotIndex(r.at, window, count)
+        if (n[i] == 0 || v < low[i]) low[i] = v
+        if (n[i] == 0 || v > high[i]) high[i] = v
+        sum[i] += v; n[i]++
+    } }
+    return Slots(low, high, DoubleArray(count) { if (n[it] == 0) Double.NaN else sum[it] / n[it] })
 }
 
 internal fun chartEmptyText(state: AppState, sensor: Sensor) = when {
@@ -196,8 +224,8 @@ internal fun chartEmptyText(state: AppState, sensor: Sensor) = when {
             val band = bandOf(sensor, ref)
             if (points.isNotEmpty()) Text(when {
                 band == null -> "Spesies ini belum punya rentang acuan. Geser grafik untuk membaca waktu dan nilai sensor."
-                sensor == Sensor.Temperature -> "Area hijau muda berada di bawah batas panas ${formatValue(sensor, band.endInclusive)} °C. Jeda kiriman memutus garis."
-                else -> "Area hijau muda adalah rentang acuan ${formatValue(sensor, band.start)}–${formatValue(sensor, band.endInclusive)}. Jeda kiriman memutus garis."
+                sensor == Sensor.Temperature -> "Area hijau muda berada di bawah batas panas ${formatValue(sensor, band.endInclusive)} °C. Celah berarti alat tidak mengirim."
+                else -> "Area hijau muda adalah rentang acuan ${formatValue(sensor, band.start)}–${formatValue(sensor, band.endInclusive)}. Celah berarti alat tidak mengirim."
             }, style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp, start = 4.dp, end = 4.dp))
             if (state.historyHasMore) PlainButton("Muat bacaan lebih lama", model::loadOlderHistory, Modifier.padding(top = 4.dp), enabled = !state.busy)
         }
@@ -218,6 +246,7 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
     var chart by rememberSaveable { mutableStateOf<Sensor?>(null) }
     var filter by rememberSaveable { mutableStateOf<Sensor?>(null) }
     var focus by rememberSaveable { mutableStateOf(Sensor.Moisture) }
+    var raised by rememberSaveable { mutableStateOf(true) }
     var filterOpen by remember { mutableStateOf(false) }
     val saveCsvLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri: Uri? -> model.finishCsvDocument(uri) }
     LaunchedEffect(unit?.id) { if (state.selectedUnit == null && unit != null) model.selectUnit(unit) }
@@ -243,14 +272,20 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp)).background(p.cell).padding(6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) { PlantPicker(state, unit) { model.selectUnit(it) } }
-                    Box {
-                        BarButton(PhosphorPaths.SlidersHorizontal, "Filter sensor", { filterOpen = true })
-                        DropdownMenu(filterOpen, { filterOpen = false }, containerColor = p.raised) {
-                            (listOf(null) + Sensor.entries).forEach { option ->
-                                DropdownMenuItem(text = { Text(option?.label ?: "Semua sensor") }, onClick = { filter = option; filterOpen = false },
-                                    trailingIcon = if (option == filter) ({ Icon(icon(PhosphorPaths.CheckBold), "Dipilih") }) else null)
-                            }
+                    TanePopup("Filter sensor", filterOpen, { filterOpen = false }, end = true, trigger = {
+                        Box(Modifier.semantics { stateDescription = filter?.label ?: "Semua sensor" }) {
+                            BarButton(PhosphorPaths.SlidersHorizontal, "Filter sensor", { filterOpen = true })
+                            if (filter != null) Box(Modifier.align(Alignment.TopEnd).padding(6.dp).size(8.dp).background(p.tint, CircleShape))
                         }
+                    }) { progress ->
+                        val options = listOf(null) + Sensor.entries
+                        TaneChoices(options, options.indexOf(filter), { it?.label ?: "Semua sensor" }, { option ->
+                            if (filterOpen) {
+                                filter = option
+                                if (option != null) focus = option
+                                filterOpen = false
+                            }
+                        }, progress = progress)
                     }
                 }
                 Segmented(HistoryRange.entries.map { it.label }, state.historyRange.ordinal, { model.selectHistoryRange(HistoryRange.entries[it]) })
@@ -264,19 +299,21 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
             val week = state.historyRange == HistoryRange.Week
             item(key = "summary") {
                 val splits = remember(state.history, window, ref) { Sensor.entries.map { s -> s to ref?.let { zoneSplit(state.history, s, it, window) } } }
-                SummaryCard(splits, focus, { focus = it }, h, week) { potFacts(state, unit, now) }
+                SummaryCard(model, unit.id, splits, focus, { focus = it }, h, week) { potFacts(state, unit, now) }
             }
-            // A week has a rhythm and a shape: hours by days, and the seven days as a landscape, for the sensor chosen above.
-            if (week) {
-                item(key = "rhythm-${focus.key}") {
-                    val rows = remember(state.history, focus, window) { dayRows(state.history, focus, window, 24) }
-                    ChartPanel("Ritme harian", Modifier.nagiInterest("chart-rhythm-${focus.key}"), subtitle = focus.label) { RhythmHeatmap(rows, focus, ref, Modifier.padding(top = 6.dp)) }
-                }
-                item(key = "landscape-${focus.key}") {
-                    val rows = remember(state.history, focus, window) { dayRows(state.history, focus, window, 48) }
-                    ChartPanel("Tujuh hari", Modifier.nagiInterest("chart-landscape-${focus.key}"), subtitle = focus.label) { Landscape3D(rows, focus, Modifier.padding(top = 2.dp)) }
+            // A week has a rhythm: hours by days, flat to read or raised into a city, for the sensor chosen above.
+            if (week) item(key = "rhythm-${focus.key}") {
+                val rows = remember(state.history, focus, window) { dayRows(state.history, focus, window, 24) }
+                ChartPanel("Ritme tujuh hari", Modifier.nagiInterest("chart-rhythm-${focus.key}"), subtitle = focus.label,
+                    trailing = { Segmented(listOf("Datar", "Timbul"), if (raised) 1 else 0, { raised = it == 1 }, if (largeText()) Modifier.fillMaxWidth() else Modifier.width(148.dp)) }) {
+                    RhythmCity(rows, focus, ref, raised, Modifier.padding(top = 6.dp))
                 }
             }
+        }
+        // 31g · same year of watering as the web dashboard, flat (the raised view stays a laptop treat).
+        item(key = "year") {
+            val potCare = remember(state.careJournal, unit.id) { state.careJournal.filter { it.unitId == unit.id } }
+            YearCareCard(potCare, if (state.demo) unit.id else null)
         }
         if (state.historyLoaded && window != null) Sensor.entries.filter { filter == null || it == filter }.forEach { s ->
             item(key = "chart-${s.key}") {
@@ -348,25 +385,34 @@ private fun dayLabel(day: LocalDate): String = when (day) {
     val p = palette
     var open by remember { mutableStateOf(false) }
     val many = state.units.size > 1
-    Box(Modifier.padding(horizontal = 12.dp)) {
-        Row(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(12.dp)).then(if (many) Modifier.clickable(role = Role.DropdownList, onClickLabel = "Pilih tanaman") { open = true } else Modifier)
-            .padding(horizontal = 8.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(unit.name, style = T.headline, color = if (many) p.tint else p.ink)
-            if (many) Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.size(14.dp).rotate(90f), tint = p.tint)
-        }
-        DropdownMenu(open, { open = false }, containerColor = p.raised, shape = RoundedCornerShape(16.dp)) {
-            state.units.forEach { u ->
-                DropdownMenuItem(text = { Column { Text(u.name, style = T.body, color = p.ink); u.crop.takeIf { it.isNotBlank() }?.let { Text(it, style = T.footnote, color = p.secondary) } } },
-                    onClick = { open = false; if (u.id != unit.id) onPick(u) },
-                    trailingIcon = if (u.id == unit.id) ({ Icon(icon(PhosphorPaths.CheckBold), "Dipilih", Modifier.size(16.dp), tint = p.tint) }) else null)
+    val still = LocalReducedMotion.current
+    val tilt = androidx.compose.animation.core.animateFloatAsState(if (open) -90f else 90f,
+        if (still) androidx.compose.animation.core.snap() else Motion.element(), label = "Pemilih pot")
+    Box(Modifier.padding(start = 6.dp)) {
+        TanePopup("Pilih tanaman", open && many, { open = false }, trigger = {
+            Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(16.dp))
+                .background(if (open) p.soft else Color.Transparent)
+                .then(if (many) Modifier.clickable(role = Role.DropdownList, onClickLabel = "Pilih tanaman") { open = true } else Modifier)
+                .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(unit.name, Modifier.weight(1f, fill = false), style = T.headline, color = if (many) p.tint else p.ink)
+                if (many) Icon(icon(PhosphorPaths.CaretRightBold), null,
+                    Modifier.size(14.dp).graphicsLayer { rotationZ = tilt.value }, tint = p.tint)
             }
+        }) { progress ->
+            TaneChoices(state.units, state.units.indexOfFirst { it.id == unit.id }, { it.name }, { pot ->
+                if (open) {
+                    open = false
+                    if (pot.id != unit.id) onPick(pot)
+                }
+            }, { pot -> pot.crop.takeUnless { pot.name.startsWith(it, ignoreCase = true) } }, progress)
         }
     }
 }
 
 /**
- * One sensor in Aktivitas: its latest value and word, and its line over the range. A tap opens the full chart; sliding a
- * finger along the line reads the value at that time in the header (with a light tick per reading) until it lifts.
+ * One sensor in Aktivitas: its latest value and word, and its range capsules over the range. A tap opens the full chart; sliding a
+ * finger along the capsules reads the value at that time in the header (with a light tick per reading) until it lifts.
  */
 @Composable private fun ChartCard(sensor: Sensor, segments: List<List<Reading>>, window: HistoryWindow, h: Health, ref: Reference?,
                                   axis: List<Pair<Float, String>>, emptyText: String, week: Boolean, onOpen: () -> Unit) {
@@ -429,13 +475,13 @@ private fun dayLabel(day: LocalDate): String = when (day) {
  * value beside it. A tap on a ring or a row chooses the sensor the charts below show. Ritsu, who keeps the data, sits in
  * the corner: a tap and he says what the numbers mean, two taps and he answers questions.
  */
-@Composable private fun SummaryCard(splits: List<Pair<Sensor, ZoneSplit?>>, focus: Sensor, onFocus: (Sensor) -> Unit, h: Health, week: Boolean,
+@Composable private fun SummaryCard(model: AgroViewModel, unitId: String, splits: List<Pair<Sensor, ZoneSplit?>>, focus: Sensor, onFocus: (Sensor) -> Unit, h: Health, week: Boolean,
                                     facts: () -> PotFacts?) {
     val p = palette
     val rings = splits.map { (s, split) -> RingData(s, split?.takeIf { it.total > 0 }?.let { it.share(it.ok) }) }
     val chosen = splits.indexOfFirst { it.first == focus }.coerceAtLeast(0)
     ChartPanel(if (week) "Kondisi 7 hari" else "Kondisi 24 jam", Modifier.nagiInterest("chart-summary"), trailing = {
-        TalkingMascot(Speaker.Ritsu, facts, Modifier.width(34.dp))
+        TalkingMascot(model, unitId, Speaker.Ritsu, facts, Modifier.width(34.dp))
     }) {
         val legend: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -459,14 +505,19 @@ private fun dayLabel(day: LocalDate): String = when (day) {
                 }
             }
         }
-        if (largeText()) Column(Modifier.padding(top = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            ZoneRings(rings, chosen, { onFocus(splits[it].first) }, Modifier.size(168.dp))
-            Spacer(Modifier.height(12.dp))
-            legend()
-        } else Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            ZoneRings(rings, chosen, { onFocus(splits[it].first) }, Modifier.size(136.dp))
-            Spacer(Modifier.width(12.dp))
-            Box(Modifier.weight(1f)) { legend() }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+            // Keep sensor names, percentages and the value together on compact phones.
+            if (largeText() || maxWidth < 352.dp * LocalDensity.current.fontScale) {
+                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ZoneRings(rings, chosen, { onFocus(splits[it].first) }, Modifier.size(148.dp))
+                    Spacer(Modifier.height(12.dp))
+                    legend()
+                }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                ZoneRings(rings, chosen, { onFocus(splits[it].first) }, Modifier.size(136.dp))
+                Spacer(Modifier.width(12.dp))
+                Box(Modifier.weight(1f)) { legend() }
+            }
         }
     }
 }

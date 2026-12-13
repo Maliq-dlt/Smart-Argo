@@ -16,6 +16,8 @@ import java.time.LocalDate
 
 /** The account (lowercased email) whose introduction is still to be shown on this phone. */
 private const val INTRO_KEY = "intro-for"
+/** Web, iPhone and this phone share one account: re-read the server when Tane returns, at most every 30 s. */
+internal fun returnRefreshDue(signedIn: Boolean, busy: Boolean, elapsedMs: Long) = signedIn && !busy && elapsedMs >= 30_000
 enum class Screen { Login, Mfa, Intro, Products, Dashboard, History, Account, Rewards, Proofs, Garden, Security, ManageProducts, Gallery, Profile, DeleteAccount, DeletionPending }
 /** Where the signed-out owner is: the welcome cover, Masuk/Daftar form, the emailed signup code, or the two reset steps. */
 enum class AuthStep { Welcome, SignIn, SignUp, SignupCode, ResetEmail, ResetCode }
@@ -37,6 +39,7 @@ data class RewardSection<T : Any>(val data: T? = null, val status: RewardLoad = 
 }
 
 data class AppState(
+    val islandUnitId: String? = null,
     /** An account inside its 14-day deletion grace period (it may only cancel), and the result of asking to delete. */
     val deletion: AccountDeletion? = null, val deletionScheduled: AccountDeletion? = null,
     /** The profile photo's bytes (WebP, JPEG or PNG as stored); null shows initials. */
@@ -86,12 +89,29 @@ data class AppState(
         return garden?.sites?.find { it.id==plant?.siteId }
     }
 }
+/** A practice reading every ten seconds, each half an hour of garden time. */
+internal const val PRACTICE_READING_MS = 10_000L
+/** Practice soil stops drying here: dry enough to ask for water, not a pot left for dead. */
+internal const val PRACTICE_DRIEST = 20.0
+
 class AgroViewModel @JvmOverloads internal constructor(
     application: Application,
     val config: BackendConfig = BackendConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY, allowEmulatorHost = BuildConfig.DEBUG),
     private val api: AgroApi = AgroApi(config, SessionStore(application, config.url)),
 ) : AndroidViewModel(application) {
     private var careOwnerId: String? = null
+    private fun islandPins(demo: Boolean) =
+        IslandPinStore(prefs, config.url, if (demo) null else requireNotNull(careOwnerId))
+
+    fun setIslandPin(unitId: String, pin: Boolean) {
+        if (state.selectedUnit?.id != unitId || state.units.none { it.id == unitId }) return
+        if (!state.demo && (careOwnerId == null || state.cachedAt != null || state.busy)) return
+        if (!pin && state.islandUnitId != unitId) return
+        val id = unitId.takeIf { pin }
+        islandPins(state.demo).set(id)
+        state = state.copy(islandUnitId = id)
+    }
+
     private var pendingCsv: Pair<String, String>? = null
     private val accountFlows = AccountWorkflows(api)
     private val overviewCache = OverviewCache(java.io.File(application.filesDir, "care-cache"))
@@ -232,7 +252,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         if (!accountFlows.recovered) accountFlows.beginPasswordReset(code)
         val result = accountFlows.setRecoveredPassword(password)
         state = state.copy(auth = AuthStep.SignIn, resetCodeRequested = false, message = if (result == PasswordResetResult.PasswordChanged) "Kata sandi diganti. Masuk dengan sandi baru."
-            else "Kata sandi diganti. Sesi reset di server akan berakhir sendiri. Masuk dengan sandi baru.")
+            else "Kata sandi diganti. Masuk dengan sandi baru.")
     }
     var overviewLoadingSince by mutableStateOf<Long?>(null)
         private set
@@ -285,6 +305,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         historyGeneration++
         state = state.copy(catalogLoaded = true, deletion = null, avatar = avatar, garden = garden, gardenPlant = garden?.plants?.find { it.id==state.gardenPlant?.id }, products = products, units = units,
             archivedUnits = owned.archived, devices = owned.devices, overviews = overviews, carePlants = carePlants, cachedAt = null,
+            islandUnitId = islandPins(demo = false).read(units),
             deviceSetupReadings = state.deviceSetupReadings?.takeIf { it.device in owned.devices },
             selectedProduct = activeProduct, selectedUnit = activeUnit, history = emptyList(), historyLoaded = false,
             historyWindow = null, historySnapshot = null, historyCursor = null, historyChartWindow = null,
@@ -305,6 +326,7 @@ class AgroViewModel @JvmOverloads internal constructor(
             val firstUnit = base.units.firstOrNull()
             val firstProduct = firstUnit?.let { u -> base.products.find { it.id == u.productId } } ?: base.products.firstOrNull()
             state = base.copy(
+                islandUnitId = islandPins(demo = true).read(base.units),
                 selectedProduct = firstProduct,
                 selectedUnit = firstUnit,
                 history = firstUnit?.let { demoHistory(getApplication(), it.id) }.orEmpty(),
@@ -312,8 +334,34 @@ class AgroViewModel @JvmOverloads internal constructor(
                 careUnitId = firstUnit?.id,
                 careLoaded = true,
             )
+            startPracticeReadings(practiceDrying(getApplication<Application>()))
         }
         catch (_: Exception) { state = state.copy(messageIsError = true, message = "Skenario latihan tidak dapat dibaca.") }
+    }
+
+    private var practiceReadings: kotlinx.coroutines.Job? = null
+    /**
+     * Practice only: a new reading every [PRACTICE_READING_MS]. Pots that were drying keep drying at their scenario's pace,
+     * so "Cabai teras" (drying fast) asks for water within a few readings and the island announces it as real news would;
+     * watering lifts it and it dries again. This is the demo's trigger: no button, just the garden going on.
+     */
+    private fun startPracticeReadings(drying: Map<String, Double>) {
+        practiceReadings?.cancel()
+        if (drying.isEmpty()) return
+        practiceReadings = viewModelScope.launch {
+            while (true) {
+                kotlinx.coroutines.delay(PRACTICE_READING_MS)
+                if (!state.demo) break
+                val now = Instant.now()
+                // The scenario's advice described its original reading, not this one.
+                state = state.copy(demoAdvice = state.demoAdvice - drying.keys, overviews = state.overviews.map { o ->
+                    val step = drying[o.id] ?: return@map o
+                    o.copy(at = now, readings = o.readings.map { r ->
+                        if (r.sensor == Sensor.Moisture && r.value != null) r.copy(value = maxOf(PRACTICE_DRIEST, r.value + step), at = now) else r.copy(at = now)
+                    })
+                })
+            }
+        }
     }
     fun refreshCurrent() {
         when(state.screen) {
@@ -326,17 +374,28 @@ class AgroViewModel @JvmOverloads internal constructor(
             else -> refresh()
         }
     }
+    // ponytail: pull on return instead of realtime; add a Supabase Realtime channel if people expect live updates.
+    private var lastReturnRefresh = android.os.SystemClock.elapsedRealtime()
+    fun refreshOnReturn(now: Long = android.os.SystemClock.elapsedRealtime()) {
+        if (state.demo || !returnRefreshDue(state.email.isNotBlank(), state.busy, now - lastReturnRefresh)) return
+        lastReturnRefresh = now
+        refreshCurrent()
+    }
     fun refresh() { if (!state.demo) run {
         load()
         loadWeather()
     } }
+    // Practice notes live only in this AppState. Each screen filters them by unit, so visiting a different
+    // pot must not erase the previous one. Signed-in journals still load per selected unit.
+    private fun journalOnSelection() = if (state.demo) state.careJournal else emptyList()
+
     fun select(product: Product) {
         val unit = state.units.firstOrNull { it.productId == product.id }
         historyGeneration++
         state = state.copy(screen = Screen.Dashboard, dashboardFromGarden = state.screen == Screen.Garden, selectedProduct = product, selectedUnit = unit,
             history = if (state.demo && unit != null) demoHistory(getApplication(), unit.id) else emptyList(),
             historyLoaded = state.demo, historyWindow = null, historySnapshot = null, historyCursor = null, historyChartWindow = null,
-            careJournal = emptyList(), careUnitId = unit?.id, careLoaded = state.demo, careSnapshot = null, careNext = null,
+            careJournal = journalOnSelection(), careUnitId = unit?.id, careLoaded = state.demo, careSnapshot = null, careNext = null,
             historyComparison = null, comparisonUnitId = null, message = null)
     }
     fun selectUnit(unit: PlantUnit) {
@@ -344,7 +403,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         historyGeneration++
         state = state.copy(selectedProduct = product, selectedUnit = unit, history = if (state.demo) demoHistory(getApplication(), unit.id) else emptyList(),
             historyLoaded = state.demo, historyWindow = null, historySnapshot = null, historyCursor = null, historyChartWindow = null,
-            careJournal = emptyList(), careUnitId = unit.id, careLoaded = state.demo, careSnapshot = null, careNext = null,
+            careJournal = journalOnSelection(), careUnitId = unit.id, careLoaded = state.demo, careSnapshot = null, careNext = null,
             historyComparison = null, comparisonUnitId = null, message = null)
     }
     fun openHistoryFor(unit: PlantUnit, sensor: Sensor) {
@@ -448,9 +507,28 @@ class AgroViewModel @JvmOverloads internal constructor(
         onCreated(id)
         load("Unit sensor dibuat.")
     }
-    fun askMascot(unitId: String, question: String, onReply: (MascotReply) -> Unit) = run {
-        require(!state.demo && state.units.any { it.id == unitId })
-        onReply(api.askMascot(unitId,question))
+    // The sheet owns the coroutine, so closing it or switching pots cancels the wait.
+    suspend fun askMascot(account: String, unitId: String, question: String): String {
+        val topic = mascotTopic(question) ?: return "Aku hanya membahas sensor, cuaca dan perawatan pot ini."
+        fun current() = account.isNotBlank() && !state.demo && state.email == account && state.units.any { it.id == unitId }
+        check(current())
+        if (topic == "Cuaca?") {
+            val plant = state.garden?.plants?.singleOrNull { it.unitId == unitId && it.endedOn == null }
+            val site = state.garden?.sites?.singleOrNull { it.id == plant?.siteId }
+            if (site == null || site.placement !in listOf("outdoor", "rooftop") || site.latitude == null || site.longitude == null)
+                return "Belum ada lokasi luar ruangan untuk pot ini."
+            val weather = state.weather?.takeIf { state.weatherSiteId == site.id } ?: api.weather(site.latitude, site.longitude)
+            check(current())
+            return "Open-Meteo · ${weather.condition}, suhu udara ${weather.tempC} °C."
+        }
+        val answer = api.askMascot(unitId, topic)
+        check(current() && answer.unitId == unitId)
+        val source = when (answer.source) {
+            "ai_explained" -> "AI"
+            "journal" -> "Jurnal"
+            else -> "Aturan sensor"
+        }
+        return "$source · ${answer.text}"
     }
     fun setAvatar(bytes: ByteArray, mime: String) = run {
         require(!state.demo) { "Masuk ke akun untuk mengubah profil." }
@@ -478,7 +556,10 @@ class AgroViewModel @JvmOverloads internal constructor(
     /** Every session ends on the server when it accepts; this phone forgets its copy and shows when the purge is due. */
     fun requestDeletion() = run {
         val scheduled = parseDeletion(api.rpc("request_account_deletion").optJSONObject("deletion")) ?: throw IllegalArgumentException("Status penghapusan akun tidak valid.")
-        if (careOwnerId != null) careDrafts().clearForAccountDeletion()
+        if (careOwnerId != null) {
+            careDrafts().clearForAccountDeletion()
+            islandPins(demo = false).set(null)
+        }
         clearCareData(true)
         api.clear()
         state = state.copy(deletionScheduled = scheduled)
@@ -837,7 +918,8 @@ class AgroViewModel @JvmOverloads internal constructor(
     fun simulateDemoReading(unitId: String) {
         if (!state.demo) return
         val now = Instant.now()
-        state = state.copy(overviews = state.overviews.map { o ->
+        // The practice scenario's advice described the original reading, not the simulated one.
+        state = state.copy(demoAdvice = state.demoAdvice - unitId, overviews = state.overviews.map { o ->
             if (o.id != unitId) o else o.copy(at = now, readings = o.readings.map { r ->
                 if (r.sensor == Sensor.Moisture && r.value != null) r.copy(value = minOf(92.0, r.value + 24.0), at = now) else r.copy(at = now)
             })
@@ -1097,7 +1179,7 @@ class AgroViewModel @JvmOverloads internal constructor(
 
         try { if (!state.demo) api.logout(); state = AppState() }
         catch (error: CancellationException) { throw error }
-        catch (_: Exception) { state = AppState(messageIsError = true, message = "Sesi di HP sudah dihapus. Server tidak terhubung; sesi server akan kedaluwarsa sesuai waktunya.") }
+        catch (_: Exception) { state = AppState(messageIsError = true, message = "Anda sudah keluar dari HP ini. Tane sedang tidak tersambung, jadi akun di tempat lain akan keluar sendiri nanti.") }
     }
 }
 

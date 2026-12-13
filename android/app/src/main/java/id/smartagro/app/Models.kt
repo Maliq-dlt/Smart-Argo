@@ -103,8 +103,8 @@ internal fun probeErrorHint(error: String?): String? = when {
     error == null -> null
     error.startsWith("Expected one DS18B20") -> "Sensor suhu tidak terdeteksi atau lebih dari satu. Periksa kabel DS18B20 dan resistor 4,7 kΩ."
     "DS18B20" in error -> "Sensor suhu terputus atau di luar −20 sampai 60 °C. Periksa sambungannya."
-    error.startsWith("Moisture ADC") -> "Sinyal sensor lembap di luar rentang. Periksa kabel HW-390 dan kalibrasi kering/basah."
-    error.startsWith("pH ADC") -> "Sinyal pH di luar rentang. Periksa keluaran modul DMS dan kalibrasi buffer 4,01/6,86."
+    error.startsWith("Moisture ADC") -> "Sinyal sensor lembap tidak wajar. Periksa kabel sensor (HW-390), lalu atur ulang titik kering dan basah."
+    error.startsWith("pH ADC") -> "Sinyal pH tidak wajar. Periksa sambungan modul pH (DMS), lalu atur ulang dengan cairan acuan 4,01 dan 6,86."
     else -> "Pesan perangkat: $error"
 }
 // my_unit_overview allows 75 minutes for a device that reports every 30.
