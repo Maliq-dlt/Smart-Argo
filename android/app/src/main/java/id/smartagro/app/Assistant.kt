@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupPositionProvider
 import androidx.compose.ui.window.PopupProperties
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -88,7 +89,8 @@ internal fun potFacts(state: AppState, unit: PlantUnit, now: Instant): PotFacts 
     val cycle = state.garden?.plants?.firstOrNull { it.unitId == unit.id && it.endedOn == null }
     val species = cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(unit.crop)
     val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0) } ?: practiceDay(unit.id).takeIf { state.demo }
-    val ref = species.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
+    val carePlant = state.carePlants.firstOrNull { it.unitId == unit.id }
+    val ref = liveReferenceFor(species, carePlant, state.demo) ?: species.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
     val window = chartWindow(state)
     val share = if (ref != null && window != null && state.selectedUnit?.id == unit.id && state.historyLoaded)
         zoneSplit(state.history, Sensor.Moisture, ref, window).takeIf { it.total > 0 }?.let { it.share(it.ok) } else null
@@ -224,7 +226,9 @@ private fun phaseAnswer(f: PotFacts): String {
         }
         SpeechBubble(said) { said = null }
     }
-    if (asking) key(owner, unitId) { AskSheet(model, owner, unitId, who, facts(), onDismiss = { asking = false }) }
+    if (asking) key(owner, unitId) { AskSheet(who, facts(), unitId, model.state.demo, onDismiss = { asking = false }) { topic ->
+        model.askMascot(owner, requireNotNull(unitId), topic)
+    } }
 }
 
 /** Above the anchor when there is room, else below it, always inside the window; reports where the tail should point. */
@@ -292,18 +296,25 @@ private class BubblePlacement(private val gap: Int, private val margin: Int, pri
 
 // --------------------------------------------------------------------------------------------------------------- Chat
 
-private data class ChatLine(val id: Int, val mine: Boolean, val text: String)
+private data class ChatLine(val id: Int, val mine: Boolean, val text: String, val source: String? = null)
 
-private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "Kenapa daun layu?", "pH tanahnya?", "Cuaca hari ini?")
+internal fun mascotReplySourceLabel(source: String): String = when (source) {
+    "journal" -> "Dari jurnal perawatan 31 hari"
+    "ai_explained" -> "Berdasarkan data pot & penjelasan AI"
+    "rule_fallback" -> "Berdasarkan data sensor & aturan Tane"
+    else -> "Dari data pot ini"
+}
+
+private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "Kenapa daun layu?", "pH tanahnya?", "Kapan terakhir pupuk?", "Cuaca hari ini?")
 
 /**
- * "Tanya Nagi": the mascot greets with the pot's state, then answers typed questions or the quick ones under the
- * conversation. Each message rises in (320 ms); while the answer is being made, three dots breathe in turn.
+ * "Tanya Nagi / Ritsu": greets with the pot's state, then answers typed questions or quick chips.
+ * Only a canonical topic leaves the sheet. The current pot and owner are checked again by the model.
  */
-@Composable internal fun AskSheet(model: AgroViewModel, owner: String, unitId: String?, who: Speaker, facts: PotFacts?, onDismiss: () -> Unit) {
+@Composable internal fun AskSheet(who: Speaker, facts: PotFacts?, unitId: String?, demo: Boolean,
+                                 onDismiss: () -> Unit, onAskServer: suspend (String) -> MascotReply) {
     val p = palette
     val scope = rememberCoroutineScope()
-    val demo = model.state.demo
     var lines by remember { mutableStateOf(listOf(ChatLine(0, false, if (facts == null) mascotLines(who, null).first() else "Hai! ${summaryLine(facts)}"))) }
     var typing by remember { mutableStateOf(false) }
     var draft by remember { mutableStateOf("") }
@@ -315,18 +326,25 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
         draft = ""
         typing = true
         scope.launch {
+            val topic = mascotTopic(text)
             val reply = try {
                 when {
-                    unitId == null -> "Pilih pot dulu."
-                    demo -> "Latihan · " + if (mascotTopic(text) == "Cuaca?") "Cuaca contoh ${practiceWeather(unitId)}." else answer(text, facts)
-                    else -> model.askMascot(owner, unitId, text)
+                    unitId == null -> ChatLine(lines.size, false, "Pilih pot dulu.")
+                    demo -> ChatLine(lines.size, false, "Latihan · " +
+                        if (topic == "Cuaca?") "Cuaca contoh ${practiceWeather(unitId)}." else answer(text, facts))
+                    topic == null -> ChatLine(lines.size, false, "Aku hanya membahas sensor, cuaca dan perawatan pot ini.")
+                    else -> {
+                        val result = onAskServer(topic)
+                        check(result.unitId == unitId)
+                        ChatLine(lines.size, false, result.text, mascotReplySourceLabel(result.source))
+                    }
                 }
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                "Penjelasan belum tersedia. Periksa sensor dan sambungan pot ini."
+                ChatLine(lines.size, false, answer(text, facts), "Dari data pot ini (server belum terjangkau)")
             } finally { typing = false }
-            lines = lines + ChatLine(lines.size, false, reply)
+            lines = lines + reply
         }
     }
     LaunchedEffect(lines.size, typing) { list.animateScrollToItem((lines.size - 1 + if (typing) 1 else 0).coerceAtLeast(0)) }
@@ -375,10 +393,14 @@ private val SUGGESTIONS = listOf("Perlu siram?", "Kapan panen?", "Suhu aman?", "
     Row(Modifier.fillMaxWidth().graphicsLayer { alpha = shown.value; translationY = (1f - shown.value) * rise },
         horizontalArrangement = if (line.mine) Arrangement.End else Arrangement.Start, verticalAlignment = Alignment.Bottom) {
         if (!line.mine) { Avatar(who); Spacer(Modifier.width(8.dp)) }
-        Text(line.text, Modifier.widthIn(max = 280.dp)
+        Column(Modifier.widthIn(max = 280.dp)
             .clip(RoundedCornerShape(20.dp, 20.dp, if (line.mine) 6.dp else 20.dp, if (line.mine) 20.dp else 6.dp))
-            .background(if (line.mine) p.tint else p.cell).padding(horizontal = 14.dp, vertical = 10.dp),
-            style = T.body, color = if (line.mine) p.onTint else p.ink)
+            .background(if (line.mine) p.tint else p.cell).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(line.text, style = T.body, color = if (line.mine) p.onTint else p.ink)
+            if (!line.mine && line.source != null) {
+                Text(line.source, Modifier.padding(top = 4.dp), style = T.caption, color = p.secondary)
+            }
+        }
     }
 }
 

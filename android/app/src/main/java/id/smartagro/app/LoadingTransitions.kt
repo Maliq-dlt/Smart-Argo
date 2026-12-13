@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -55,19 +56,20 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.random.Random
 
 /*
- * Native 60fps loading choreography chosen by Maliq (2026-12-07):
+ * Native 60fps loading choreography chosen by Maliq (2026-12-07..09):
  * 1) App Launch Loading (Opsi 1 — "Tunas & Tirai"): zero-blink handoff from Android system splash, botanical brim/sprout
  *    wake + capsule eye blink + Fraunces wordmark clip-reveal + progress bar + smooth rounded-curtain lift.
  * 2) Login -> Dashboard Loading (Opsi 3 — "Kabut Pagi"): frosted morning-fog curtain with 3 live telemetry bars +
- *    5 rotating playful Nagi & Ritsu sets (Hop, Chase, Peekaboo, Watering, Nudge), evaporating upward into Hari ini.
+ *    8 randomized playful Nagi & Ritsu mini-gameplay sets (TagChase, DewdropCatch, CapingPeekaboo, SproutWatering,
+ *    SpinDance, HideAndSlide, LeafCatch, SynchronizedCheer) with expressive emotes, evaporating upward into Hari ini.
  * All frame ticks run in the Canvas/graphicsLayer draw phase with finite Animatables (no recomposition churn, zero
  * infinite loops so tests settle cleanly, and skipped completely under LocalReducedMotion).
  */
@@ -108,24 +110,44 @@ private fun easePop(t: Float): Float {
 }
 
 /**
- * Five rotating playful mascot scenes shown inside the Login -> Dashboard morning-fog loading screen.
- * Each login cycles cleanly through all 5 sets without ever repeating the same set twice in a row.
+ * Eight randomized playful mascot mini-games shown inside the Login -> Dashboard morning-fog loading screen.
+ * Drawn via a shuffled bag so order is unpredictable on every app launch while never repeating back-to-back.
  */
 internal enum class MascotPlaySet {
-    JoyfulHop,      // 1. Loncat ceria bergantian + lompatan bareng
-    PlayfulChase,   // 2. Kejar-kejaran lincah kiri-kanan
-    CapingPeekaboo, // 3. Cilukba caping Nagi + reaksi Ritsu
-    WateringPlay,   // 4. Ritsu menyiram tunas caping Nagi
-    FriendlyNudge,  // 5. Bercanda senggolan lembut
+    TagChase,          // 1. Lari-larian & kejar-kejaran balik arah dengan garis gerak & debu kecil
+    DewdropCatch,      // 2. Mini-game oper-operan tetes embun memantul di pucuk caping
+    CapingPeekaboo,    // 3. Cilukba caping Nagi + reaksi "?" & "!" Ritsu
+    SproutWatering,    // 4. Ritsu menyiram tunas caping Nagi hingga mekar bunga mini
+    SpinDance,         // 5. Tari silang angka-8 & tos caping-tetes dengan nada musik
+    HideAndSlide,      // 6. Ritsu sembunyi di balik Nagi (depth z-order) lalu mengintip kiri-kanan
+    LeafCatch,         // 7. Lari bareng menangkap daun jatuh tepat di atas caping
+    SynchronizedCheer, // 8. Selebrasi loncat ceria, kedip, bintang & rona pipi
 }
 
 internal object MascotPlayRotation {
-    private val cursor = AtomicInteger(0)
-    fun next(): MascotPlaySet {
-        val entries = MascotPlaySet.entries
-        return entries[cursor.getAndIncrement() % entries.size]
+    private val lock = Any()
+    private val bag = ArrayDeque<MascotPlaySet>()
+    private var last: MascotPlaySet? = null
+
+    fun next(random: Random = Random.Default): MascotPlaySet = synchronized(lock) {
+        if (bag.isEmpty()) {
+            val shuffled = MascotPlaySet.entries.toMutableList()
+            shuffled.shuffle(random)
+            if (shuffled.size > 1 && shuffled.first() == last) {
+                val swapIndex = 1 + random.nextInt(shuffled.size - 1)
+                val first = shuffled[0]
+                shuffled[0] = shuffled[swapIndex]
+                shuffled[swapIndex] = first
+            }
+            bag.addAll(shuffled)
+        }
+        bag.removeFirst().also { last = it }
     }
-    internal fun resetForTest() { cursor.set(0) }
+
+    internal fun resetForTest() = synchronized(lock) {
+        bag.clear()
+        last = null
+    }
 }
 
 /**
@@ -391,9 +413,9 @@ internal object MascotPlayRotation {
 }
 
 /**
- * Opsi 3 — Login -> Dashboard Loading ("Kabut Pagi + 3 Bar Telemetri + 5 Set Maskot Bermain"):
- * Frosted morning-fog curtain sweeps smoothly from bottom, plays one of 5 rotating Nagi & Ritsu playful sets
- * while 3 sensor telemetry bars fill smoothly, then evaporates upward cleanly into Hari ini.
+ * Opsi 3 — Login -> Dashboard Loading ("Kabut Pagi + 3 Bar Telemetri + 8 Set Gameplay Maskot Acak"):
+ * Frosted morning-fog curtain sweeps smoothly from bottom, plays one of 8 randomized Nagi & Ritsu playful
+ * mini-games with rich facial emotes while 3 sensor telemetry bars fill smoothly, then evaporates upward cleanly.
  */
 @Composable internal fun LoginGardenCurtain(
     playSet: MascotPlaySet,
@@ -415,16 +437,20 @@ internal object MascotPlayRotation {
     val firstName = remember(state.displayName, state.demo) {
         if (state.demo) "" else state.displayName.trim().substringBefore(' ')
     }
-    val greetingTitle = if (firstName.isNotBlank()) "Membuka kebun\n$firstName…" else "Membuka kebun\nTane…"
+    val greetingTitle = when {
+        state.screen == Screen.Intro -> if (firstName.isNotBlank()) "Menyiapkan sambutan\n$firstName…" else "Kenalan dengan\nNagi & Ritsu…"
+        firstName.isNotBlank() -> "Membuka kebun\n$firstName…"
+        else -> "Membuka kebun\nTane…"
+    }
 
     LaunchedEffect(playSet) {
         try {
-            // Phase 1 (320 ms): frosted fog curtain sweeps smoothly upward from bottom
-            rise.animateTo(1f, tween(320, easing = CurtainEase))
-            // Phase 2 (1180 ms): Nagi & Ritsu play set + 3 live telemetry bars + diagonal sunbeam
-            play.animateTo(1f, tween(1180, easing = LinearEasing))
-            // Phase 3 (520 ms): morning fog evaporates upward cleanly into Hari ini
-            clear.animateTo(1f, tween(520, easing = AppleEase))
+            // Phase 1 (280 ms): frosted fog curtain sweeps smoothly upward from bottom
+            rise.animateTo(1f, tween(280, easing = CurtainEase))
+            // Phase 2 (1750 ms): randomized Nagi & Ritsu mini-gameplay + rich emotes + 3 telemetry bars
+            play.animateTo(1f, tween(1750, easing = LinearEasing))
+            // Phase 3 (460 ms): morning fog evaporates upward cleanly into Hari ini
+            clear.animateTo(1f, tween(460, easing = AppleEase))
         } finally {
             onDone()
         }
@@ -484,19 +510,24 @@ internal object MascotPlayRotation {
                 .padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // 5-Set Animated Mascot Play Stage (Nagi & Ritsu playing!)
-            val stageIn = AppleEase.transform(clamp01(t / 0.20f))
+            // 8-Set Randomized Mascot Mini-Gameplay Stage (Nagi & Ritsu playing!)
+            val stageIn = AppleEase.transform(clamp01(t / 0.14f))
             MascotPlayStage(
                 playSet = playSet,
                 progress = { t },
                 dark = p.dark,
                 waterColor = p.water,
                 sunColor = p.sun,
+                warnColor = p.warn,
+                leafColor = p.leaf,
+                leafLightColor = p.leaf2,
                 modifier = Modifier
-                    .size(width = 240.dp, height = 112.dp)
+                    .widthIn(max = 310.dp)
+                    .fillMaxWidth()
+                    .height(126.dp)
                     .graphicsLayer {
                         alpha = stageIn
-                        translationY = (1f - stageIn) * 14.dp.toPx()
+                        translationY = (1f - stageIn) * 12.dp.toPx()
                     },
             )
 
@@ -601,7 +632,23 @@ internal object MascotPlayRotation {
     }
 }
 
-// ---------- Single-Canvas 60fps 5-Set Mascot Play Renderer (zero recomposition per frame) ----------
+// ---------- Single-Canvas 60fps 8-Set Mascot Mini-Gameplay Renderer (zero recomposition per frame) ----------
+
+private enum class PlayEmote {
+    Neutral,    // Classic v2.html vertical capsule eyes
+    Happy,      // Joyful curved ^ ^ smile arcs
+    Wink,       // One capsule eye + one playful curved wink arc ;)
+    Starry,     // Wide capsule eyes with bright golden-white star glint
+    Focus,      // Narrowed determined eyes leaning into action
+    Surprised,  // Wide tall capsule eyes
+    Giggle,     // Playful laughing > < squint eyes
+    Peek,       // Half-lidded curious peeking eyes
+    Hidden,     // Closed relaxed u u arcs under lowered caping
+}
+
+private enum class CueKind { Sparkle, Question, Exclaim, Heart, Note }
+
+private data class PlayCue(val kind: CueKind, val at: Offset, val alpha: Float, val scale: Float = 1f)
 
 private data class PlayState(
     val x: Float = 0f,
@@ -612,12 +659,18 @@ private data class PlayState(
     val hatDrop: Float = 0f,
     val hatTilt: Float = 0f,
     val sproutWave: Float = 0f,
+    val bloom: Float = 0f,
     val lookX: Float = 0f,
     val lookY: Float = 0f,
-    val happy: Boolean = false,
-    val surprised: Boolean = false,
-    val hidden: Boolean = false,
+    val emote: PlayEmote = PlayEmote.Neutral,
+    val blush: Float = 0f,
+    val blink: Float = 0f,
 )
+
+private fun smoothstep(edge0: Float, edge1: Float, x: Float): Float {
+    val c = clamp01((x - edge0) / (edge1 - edge0))
+    return c * c * (3f - 2f * c)
+}
 
 @Composable private fun MascotPlayStage(
     playSet: MascotPlaySet,
@@ -625,199 +678,704 @@ private data class PlayState(
     dark: Boolean,
     waterColor: Color,
     sunColor: Color,
+    warnColor: Color,
+    leafColor: Color,
+    leafLightColor: Color,
     modifier: Modifier = Modifier,
 ) {
+    val scratchPath = remember { Path() }
     Canvas(modifier) {
         val t = progress()
-        val u = size.height / 112f // responsive scale unit
+        val u = minOf(size.height / 120f, size.width / 290f)
         val groundY = size.height * 0.88f
         val centerX = size.width / 2f
 
-        var nagi = PlayState(x = centerX - 38f * u, y = groundY)
-        var ritsu = PlayState(x = centerX + 42f * u, y = groundY)
-        var dropsPhase = -1f
-        var sparkleAt: Offset? = null
-        var sparkleAlpha = 0f
+        var nagi = PlayState(x = centerX - 48f * u, y = groundY)
+        var ritsu = PlayState(x = centerX + 52f * u, y = groundY)
+        var ritsuBehind = false
+        var waterArcPhase = -1f
+        var dewOrb: Offset? = null
+        var dewAlpha = 0f
+        var splashAt: Offset? = null
+        var splashPhase = 0f
+        var leafAt: Offset? = null
+        var leafRot = 0f
+        var leafAlpha = 0f
+        var speedDir = 0f // +1 moving right, -1 moving left
+        var speedTrailX = 0f
+        var speedTrailY = groundY - 30f * u
+        var speedAlpha = 0f
+        var dustAt: Offset? = null
+        var dustAlpha = 0f
+        val cues = ArrayList<PlayCue>(2)
 
         when (playSet) {
-            MascotPlaySet.JoyfulHop -> {
-                // Set 1: Alternating joyful hops -> synchronized duo hop!
-                val h1 = hopArc(clamp01(t / 0.36f))
-                val h2 = hopArc(clamp01((t - 0.26f) / 0.36f))
-                val hBoth = hopArc(clamp01((t - 0.58f) / 0.38f))
-                val nHop = maxOf(h1, hBoth)
-                val rHop = maxOf(h2, hBoth)
-                nagi = nagi.copy(
-                    y = groundY - nHop * 26f * u,
-                    scaleX = 1f - 0.06f * nHop + 0.05f * landingSquash(clamp01(t / 0.36f)),
-                    scaleY = 1f + 0.07f * nHop - 0.05f * landingSquash(clamp01(t / 0.36f)),
-                    hatTilt = -9f * nHop,
-                    lookX = 0.35f,
-                    happy = nHop > 0.25f || t > 0.62f,
-                )
-                ritsu = ritsu.copy(
-                    y = groundY - rHop * 30f * u,
-                    scaleX = 1f - 0.07f * rHop + 0.06f * landingSquash(clamp01((t - 0.26f) / 0.36f)),
-                    scaleY = 1f + 0.08f * rHop - 0.06f * landingSquash(clamp01((t - 0.26f) / 0.36f)),
-                    bodyRot = -6f * rHop,
-                    lookX = -0.35f,
-                    happy = rHop > 0.25f || t > 0.62f,
-                )
-                if (hBoth > 0.4f) {
-                    sparkleAt = Offset(centerX, groundY - 68f * u)
-                    sparkleAlpha = sin(PI * clamp01((t - 0.62f) / 0.30f)).toFloat()
+            MascotPlaySet.TagChase -> {
+                // Set 1: Ritsu sprints right laughing while Nagi chases; halfway Ritsu brakes & reverses to chase Nagi back!
+                val leg1 = clamp01(t / 0.50f)
+                val brake = clamp01((t - 0.50f) / 0.10f)
+                val leg2 = clamp01((t - 0.60f) / 0.40f)
+                val rStep = abs(sin(t * 11f * PI.toFloat()))
+                val nStep = abs(sin(t * 11f * PI.toFloat() + 1.1f))
+                if (t < 0.50f) {
+                    val ease1 = smoothstep(0f, 1f, leg1)
+                    val rx = centerX + mix(-64f, 84f, ease1) * u
+                    val nx = centerX + mix(-94f, 30f, ease1) * u
+                    ritsu = ritsu.copy(
+                        x = rx,
+                        y = groundY - rStep * 12f * u,
+                        scaleX = 1.05f - 0.05f * rStep,
+                        scaleY = 0.95f + 0.06f * rStep,
+                        bodyRot = 15f,
+                        lookX = if (leg1 in 0.58f..0.88f) -0.85f else 0.85f,
+                        emote = if (leg1 in 0.58f..0.88f) PlayEmote.Wink else PlayEmote.Giggle,
+                        blush = 0.7f,
+                    )
+                    nagi = nagi.copy(
+                        x = nx,
+                        y = groundY - nStep * 9f * u,
+                        bodyRot = 8f,
+                        hatTilt = 13f,
+                        sproutWave = -10f * sin(t * 16f * PI.toFloat()),
+                        lookX = 0.95f,
+                        emote = PlayEmote.Focus,
+                    )
+                    speedDir = 1f
+                    speedTrailX = rx - 24f * u
+                    speedTrailY = groundY - 30f * u
+                    speedAlpha = sin(PI * leg1).toFloat() * 0.75f
+                    dustAt = Offset(nx - 24f * u, groundY - 3f * u)
+                    dustAlpha = sin(PI * leg1).toFloat() * 0.55f
+                } else if (t < 0.60f) {
+                    // Quick comic brake & role-reversal beat!
+                    val pop = sin(PI * brake).toFloat()
+                    ritsu = ritsu.copy(
+                        x = centerX + 84f * u,
+                        y = groundY - pop * 8f * u,
+                        scaleX = 1f + 0.14f * pop,
+                        scaleY = 1f - 0.12f * pop,
+                        bodyRot = mix(15f, -12f, brake),
+                        lookX = -0.95f,
+                        emote = PlayEmote.Wink,
+                        blush = 0.6f,
+                    )
+                    nagi = nagi.copy(
+                        x = centerX + (30f + pop * 6f) * u,
+                        y = groundY - pop * 12f * u,
+                        hatTilt = -12f * pop,
+                        lookX = 0.95f,
+                        emote = PlayEmote.Surprised,
+                    )
+                    cues.add(PlayCue(CueKind.Exclaim, Offset(nagi.x, groundY - 88f * u), pop, 0.95f))
+                    dustAt = Offset(ritsu.x + 18f * u, groundY - 4f * u)
+                    dustAlpha = pop * 0.7f
+                } else {
+                    val ease2 = smoothstep(0f, 1f, leg2)
+                    val nx = centerX + mix(30f, -78f, ease2) * u
+                    val rx = centerX + mix(84f, -16f, ease2) * u
+                    nagi = nagi.copy(
+                        x = nx,
+                        y = groundY - nStep * 11f * u,
+                        bodyRot = -9f,
+                        hatTilt = -14f,
+                        sproutWave = 12f * sin(t * 16f * PI.toFloat()),
+                        lookX = if (leg2 > 0.72f) 0.75f else -0.85f,
+                        emote = if (leg2 > 0.72f) PlayEmote.Happy else PlayEmote.Giggle,
+                        blush = 0.85f,
+                    )
+                    ritsu = ritsu.copy(
+                        x = rx,
+                        y = groundY - rStep * 13f * u,
+                        bodyRot = -15f,
+                        lookX = -0.95f,
+                        emote = if (leg2 > 0.76f) PlayEmote.Happy else PlayEmote.Focus,
+                        blush = 0.6f,
+                    )
+                    speedDir = -1f
+                    speedTrailX = nx + 34f * u
+                    speedTrailY = groundY - 34f * u
+                    speedAlpha = sin(PI * leg2).toFloat() * 0.75f
+                    dustAt = Offset(rx + 22f * u, groundY - 3f * u)
+                    dustAlpha = sin(PI * leg2).toFloat() * 0.5f
+                    if (leg2 > 0.72f) {
+                        cues.add(PlayCue(CueKind.Sparkle, Offset(centerX - 46f * u, groundY - 84f * u), clamp01((leg2 - 0.72f) / 0.24f)))
+                    }
                 }
             }
 
-            MascotPlaySet.PlayfulChase -> {
-                // Set 2: Ritsu zooms left -> right -> loops playfully while Nagi chases after!
-                val rWave = sin(t * 2f * PI.toFloat() * 1.15f)
-                val nWave = sin(((t - 0.14f).coerceAtLeast(0f)) * 2f * PI.toFloat() * 1.15f)
-                val rDir = cos(t * 2f * PI.toFloat() * 1.15f)
-                val nDir = cos(((t - 0.14f).coerceAtLeast(0f)) * 2f * PI.toFloat() * 1.15f)
-                val rStep = abs(sin(t * 6f * PI.toFloat()))
-                val nStep = abs(sin(t * 6f * PI.toFloat() + 0.8f))
-                ritsu = ritsu.copy(
-                    x = centerX + rWave * 74f * u,
-                    y = groundY - rStep * 11f * u,
-                    bodyRot = rDir * 14f,
-                    lookX = if (rDir >= 0f) 0.8f else -0.8f,
-                    happy = true,
-                )
+            MascotPlaySet.DewdropCatch -> {
+                // Set 2: Catch mini-game! Ritsu tosses a glowing dewdrop orb; Nagi bounces it off his caping back to Ritsu!
+                val windup = sin(PI * clamp01(t / 0.16f)).toFloat()
+                val toNagi = clamp01((t - 0.14f) / 0.36f)
+                val bounce = sin(PI * clamp01((t - 0.48f) / 0.14f)).toFloat()
+                val toRitsu = clamp01((t - 0.52f) / 0.32f)
+                val catchPop = hopArc(clamp01((t - 0.82f) / 0.18f))
+
+                val nx = centerX - 60f * u
+                val rx = centerX + 64f * u
+                val startOrb = Offset(rx - 14f * u, groundY - 46f * u)
+                val capTop = Offset(nx + 4f * u, groundY - 78f * u)
+                val catchPt = Offset(rx - 6f * u, groundY - 52f * u)
+
+                when {
+                    t in 0.14f..0.50f -> {
+                        val x = mix(startOrb.x, capTop.x, toNagi)
+                        val y = mix(startOrb.y, capTop.y, toNagi) - 42f * u * sin(PI * toNagi).toFloat()
+                        dewOrb = Offset(x, y)
+                        dewAlpha = minOf(1f, toNagi * 6f)
+                    }
+                    t in 0.50f..0.85f -> {
+                        val x = mix(capTop.x, catchPt.x, toRitsu)
+                        val y = mix(capTop.y, catchPt.y, toRitsu) - 46f * u * sin(PI * toRitsu).toFloat()
+                        dewOrb = Offset(x, y)
+                        dewAlpha = minOf(1f, (1f - toRitsu) * 6f).coerceAtLeast(0.15f)
+                    }
+                }
+                if (t in 0.48f..0.66f) {
+                    splashAt = capTop
+                    splashPhase = clamp01((t - 0.48f) / 0.18f)
+                } else if (t >= 0.82f) {
+                    splashAt = catchPt
+                    splashPhase = clamp01((t - 0.82f) / 0.18f)
+                }
+
+                val trackY = if (dewOrb != null) -0.7f * sin(PI * (if (t < 0.5f) toNagi else toRitsu)).toFloat() else 0f
                 nagi = nagi.copy(
-                    x = centerX + nWave * 66f * u - 14f * u,
-                    y = groundY - nStep * 9f * u,
-                    hatTilt = nDir * 11f,
-                    lookX = if (ritsu.x >= nagi.x) 0.9f else -0.9f,
-                    happy = t > 0.55f,
+                    x = nx + bounce * 6f * u,
+                    y = groundY - bounce * 14f * u - catchPop * 8f * u,
+                    scaleX = 1f - 0.06f * bounce,
+                    scaleY = 1f + 0.08f * bounce,
+                    hatTilt = -14f * bounce + 4f * catchPop,
+                    sproutWave = 16f * bounce,
+                    lookX = 0.85f,
+                    lookY = trackY,
+                    emote = when {
+                        t >= 0.82f -> PlayEmote.Happy
+                        t in 0.46f..0.68f -> PlayEmote.Starry
+                        else -> PlayEmote.Focus
+                    },
+                    blush = if (t >= 0.48f) 0.75f else 0f,
                 )
+                ritsu = ritsu.copy(
+                    x = rx - windup * 6f * u,
+                    y = groundY - catchPop * 18f * u,
+                    scaleX = 1f + 0.09f * windup - 0.06f * catchPop,
+                    scaleY = 1f - 0.09f * windup + 0.08f * catchPop,
+                    bodyRot = -14f * windup + 10f * catchPop,
+                    lookX = -0.85f,
+                    lookY = trackY,
+                    emote = when {
+                        t >= 0.82f -> PlayEmote.Wink
+                        t in 0.48f..0.64f -> PlayEmote.Surprised
+                        else -> PlayEmote.Focus
+                    },
+                    blush = if (t >= 0.80f) 0.8f else 0f,
+                )
+                if (t in 0.48f..0.72f) {
+                    cues.add(PlayCue(CueKind.Sparkle, Offset(nx + 4f * u, groundY - 94f * u), sin(PI * clamp01((t - 0.48f) / 0.24f)).toFloat()))
+                }
+                if (t >= 0.80f) {
+                    cues.add(PlayCue(CueKind.Sparkle, Offset(rx, groundY - 82f * u), sin(PI * clamp01((t - 0.80f) / 0.20f)).toFloat()))
+                }
             }
 
             MascotPlaySet.CapingPeekaboo -> {
-                // Set 3: Nagi pulls caping down (0..0.44), then POPS up! Ritsu peeks curiously then jumps happily.
-                val hide = clamp01(t / 0.18f) * (1f - clamp01((t - 0.42f) / 0.12f))
-                val pop = hopArc(clamp01((t - 0.44f) / 0.34f))
-                val rReact = hopArc(clamp01((t - 0.48f) / 0.34f))
+                // Set 3: Nagi hides under caping while Ritsu tiptoes closer with "?"; Nagi pops up with "!" -> both giggle!
+                val hide = clamp01(t / 0.14f) * (1f - clamp01((t - 0.42f) / 0.08f))
+                val creep = smoothstep(0.08f, 0.42f, t)
+                val pop = hopArc(clamp01((t - 0.44f) / 0.24f))
+                val startle = hopArc(clamp01((t - 0.47f) / 0.24f))
+                val laugh = abs(sin(clamp01((t - 0.68f) / 0.32f) * 3f * PI.toFloat())) * if (t > 0.68f) 1f else 0f
+                val wobble = if (hide > 0.3f) sin(t * 14f * PI.toFloat()) * 4f * hide else 0f
+
                 nagi = nagi.copy(
-                    y = groundY - pop * 16f * u,
+                    x = centerX - 46f * u,
+                    y = groundY - pop * 18f * u - laugh * 6f * u,
+                    scaleX = 1f - 0.06f * pop,
+                    scaleY = 1f + 0.08f * pop,
                     hatDrop = hide * 28f - pop * 7f,
-                    hatTilt = hide * 4f - pop * 11f,
-                    hidden = hide > 0.55f,
-                    surprised = t in 0.46f..0.60f,
-                    happy = t > 0.60f,
-                )
-                ritsu = ritsu.copy(
-                    x = centerX + mix(42f, 24f, hide) * u + rReact * 10f * u,
-                    y = groundY - rReact * 22f * u,
-                    bodyRot = -10f * hide + 8f * rReact,
-                    lookX = -0.9f,
-                    surprised = t in 0.48f..0.62f,
-                    happy = t > 0.62f,
-                )
-                if (t > 0.46f && t < 0.82f) {
-                    sparkleAt = Offset(nagi.x + 8f * u, groundY - 72f * u)
-                    sparkleAlpha = sin(PI * clamp01((t - 0.46f) / 0.36f)).toFloat()
-                }
-            }
-
-            MascotPlaySet.WateringPlay -> {
-                // Set 4: Ritsu arcs 3 water drops onto Nagi's sprout; sprout shakes freshly & both smile!
-                val lean = sin(PI * clamp01(t / 0.58f)).toFloat()
-                dropsPhase = clamp01((t - 0.12f) / 0.56f)
-                val perk = clamp01((t - 0.46f) / 0.48f)
-                val sproutShake = if (perk > 0f) sin(perk * 4f * PI.toFloat()) * (1f - perk) * 18f else 0f
-                val joyHop = hopArc(clamp01((t - 0.58f) / 0.34f))
-                ritsu = ritsu.copy(
-                    x = centerX + 46f * u - lean * 8f * u,
-                    y = groundY - joyHop * 14f * u,
-                    bodyRot = -14f * lean,
-                    lookX = -0.9f,
-                    lookY = -0.3f * lean,
-                    happy = t > 0.56f,
-                )
-                nagi = nagi.copy(
-                    x = centerX - 36f * u,
-                    y = groundY - joyHop * 16f * u,
-                    hatTilt = -6f * joyHop,
-                    sproutWave = sproutShake,
+                    hatTilt = wobble - pop * 12f,
                     lookX = 0.7f,
-                    lookY = -0.5f * lean,
-                    happy = t > 0.50f,
+                    emote = when {
+                        hide > 0.5f -> PlayEmote.Hidden
+                        t in 0.44f..0.66f -> PlayEmote.Starry
+                        else -> PlayEmote.Giggle
+                    },
+                    blush = if (t > 0.62f) 0.85f else 0f,
                 )
-                if (t > 0.48f && t < 0.88f) {
-                    sparkleAt = Offset(nagi.x, groundY - 76f * u)
-                    sparkleAlpha = sin(PI * clamp01((t - 0.48f) / 0.40f)).toFloat()
+                val rX = if (t < 0.46f) mix(68f, 22f, creep) else mix(22f, 58f, smoothstep(0.46f, 0.68f, t))
+                ritsu = ritsu.copy(
+                    x = centerX + rX * u,
+                    y = groundY - (if (t < 0.44f) abs(sin(creep * 3f * PI.toFloat())) * 5f else startle * 24f + laugh * 7f) * u,
+                    bodyRot = -11f * hide + 15f * startle,
+                    lookX = -0.9f,
+                    emote = when {
+                        t < 0.46f -> PlayEmote.Peek
+                        t in 0.46f..0.66f -> PlayEmote.Surprised
+                        else -> PlayEmote.Giggle
+                    },
+                    blush = if (t > 0.66f) 0.85f else 0f,
+                )
+                if (t in 0.14f..0.42f) {
+                    cues.add(PlayCue(CueKind.Question, Offset(ritsu.x + 2f * u, groundY - 76f * u), sin(PI * clamp01((t - 0.14f) / 0.28f)).toFloat()))
+                }
+                if (t in 0.45f..0.67f) {
+                    cues.add(PlayCue(CueKind.Exclaim, Offset(ritsu.x + 10f * u, groundY - 84f * u), sin(PI * clamp01((t - 0.45f) / 0.22f)).toFloat()))
+                }
+                if (t > 0.66f) {
+                    cues.add(PlayCue(CueKind.Sparkle, Offset(centerX + 4f * u, groundY - 86f * u), clamp01((t - 0.66f) / 0.20f)))
                 }
             }
 
-            MascotPlaySet.FriendlyNudge -> {
-                // Set 5: Ritsu scoots in to nudge Nagi playfully, recoils smiling; Nagi turns & nudges back!
-                val nudge1 = sin(PI * clamp01((t - 0.08f) / 0.34f)).toFloat()
-                val recoil = sin(PI * clamp01((t - 0.22f) / 0.28f)).toFloat()
-                val nudge2 = sin(PI * clamp01((t - 0.54f) / 0.34f)).toFloat()
+            MascotPlaySet.SproutWatering -> {
+                // Set 4: Ritsu arcs sparkling drops onto Nagi's sprout; sprout shakes freshly & blooms a mini-flower!
+                val approach = smoothstep(0f, 0.18f, t)
+                val lean = sin(PI * clamp01((t - 0.08f) / 0.48f)).toFloat()
+                waterArcPhase = clamp01((t - 0.12f) / 0.46f)
+                val bloomT = smoothstep(0.46f, 0.72f, t)
+                val perk = clamp01((t - 0.44f) / 0.40f)
+                val sproutShake = if (perk > 0f) sin(perk * 4f * PI.toFloat()) * (1f - perk) * 18f else 0f
+                val joyHop = hopArc(clamp01((t - 0.66f) / 0.28f))
+
                 ritsu = ritsu.copy(
-                    x = centerX + (44f - nudge1 * 40f + nudge2 * 14f) * u,
-                    y = groundY - nudge1 * 6f * u - nudge2 * 10f * u,
-                    bodyRot = -14f * nudge1 + 10f * nudge2,
-                    lookX = -0.8f,
-                    happy = t > 0.30f,
+                    x = centerX + mix(62f, 44f, approach) * u - lean * 6f * u,
+                    y = groundY - joyHop * 14f * u,
+                    bodyRot = -15f * lean + 6f * joyHop,
+                    lookX = -0.9f,
+                    lookY = -0.35f * lean,
+                    emote = when {
+                        t >= 0.66f -> PlayEmote.Wink
+                        t >= 0.50f -> PlayEmote.Happy
+                        else -> PlayEmote.Focus
+                    },
+                    blush = if (t >= 0.64f) 0.75f else 0f,
                 )
                 nagi = nagi.copy(
-                    x = centerX + (-38f - recoil * 14f + nudge2 * 22f) * u,
-                    y = groundY - nudge2 * 8f * u,
-                    hatTilt = -12f * recoil + 10f * nudge2,
-                    lookX = 0.85f,
-                    surprised = t in 0.22f..0.40f,
-                    happy = t > 0.44f,
+                    x = centerX - 44f * u,
+                    y = groundY - joyHop * 16f * u,
+                    hatTilt = -7f * joyHop,
+                    sproutWave = sproutShake,
+                    bloom = bloomT,
+                    lookX = 0.7f,
+                    lookY = -0.6f * lean,
+                    emote = when {
+                        t >= 0.54f -> PlayEmote.Starry
+                        t >= 0.44f -> PlayEmote.Surprised
+                        else -> PlayEmote.Focus
+                    },
+                    blush = bloomT * 0.85f,
                 )
-                if (nudge1 > 0.7f || nudge2 > 0.65f) {
-                    sparkleAt = Offset(centerX + 2f * u, groundY - 46f * u)
-                    sparkleAlpha = maxOf(nudge1, nudge2) * 0.85f
+                if (t > 0.50f) {
+                    cues.add(PlayCue(CueKind.Sparkle, Offset(nagi.x + 2f * u, groundY - 94f * u), sin(PI * clamp01((t - 0.50f) / 0.44f)).toFloat()))
+                }
+                if (t > 0.70f) {
+                    cues.add(PlayCue(CueKind.Heart, Offset(ritsu.x + 12f * u, groundY - 76f * u), clamp01((t - 0.70f) / 0.20f), 0.9f))
+                }
+            }
+
+            MascotPlaySet.SpinDance -> {
+                // Set 5: Figure-8 cross-weave dance -> joyful mid-air caping-to-drop high-five with music notes!
+                if (t < 0.48f) {
+                    val w = t / 0.48f
+                    val angle = w * 2f * PI.toFloat()
+                    val nx = centerX - 58f * u * cos(angle * 0.5f)
+                    val rx = centerX + 58f * u * cos(angle * 0.5f)
+                    val ny = groundY - abs(sin(angle)) * 12f * u
+                    val ry = groundY - abs(sin(angle + 0.5f)) * 14f * u
+                    ritsuBehind = sin(angle * 0.5f) > 0f
+                    nagi = nagi.copy(
+                        x = nx,
+                        y = ny,
+                        bodyRot = sin(angle) * 10f,
+                        hatTilt = -sin(angle) * 12f,
+                        lookX = if (rx >= nx) 0.7f else -0.7f,
+                        emote = PlayEmote.Happy,
+                        blush = 0.55f,
+                    )
+                    ritsu = ritsu.copy(
+                        x = rx,
+                        y = ry,
+                        bodyRot = -sin(angle) * 12f,
+                        lookX = if (nx >= rx) 0.7f else -0.7f,
+                        emote = PlayEmote.Wink,
+                        blush = 0.55f,
+                    )
+                    cues.add(PlayCue(CueKind.Note, Offset(centerX - 38f * u, groundY - (78f + 12f * w) * u), sin(PI * w).toFloat()))
+                    cues.add(PlayCue(CueKind.Note, Offset(centerX + 42f * u, groundY - (72f + 14f * w) * u), sin(PI * w).toFloat(), 0.85f))
+                } else {
+                    val hi = clamp01((t - 0.48f) / 0.30f)
+                    val settle = smoothstep(0.76f, 1f, t)
+                    val meet = sin(PI * hi).toFloat()
+                    val hop = hopArc(hi)
+                    nagi = nagi.copy(
+                        x = centerX + mix(58f, -46f, smoothstep(0.48f, 0.96f, t)) * u - meet * 12f * u,
+                        y = groundY - hop * 24f * u,
+                        bodyRot = -12f * meet,
+                        hatTilt = -10f * meet,
+                        lookX = if (t < 0.72f) -0.75f else 0.75f,
+                        emote = if (hi in 0.35f..0.85f) PlayEmote.Starry else PlayEmote.Happy,
+                        blush = 0.85f,
+                    )
+                    ritsu = ritsu.copy(
+                        x = centerX + mix(-58f, 50f, smoothstep(0.48f, 0.96f, t)) * u + meet * 12f * u,
+                        y = groundY - hop * 28f * u,
+                        bodyRot = 14f * meet,
+                        lookX = if (t < 0.72f) 0.75f else -0.75f,
+                        emote = if (hi in 0.35f..0.85f) PlayEmote.Starry else PlayEmote.Wink,
+                        blush = 0.85f,
+                    )
+                    if (hi in 0.30f..0.85f) {
+                        cues.add(PlayCue(CueKind.Sparkle, Offset(centerX, groundY - 78f * u), sin(PI * clamp01((hi - 0.30f) / 0.55f)).toFloat(), 1.15f))
+                    }
+                    if (settle > 0.1f) {
+                        cues.add(PlayCue(CueKind.Note, Offset(centerX + 12f * u, groundY - (76f + 10f * settle) * u), sin(PI * settle).toFloat()))
+                    }
+                }
+            }
+
+            MascotPlaySet.HideAndSlide -> {
+                // Set 6: Ritsu zips BEHIND Nagi (z-order), peeks out left then right while Nagi searches with "?"!
+                val nx = centerX - 6f * u
+                when {
+                    t < 0.30f -> {
+                        val p = smoothstep(0f, 0.24f, t)
+                        ritsuBehind = true
+                        ritsu = ritsu.copy(
+                            x = centerX + mix(68f, -44f, p) * u,
+                            y = groundY - abs(sin(p * 3f * PI.toFloat())) * 7f * u,
+                            bodyRot = -14f * (1f - p) - 10f * p,
+                            lookX = 0.85f,
+                            emote = if (p > 0.7f) PlayEmote.Peek else PlayEmote.Giggle,
+                        )
+                        nagi = nagi.copy(
+                            x = nx,
+                            y = groundY,
+                            hatTilt = 6f * p,
+                            lookX = 0.95f,
+                            emote = PlayEmote.Focus,
+                        )
+                        if (t > 0.14f) {
+                            cues.add(PlayCue(CueKind.Question, Offset(nx + 24f * u, groundY - 88f * u), clamp01((t - 0.14f) / 0.12f)))
+                        }
+                    }
+                    t < 0.58f -> {
+                        val p = smoothstep(0.30f, 0.54f, t)
+                        ritsuBehind = true
+                        ritsu = ritsu.copy(
+                            x = centerX + mix(-44f, 44f, p) * u,
+                            y = groundY - abs(sin(p * 3f * PI.toFloat())) * 8f * u,
+                            bodyRot = 12f,
+                            lookX = -0.85f,
+                            emote = PlayEmote.Giggle,
+                            blush = 0.7f,
+                        )
+                        nagi = nagi.copy(
+                            x = nx,
+                            y = groundY,
+                            hatTilt = mix(6f, -7f, p),
+                            lookX = mix(0.95f, -0.95f, smoothstep(0.32f, 0.48f, t)),
+                            emote = PlayEmote.Focus,
+                        )
+                        cues.add(PlayCue(CueKind.Question, Offset(nx - 24f * u, groundY - 88f * u), sin(PI * clamp01((t - 0.32f) / 0.24f)).toFloat()))
+                    }
+                    t < 0.76f -> {
+                        // Ritsu pops out front-right -> Nagi whips around surprised!
+                        val p = smoothstep(0.58f, 0.74f, t)
+                        val hop = hopArc(clamp01((t - 0.58f) / 0.18f))
+                        ritsuBehind = false
+                        ritsu = ritsu.copy(
+                            x = centerX + mix(44f, 64f, p) * u,
+                            y = groundY - hop * 20f * u,
+                            bodyRot = 10f * hop,
+                            lookX = -0.9f,
+                            emote = PlayEmote.Wink,
+                            blush = 0.75f,
+                        )
+                        nagi = nagi.copy(
+                            x = nx - hop * 8f * u,
+                            y = groundY - hop * 12f * u,
+                            hatTilt = 12f * hop,
+                            lookX = 0.95f,
+                            emote = PlayEmote.Surprised,
+                        )
+                        cues.add(PlayCue(CueKind.Exclaim, Offset(nx + 4f * u, groundY - 92f * u), hop))
+                    }
+                    else -> {
+                        val end = clamp01((t - 0.76f) / 0.24f)
+                        val bounce = abs(sin(end * 2f * PI.toFloat()))
+                        nagi = nagi.copy(
+                            x = mix(nx, centerX - 38f * u, end),
+                            y = groundY - bounce * 8f * u,
+                            lookX = 0.8f,
+                            emote = PlayEmote.Giggle,
+                            blush = 0.85f,
+                        )
+                        ritsu = ritsu.copy(
+                            x = centerX + 60f * u,
+                            y = groundY - bounce * 10f * u,
+                            lookX = -0.8f,
+                            emote = PlayEmote.Happy,
+                            blush = 0.85f,
+                        )
+                        cues.add(PlayCue(CueKind.Sparkle, Offset(centerX + 12f * u, groundY - 84f * u), sin(PI * end).toFloat()))
+                    }
+                }
+            }
+
+            MascotPlaySet.LeafCatch -> {
+                // Set 7: A drifting leaf flutters down in an S-curve; both scurry beneath it until Nagi catches it on his caping!
+                val fall = clamp01(t / 0.68f)
+                val caught = t >= 0.68f
+                val sway = sin(fall * 2.5f * PI.toFloat())
+                val lx = centerX + (-20f + sway * 46f * (1f - 0.35f * fall)) * u
+                val ly = mix(14f * u, groundY - 78f * u, smoothstep(0f, 1f, fall))
+                val catchHop = hopArc(clamp01((t - 0.64f) / 0.24f))
+                val cheerHop = hopArc(clamp01((t - 0.72f) / 0.26f))
+
+                val nX = if (!caught) {
+                    centerX + (-20f + sin((fall - 0.06f).coerceAtLeast(0f) * 2.5f * PI.toFloat()) * 42f * (1f - 0.35f * fall)) * u
+                } else {
+                    centerX - 20f * u + sin(2.5f * PI.toFloat()) * 46f * 0.65f * u
+                }
+                val nStep = if (!caught) abs(sin(fall * 7f * PI.toFloat())) else 0f
+                nagi = nagi.copy(
+                    x = nX,
+                    y = groundY - nStep * 7f * u - catchHop * 16f * u,
+                    scaleX = 1f - 0.05f * catchHop,
+                    scaleY = 1f + 0.07f * catchHop,
+                    hatTilt = if (!caught) cos(fall * 2.5f * PI.toFloat()) * 9f else -6f * catchHop,
+                    lookX = if (!caught) ((lx - nX) / (30f * u)).coerceIn(-0.9f, 0.9f) else 0.45f,
+                    lookY = if (!caught) -0.85f else -0.4f,
+                    emote = if (caught) PlayEmote.Starry else PlayEmote.Focus,
+                    blush = if (caught) 0.85f else 0f,
+                )
+                ritsu = ritsu.copy(
+                    x = (nX + 64f * u).coerceAtMost(centerX + 86f * u),
+                    y = groundY - nStep * 9f * u - cheerHop * 22f * u,
+                    bodyRot = if (!caught) cos(fall * 2.5f * PI.toFloat()) * 11f else -10f * cheerHop,
+                    lookX = -0.75f,
+                    lookY = if (!caught) -0.85f else -0.2f,
+                    emote = if (caught) PlayEmote.Happy else PlayEmote.Focus,
+                    blush = if (caught) 0.8f else 0f,
+                )
+                leafAt = if (!caught) Offset(lx, ly) else Offset(nagi.x + 2f * u, nagi.y - 78f * u)
+                leafRot = if (!caught) sway * 28f else -10f * catchHop
+                leafAlpha = minOf(1f, t * 8f)
+                if (!caught && fall > 0.08f) {
+                    dustAt = Offset(nagi.x - 18f * u, groundY - 3f * u)
+                    dustAlpha = 0.42f * sin(PI * fall).toFloat()
+                }
+                if (caught) {
+                    cues.add(PlayCue(CueKind.Sparkle, Offset(nagi.x + 4f * u, groundY - 96f * u), sin(PI * clamp01((t - 0.68f) / 0.30f)).toFloat(), 1.1f))
+                }
+            }
+
+            MascotPlaySet.SynchronizedCheer -> {
+                // Set 8: Expressive alternate warm-up hops -> crouch -> synchronized starry duo celebration!
+                val h1 = hopArc(clamp01(t / 0.30f))
+                val h2 = hopArc(clamp01((t - 0.24f) / 0.30f))
+                val crouch = sin(PI * clamp01((t - 0.52f) / 0.12f)).toFloat()
+                val hBoth = hopArc(clamp01((t - 0.62f) / 0.34f))
+                val nHop = maxOf(h1, hBoth)
+                val rHop = maxOf(h2, hBoth)
+
+                nagi = nagi.copy(
+                    x = centerX - 44f * u,
+                    y = groundY - nHop * 28f * u,
+                    scaleX = 1f - 0.06f * nHop + 0.09f * crouch,
+                    scaleY = 1f + 0.08f * nHop - 0.09f * crouch,
+                    hatTilt = -11f * nHop,
+                    sproutWave = 14f * hBoth,
+                    lookX = 0.45f,
+                    emote = when {
+                        t >= 0.64f -> PlayEmote.Starry
+                        h1 > 0.25f -> PlayEmote.Wink
+                        else -> PlayEmote.Happy
+                    },
+                    blush = if (t >= 0.60f) 0.85f else 0.4f,
+                )
+                ritsu = ritsu.copy(
+                    x = centerX + 48f * u,
+                    y = groundY - rHop * 32f * u,
+                    scaleX = 1f - 0.07f * rHop + 0.10f * crouch,
+                    scaleY = 1f + 0.09f * rHop - 0.10f * crouch,
+                    bodyRot = -9f * rHop,
+                    lookX = -0.45f,
+                    emote = when {
+                        t >= 0.64f -> PlayEmote.Giggle
+                        h2 > 0.25f -> PlayEmote.Starry
+                        else -> PlayEmote.Happy
+                    },
+                    blush = if (t >= 0.60f) 0.85f else 0.4f,
+                )
+                if (t > 0.64f) {
+                    val p = clamp01((t - 0.64f) / 0.34f)
+                    cues.add(PlayCue(CueKind.Heart, Offset(centerX + 2f * u, groundY - (72f + 16f * p) * u), sin(PI * p).toFloat()))
+                    cues.add(PlayCue(CueKind.Sparkle, Offset(centerX - 44f * u, groundY - 92f * u), sin(PI * p).toFloat(), 0.9f))
                 }
             }
         }
 
-        // Draw Nagi & Ritsu cleanly in a single Canvas draw pass
-        drawPlayNagi(nagi, 82f * u, dark)
-        drawPlayRitsu(ritsu, 48f * u, dark)
+        // Subtle soft ground mist line so running & chasing feel grounded
+        drawRoundRect(
+            color = (if (dark) Color.White else Color(0xFF18211B)).copy(alpha = if (dark) 0.07f else 0.06f),
+            topLeft = Offset(centerX - 118f * u, groundY - 1.5f * u),
+            size = Size(236f * u, 3f * u),
+            cornerRadius = CornerRadius(2f * u, 2f * u),
+        )
 
-        // Optional water drops (Set 4 — WateringPlay)
-        if (dropsPhase > 0f && dropsPhase < 1f) {
+        // Speed lines behind sprinting mascots (TagChase)
+        if (speedAlpha > 0.04f && speedDir != 0f) {
+            val lineColor = (if (dark) Color(0xFFE4F2C9) else Color(0xFF4B7A45)).copy(alpha = speedAlpha * 0.45f)
+            for (k in 0..2) {
+                val len = (18f + k * 7f) * u
+                val yOff = speedTrailY + (k - 1) * 11f * u
+                val x0 = speedTrailX - speedDir * (k * 6f) * u
+                drawLine(lineColor, Offset(x0, yOff), Offset(x0 - speedDir * len, yOff), 2f * u, cap = StrokeCap.Round)
+            }
+        }
+
+        // Tiny dust puffs under running feet
+        if (dustAt != null && dustAlpha > 0.04f) {
+            val puffColor = (if (dark) Color(0xFFD5E1CE) else Color(0xFF6B7B6F)).copy(alpha = dustAlpha * 0.45f)
+            drawCircle(puffColor, 4.2f * u, dustAt)
+            drawCircle(puffColor.copy(alpha = puffColor.alpha * 0.65f), 2.8f * u, dustAt + Offset(-8f * u, -4f * u))
+        }
+
+        // Draw Nagi & Ritsu with dynamic depth z-order (e.g. Ritsu ducks behind Nagi in HideAndSlide & SpinDance!)
+        if (ritsuBehind) {
+            drawPlayRitsu(ritsu, 50f * u, dark, warnColor, sunColor, scratchPath)
+            drawPlayNagi(nagi, 82f * u, dark, warnColor, sunColor, scratchPath)
+        } else {
+            drawPlayNagi(nagi, 82f * u, dark, warnColor, sunColor, scratchPath)
+            drawPlayRitsu(ritsu, 50f * u, dark, warnColor, sunColor, scratchPath)
+        }
+
+        // Watering arc droplets (SproutWatering)
+        if (waterArcPhase > 0f && waterArcPhase < 1f) {
             val from = Offset(ritsu.x - 10f * u, ritsu.y - 44f * u)
-            val to = Offset(nagi.x + 2f * u, nagi.y - 68f * u)
-            for (i in 0..2) {
-                val q = clamp01((dropsPhase - i * 0.16f) / 0.62f)
+            val to = Offset(nagi.x + 2f * u, nagi.y - 72f * u)
+            for (i in 0..3) {
+                val q = clamp01((waterArcPhase - i * 0.13f) / 0.56f)
                 if (q <= 0f || q >= 1f) continue
                 val px = mix(from.x, to.x, q)
-                val py = mix(from.y, to.y, q) - 22f * u * sin(PI * q).toFloat()
+                val py = mix(from.y, to.y, q) - 24f * u * sin(PI * q).toFloat()
                 val a = minOf(1f, q * 5f, (1f - q) * 5f)
-                drawCircle(waterColor.copy(alpha = a), 3.4f * u, Offset(px, py))
+                drawCircle(waterColor.copy(alpha = a), 3.3f * u, Offset(px, py))
             }
         }
 
-        // Joyful minimal sparkle burst
-        if (sparkleAt != null && sparkleAlpha > 0.05f) {
-            val c = sunColor.copy(alpha = sparkleAlpha * 0.85f)
+        // Bouncing dewdrop orb & splash rings (DewdropCatch)
+        if (dewOrb != null && dewAlpha > 0.04f) {
+            drawCircle(waterColor.copy(alpha = dewAlpha * 0.25f), 9.5f * u, dewOrb)
+            drawCircle(waterColor.copy(alpha = dewAlpha), 5.4f * u, dewOrb)
+            drawCircle(Color.White.copy(alpha = dewAlpha * 0.78f), 1.8f * u, dewOrb + Offset(-1.6f * u, -1.6f * u))
+        }
+        if (splashAt != null && splashPhase in 0.01f..0.99f) {
+            val ringAlpha = (1f - splashPhase) * 0.7f
+            drawCircle(waterColor.copy(alpha = ringAlpha), (5f + 13f * splashPhase) * u, splashAt, style = Stroke(1.8f * u))
+        }
+
+        // Drifting catchable leaf (LeafCatch)
+        if (leafAt != null && leafAlpha > 0.04f) {
+            withTransform({
+                translate(leafAt.x, leafAt.y)
+                rotate(leafRot, Offset.Zero)
+            }) {
+                drawOval(leafColor.copy(alpha = leafAlpha), Offset(-8f * u, -4.2f * u), Size(16f * u, 8.4f * u))
+                drawLine(leafLightColor.copy(alpha = leafAlpha * 0.85f), Offset(-6f * u, 0f), Offset(6f * u, 0f), 1.4f * u, cap = StrokeCap.Round)
+            }
+        }
+
+        // Expressive floating emote cues (?, !, ♪, ♥, ✦)
+        for (cue in cues) {
+            if (cue.alpha <= 0.04f) continue
+            drawPlayCue(cue, u, sunColor, warnColor, waterColor, dark, scratchPath)
+        }
+    }
+}
+
+private fun DrawScope.drawPlayCue(
+    cue: PlayCue,
+    u: Float,
+    sunColor: Color,
+    warnColor: Color,
+    waterColor: Color,
+    dark: Boolean,
+    path: Path,
+) {
+    val s = u * cue.scale
+    val a = cue.alpha.coerceIn(0f, 1f)
+    when (cue.kind) {
+        CueKind.Sparkle -> {
+            val c = sunColor.copy(alpha = a * 0.9f)
             for (k in 0..2) {
                 val ang = (-55f + k * 55f) * (PI / 180.0)
-                val r0 = 7f * u
-                val r1 = (13f + 4f * sparkleAlpha) * u
+                val r0 = 6f * s
+                val r1 = (12f + 4f * a) * s
                 drawLine(
                     c,
-                    Offset(sparkleAt.x + (sin(ang) * r0).toFloat(), sparkleAt.y - (cos(ang) * r0).toFloat()),
-                    Offset(sparkleAt.x + (sin(ang) * r1).toFloat(), sparkleAt.y - (cos(ang) * r1).toFloat()),
-                    strokeWidth = 2.2f * u,
+                    Offset(cue.at.x + (sin(ang) * r0).toFloat(), cue.at.y - (cos(ang) * r0).toFloat()),
+                    Offset(cue.at.x + (sin(ang) * r1).toFloat(), cue.at.y - (cos(ang) * r1).toFloat()),
+                    strokeWidth = 2.2f * s,
                     cap = StrokeCap.Round,
                 )
             }
+        }
+        CueKind.Question -> {
+            val c = (if (dark) Color(0xFFE4F2C9) else waterColor).copy(alpha = a * 0.92f)
+            path.reset()
+            path.moveTo(cue.at.x - 4.2f * s, cue.at.y - 6f * s)
+            path.cubicTo(
+                cue.at.x - 4.2f * s, cue.at.y - 12f * s,
+                cue.at.x + 5.2f * s, cue.at.y - 12f * s,
+                cue.at.x + 4.2f * s, cue.at.y - 6f * s,
+            )
+            path.quadraticTo(cue.at.x + 3.6f * s, cue.at.y - 2.5f * s, cue.at.x, cue.at.y - 1.2f * s)
+            drawPath(path, c, style = Stroke(2.4f * s, cap = StrokeCap.Round))
+            drawCircle(c, 1.5f * s, Offset(cue.at.x, cue.at.y + 3.2f * s))
+        }
+        CueKind.Exclaim -> {
+            val c = warnColor.copy(alpha = a * 0.95f)
+            drawLine(c, Offset(cue.at.x, cue.at.y - 10.5f * s), Offset(cue.at.x, cue.at.y - 1.8f * s), 2.8f * s, cap = StrokeCap.Round)
+            drawCircle(c, 1.6f * s, Offset(cue.at.x, cue.at.y + 3.2f * s))
+        }
+        CueKind.Heart -> {
+            val c = warnColor.copy(alpha = a * 0.85f)
+            path.reset()
+            path.moveTo(cue.at.x, cue.at.y + 5f * s)
+            path.cubicTo(
+                cue.at.x - 8f * s, cue.at.y - 0.5f * s,
+                cue.at.x - 7f * s, cue.at.y - 8f * s,
+                cue.at.x, cue.at.y - 3.2f * s,
+            )
+            path.cubicTo(
+                cue.at.x + 7f * s, cue.at.y - 8f * s,
+                cue.at.x + 8f * s, cue.at.y - 0.5f * s,
+                cue.at.x, cue.at.y + 5f * s,
+            )
+            path.close()
+            drawPath(path, c)
+        }
+        CueKind.Note -> {
+            val c = sunColor.copy(alpha = a * 0.92f)
+            drawOval(c, Offset(cue.at.x - 5.5f * s, cue.at.y + 0.5f * s), Size(6.5f * s, 4.6f * s))
+            drawLine(c, Offset(cue.at.x + 0.5f * s, cue.at.y + 2f * s), Offset(cue.at.x + 0.5f * s, cue.at.y - 9.5f * s), 2f * s, cap = StrokeCap.Round)
+            drawLine(c, Offset(cue.at.x + 0.5f * s, cue.at.y - 9.5f * s), Offset(cue.at.x + 6f * s, cue.at.y - 6.8f * s), 2f * s, cap = StrokeCap.Round)
         }
     }
 }
 
 private fun hopArc(p: Float): Float = if (p <= 0f || p >= 1f) 0f else sin(PI * p).toFloat()
-private fun landingSquash(p: Float): Float = if (p in 0.82f..1f) sin(PI * ((p - 0.82f) / 0.18f)).toFloat() else 0f
 
-private fun DrawScope.drawPlayNagi(st: PlayState, widthPx: Float, dark: Boolean) {
+private fun DrawScope.drawPlayNagi(
+    st: PlayState,
+    widthPx: Float,
+    dark: Boolean,
+    warnColor: Color,
+    sunColor: Color,
+    eyePath: Path,
+) {
     val s = widthPx / 188f
     val heightPx = 174f * s
     val left = st.x - widthPx / 2f
@@ -849,7 +1407,12 @@ private fun DrawScope.drawPlayNagi(st: PlayState, widthPx: Float, dark: Boolean)
         rotate(st.bodyRot, Offset(120f, 150f))
     }) {
         drawPath(PLAY_NAGI_FACE, faceColor)
-        drawPlayEyes(104.5f, 135.5f, 133.5f, 133.5f, st, eyeColor)
+        if (st.blush > 0.02f) {
+            val cheek = warnColor.copy(alpha = 0.28f * st.blush)
+            drawOval(cheek, Offset(82f, 145f), Size(16f, 9f))
+            drawOval(cheek, Offset(140f, 143f), Size(16f, 9f))
+        }
+        drawPlayEyes(104.5f, 135.5f, 133.5f, 133.5f, st, eyeColor, sunColor, eyePath)
         withTransform({
             translate(0f, st.hatDrop)
             rotate(st.hatTilt, Offset(120f, 118f))
@@ -862,12 +1425,29 @@ private fun DrawScope.drawPlayNagi(st: PlayState, widthPx: Float, dark: Boolean)
                 drawPath(PLAY_STEM, stem, style = Stroke(3.2f, cap = StrokeCap.Round))
                 drawPath(PLAY_LEAF_L, leafA)
                 drawPath(PLAY_LEAF_R, leafB)
+                if (st.bloom > 0.05f) {
+                    val bud = Offset(124f, 30f)
+                    val k = st.bloom
+                    val petalColor = Color(0xFFF7F8F2).copy(alpha = k)
+                    for (j in 0 until 5) {
+                        val ang = 2f * PI.toFloat() * j / 5f
+                        drawCircle(petalColor, 4.6f * k, bud + Offset(cos(ang) * 5.2f * k, sin(ang) * 5.2f * k))
+                    }
+                    drawCircle(sunColor.copy(alpha = k), 3.4f * k, bud)
+                }
             }
         }
     }
 }
 
-private fun DrawScope.drawPlayRitsu(st: PlayState, widthPx: Float, dark: Boolean) {
+private fun DrawScope.drawPlayRitsu(
+    st: PlayState,
+    widthPx: Float,
+    dark: Boolean,
+    warnColor: Color,
+    sunColor: Color,
+    eyePath: Path,
+) {
     val s = widthPx / 152f
     val heightPx = 190f * s
     val left = st.x - widthPx / 2f
@@ -895,29 +1475,89 @@ private fun DrawScope.drawPlayRitsu(st: PlayState, widthPx: Float, dark: Boolean
         drawPath(PLAY_DROP, drop)
         drawPath(PLAY_DROP_DEEP, deep)
         drawPath(PLAY_DROP_SHINE, shine.copy(alpha = 0.65f), style = Stroke(4.5f, cap = StrokeCap.Round))
-        drawPlayEyes(117.5f, 136f, 142.5f, 134f, st, eyeColor)
+        if (st.blush > 0.02f) {
+            val cheek = warnColor.copy(alpha = 0.26f * st.blush)
+            drawOval(cheek, Offset(96f, 148f), Size(15f, 9f))
+            drawOval(cheek, Offset(146f, 146f), Size(15f, 9f))
+        }
+        drawPlayEyes(117.5f, 136f, 142.5f, 134f, st, eyeColor, sunColor, eyePath)
     }
 }
 
-private fun DrawScope.drawPlayEyes(lx: Float, ly: Float, rx: Float, ry: Float, st: PlayState, eyeColor: Color) {
-    val dx = st.lookX * 5f
-    val dy = st.lookY * 3.5f
-    for ((cx, cy) in listOf(lx + dx to ly + dy, rx + dx to ry + dy)) {
-        when {
-            st.happy -> drawPath(
-                Path().apply { moveTo(cx - 6f, cy + 4f); quadraticTo(cx, cy - 9f, cx + 6f, cy + 4f) },
-                eyeColor,
-                style = Stroke(4.5f, cap = StrokeCap.Round),
-            )
-            st.hidden -> drawPath(
-                Path().apply { moveTo(cx - 6f, cy); quadraticTo(cx, cy + 7f, cx + 6f, cy) },
-                eyeColor,
-                style = Stroke(4.5f, cap = StrokeCap.Round),
-            )
-            else -> {
-                val w = if (st.surprised) 13.5f else 11f
-                val h = if (st.surprised) 22.5f else 19f
-                val r = w / 2f
+private fun DrawScope.drawPlayEyes(
+    lx: Float,
+    ly: Float,
+    rx: Float,
+    ry: Float,
+    st: PlayState,
+    eyeColor: Color,
+    sunColor: Color,
+    path: Path,
+) {
+    val dx = st.lookX * 5.2f
+    val dy = st.lookY * 3.6f
+    val coords = listOf(Triple(lx + dx, ly + dy, false), Triple(rx + dx, ry + dy, true))
+    for ((cx, cy, isRight) in coords) {
+        when (st.emote) {
+            PlayEmote.Happy -> {
+                path.reset()
+                path.moveTo(cx - 6.2f, cy + 4f)
+                path.quadraticTo(cx, cy - 9.2f, cx + 6.2f, cy + 4f)
+                drawPath(path, eyeColor, style = Stroke(4.5f, cap = StrokeCap.Round))
+            }
+            PlayEmote.Wink -> if (isRight) {
+                path.reset()
+                path.moveTo(cx - 6.2f, cy + 3.5f)
+                path.quadraticTo(cx, cy - 8.5f, cx + 6.2f, cy + 3.5f)
+                drawPath(path, eyeColor, style = Stroke(4.5f, cap = StrokeCap.Round))
+            } else {
+                drawRoundRect(eyeColor, Offset(cx - 5.5f, cy - 9.5f), Size(11f, 19f), CornerRadius(5.5f, 5.5f))
+            }
+            PlayEmote.Giggle -> {
+                path.reset()
+                if (!isRight) {
+                    path.moveTo(cx - 5.5f, cy - 5.5f)
+                    path.lineTo(cx + 5.5f, cy)
+                    path.lineTo(cx - 5.5f, cy + 5.5f)
+                } else {
+                    path.moveTo(cx + 5.5f, cy - 5.5f)
+                    path.lineTo(cx - 5.5f, cy)
+                    path.lineTo(cx + 5.5f, cy + 5.5f)
+                }
+                drawPath(path, eyeColor, style = Stroke(4.2f, cap = StrokeCap.Round))
+            }
+            PlayEmote.Hidden -> {
+                path.reset()
+                path.moveTo(cx - 6f, cy)
+                path.quadraticTo(cx, cy + 7f, cx + 6f, cy)
+                drawPath(path, eyeColor, style = Stroke(4.5f, cap = StrokeCap.Round))
+            }
+            PlayEmote.Starry -> {
+                val w = 13f
+                val h = 21.5f
+                drawRoundRect(eyeColor, Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(w / 2f, w / 2f))
+                drawCircle(sunColor, 3.6f, Offset(cx + 1.4f, cy - 3.6f))
+                drawCircle(Color.White, 1.8f, Offset(cx - 2f, cy + 4f))
+            }
+            PlayEmote.Focus -> {
+                val w = 11.5f
+                val h = 13f
+                drawRoundRect(eyeColor, Offset(cx - w / 2f, cy - h / 2f + 1.5f), Size(w, h), CornerRadius(w / 2f, w / 2f))
+            }
+            PlayEmote.Peek -> {
+                val w = 11f
+                val h = 11f
+                drawRoundRect(eyeColor, Offset(cx - w / 2f, cy - h / 2f + 2f), Size(w, h), CornerRadius(w / 2f, w / 2f))
+            }
+            PlayEmote.Surprised -> {
+                val w = 13.8f
+                val h = 23f
+                drawRoundRect(eyeColor, Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(w / 2f, w / 2f))
+            }
+            PlayEmote.Neutral -> {
+                val w = 11f
+                val h = (19f * (1f - 0.85f * st.blink)).coerceAtLeast(2.6f)
+                val r = minOf(w, h) / 2f
                 drawRoundRect(eyeColor, Offset(cx - w / 2f, cy - h / 2f), Size(w, h), CornerRadius(r, r))
             }
         }

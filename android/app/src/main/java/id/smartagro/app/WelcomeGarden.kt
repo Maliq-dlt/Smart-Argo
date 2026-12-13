@@ -125,7 +125,7 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
  * The canvas is the size of the row the pair stands in, and the garden reaches [above] px further up, into the free space
  * over the row: the row keeps its own height (Nagi never shrinks with large text), and the sky takes whatever is left.
  */
-@Composable internal fun WelcomeGarden(beat: WelcomeBeat, above: () -> Float, modifier: Modifier = Modifier) {
+@Composable internal fun WelcomeGarden(beat: WelcomeBeat, above: () -> Float = { 0f }, modifier: Modifier = Modifier) {
     val p = palette
     val still = LocalReducedMotion.current
     val haptics = rememberHaptics()
@@ -137,6 +137,7 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
     val kicks = remember { List(SPROUTS.size) { Animatable(0f) } }
     val hour = remember { LocalTime.now().let { it.hour + it.minute / 60f } }
     val notice = remember { arrayOf<Job?>(null) }
+    val hillPath = remember { Path() }
     val moon = remember { arrayOf(Path(), Path(), Path()) } // disc, shadow, crescent: reused every frame
     Canvas(modifier.pointerInput(still) {
         detectTapGestures { tap ->
@@ -156,14 +157,14 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
         }
     }) {
         val lift = above()
-        translate(0f, -lift) { garden(this@Canvas.size.width, size.height + lift, clock?.value ?: 0f, kicks, hour, p, moon) }
+        if (lift == 0f) garden(this@Canvas.size.width, size.height, clock?.value ?: 0f, kicks, hour, p, hillPath, moon)
+        else translate(0f, -lift) { garden(this@Canvas.size.width, size.height + lift, clock?.value ?: 0f, kicks, hour, p, hillPath, moon) }
     }
 }
 
-private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatable<Float, *>>, hour: Float, p: Palette,
-                             moonPaths: Array<Path>) {
+private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatable<Float, *>>, hour: Float, p: Palette, hillPath: Path, moonPaths: Array<Path>) {
     val dp = 1.dp.toPx()
-    val sky = h - 110.dp.toPx()
+    val sky = (h - 110.dp.toPx()).coerceAtLeast(36.dp.toPx())
     // The dark appearance is always a real night (Maliq 12 Des: it read as an eclipse): a deep blue sky that fades in
     // from the canvas above (no edge) and back into it where the hills begin. Light keeps the real hour.
     val day = hour in 6f..18f && !p.dark
@@ -175,7 +176,8 @@ private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatabl
     // dark appearance brings night in the daytime).
     val f = when { day -> (hour - 6f) / 12f; hour in 6f..18f -> .68f; else -> ((hour + 6f) % 24f) / 12f }
     val arc = sin(PI.toFloat() * f)
-    val c = Offset(w * (.12f + .76f * f), sky - (sky - 28.dp.toPx()) * arc)
+    val sunTop = 34.dp.toPx().coerceAtMost(sky)
+    val c = Offset(w * (.12f + .76f * f), sky - (sky - sunTop) * arc)
     if (day) {
         val low = (1f - arc / .4f).coerceIn(0f, 1f)
         val sun = lerp(lerp(p.sun, p.raised, if (p.dark) .2f else .55f), p.warn, .25f * low)
@@ -217,11 +219,11 @@ private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatabl
     val hillInk = listOf(lerp(ground, p.leaf2, if (p.dark) .16f else .22f), lerp(ground, p.leaf2, if (p.dark) .24f else .34f),
         lerp(ground, p.leaf, if (p.dark) .3f else .42f))
     for (layer in 0..2) {
-        drawPath(Path().apply {
-            moveTo(0f, h)
-            for (k in 0..48) { val x = w * k / 48f; lineTo(x, ridge(layer, x, w, h, dp)) }
-            lineTo(w, h); close()
-        }, hillInk[layer])
+        hillPath.reset()
+        hillPath.moveTo(0f, h)
+        for (k in 0..48) { val x = w * k / 48f; hillPath.lineTo(x, ridge(layer, x, w, h, dp)) }
+        hillPath.lineTo(w, h); hillPath.close()
+        drawPath(hillPath, hillInk[layer])
         SPROUTS.forEachIndexed { i, s ->
             if (s.layer != layer) return@forEachIndexed
             val x = s.x * w

@@ -54,7 +54,7 @@ private val EaseOut = CubicBezierEasing(.2f, .8f, .2f, 1f)
  * `src/lib/scenarios.json`: moisture low = median(needs_water), wet = median(drained) + 10, heat limit `hot_c`,
  * pH `ph_range`. Learning species have no reference, so they get no status words and no advice.
  */
-internal data class Reference(val low: Double, val wet: Double, val hotC: Double = 34.0, val ph: ClosedFloatingPointRange<Double> = 5.8..6.8)
+internal data class Reference(val low: Double, val wet: Double, val hotC: Double = 34.0, val ph: ClosedFloatingPointRange<Double>? = 5.8..6.8)
 internal fun referenceFor(speciesId: Int): Reference? = when (speciesId) {
     1 -> Reference(39.0, 88.0)
     2 -> Reference(28.0, 81.0)
@@ -78,11 +78,14 @@ internal fun temperatureWord(value: Double?, ref: Reference?): Word? = when {
     value >= ref.hotC -> Word("Panas", Tone.Dry)
     else -> Word("Di bawah batas panas", Tone.Ok)
 }
-internal fun phWord(value: Double?, ref: Reference?): Word? = when {
-    value == null || ref == null -> null
-    value < ref.ph.start -> Word("Asam", Tone.Dry)
-    value > ref.ph.endInclusive -> Word("Basa", Tone.Wet)
-    else -> Word("Sesuai", Tone.Ok)
+internal fun phWord(value: Double?, ref: Reference?): Word? {
+    val range = ref?.ph ?: return null
+    if (value == null) return null
+    return when {
+        value < range.start -> Word("Asam", Tone.Dry)
+        value > range.endInclusive -> Word("Basa", Tone.Wet)
+        else -> Word("Sesuai", Tone.Ok)
+    }
 }
 @Composable internal fun toneColor(tone: Tone): Color = palette.let { p ->
     when (tone) { Tone.Dry -> p.dryInk; Tone.Ok -> p.okInk; Tone.Wet -> p.wetInk; Tone.Learn -> p.secondary }

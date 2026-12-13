@@ -61,4 +61,60 @@ class CareModelsTest {
         assertEquals("Asia/Makassar", careZone("Asia/Makassar"))
         assertEquals("Asia/Jakarta", careZone("GMT+07:00"))
     }
+
+    @Test fun parsesLiveCareBandsAndDeviceIssuesAndNeverInventsUnverifiedPh() {
+        val overview = JSONObject("""
+            {
+              "ok": true,
+              "plants": [
+                {
+                  "slot_id": "$unit",
+                  "unit_id": "$unit",
+                  "name": "Cabai balkon",
+                  "state": "ok",
+                  "band_source": "own_pattern",
+                  "band": [34.5, 76.0],
+                  "moisture": 52.0,
+                  "measured_at": "2026-12-09T01:00:00Z"
+                }
+              ],
+              "devices": {
+                "total": 1,
+                "issues": [
+                  {
+                    "unit_id": "$unit",
+                    "device_id": "22222222-2222-4222-8222-222222222222",
+                    "kind": "gap",
+                    "since": "2026-12-08T10:00:00Z",
+                    "detail": { "count": 4 }
+                  },
+                  {
+                    "unit_id": "$unit",
+                    "device_id": "22222222-2222-4222-8222-222222222222",
+                    "kind": "battery_low",
+                    "since": "2026-12-09T00:30:00Z",
+                    "detail": { "volts": 3.28 }
+                  }
+                ]
+              }
+            }
+        """.trimIndent())
+        val plant = parseCarePlants(overview).single()
+        assertEquals(34.5, plant.bandLow!!, 0.0)
+        assertEquals(76.0, plant.bandHigh!!, 0.0)
+        val liveRef = liveReferenceFor(SpeciesCatalog.byCode(1), plant, demo = false)
+        assertNotNull(liveRef)
+        assertEquals(34.5, liveRef!!.low, 0.0)
+        assertEquals(76.0, liveRef.wet, 0.0)
+        assertNull("own_pattern band must not fabricate pH range", liveRef.ph)
+        val profileRef = liveReferenceFor(SpeciesCatalog.byCode(1), plant.copy(bandSource = "profile"), demo = false)
+        assertNotNull("curated profile keeps pH range", profileRef?.ph)
+
+        val issues = parseDeviceIssues(overview)
+        assertEquals(2, issues.size)
+        assertEquals("gap", issues[0].kind)
+        assertEquals(4L, issues[0].gapCount)
+        assertTrue(deviceIssueLabel(issues[0]).second.contains("4 jeda"))
+        assertEquals(3.28, issues[1].volts!!, 0.001)
+    }
 }

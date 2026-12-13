@@ -41,10 +41,10 @@ internal fun careDestination(state: AppState, unitId: String): PlantUnit? {
 
 internal fun Double.isHotSoil() = this in 35.0..Sensor.Temperature.max
 
-private fun Overview.hotSoil(now: Instant): Boolean {
-    val sample = readings.filter { it.sensor == Sensor.Temperature }.maxByOrNull { it.at } ?: return false
-    return sensorStatus(sample, now, stale(now), "device_revoked" in alerts) == SensorStatus.Ready &&
-        sample.value?.isHotSoil() == true
+private fun Overview.hotSoil(now: Instant): Double? {
+    val sample = readings.filter { it.sensor == Sensor.Temperature }.maxByOrNull { it.at } ?: return null
+    if (sensorStatus(sample, now, stale(now), "device_revoked" in alerts) != SensorStatus.Ready) return null
+    return sample.value?.takeIf { it.isHotSoil() }
 }
 
 private fun JSONObject.text(name: String): String = if (isNull(name)) "" else optString(name)
@@ -60,7 +60,9 @@ internal fun noticesFor(
 ): Pair<List<Notice>, Set<String>> {
     val current = linkedMapOf<String, Notice>()
     val watchHeat = "soil_hot" in kinds
-    val hot = if (watchHeat) readings.orEmpty().filter { it.hotSoil(now) }.map { it.id }.toSet() else emptySet()
+    val hot = if (watchHeat) readings.orEmpty().mapNotNull { unit ->
+        unit.hotSoil(now)?.let { unit.id to it }
+    }.toMap() else emptyMap()
     val names = mutableMapOf<String, String>()
     val plants = overview.optJSONArray("plants") ?: JSONArray()
     for (i in 0 until plants.length()) {
@@ -69,9 +71,10 @@ internal fun noticesFor(
         if (unit.isBlank()) continue  // a slot without a probe has nothing to report
         val name = plant.text("name").ifBlank { "Tanaman" }
         names[unit] = name
-        if (unit in hot) {
+        hot[unit]?.let { value ->
             val key = "$unit:hot"
-            current[key] = Notice(key, unit, "Suhu tanah $name terlalu panas", "Suhu tanah mencapai 35 °C atau lebih. Periksa tempat teduh untuk pot ini.")
+            current[key] = Notice(key, unit, "$name: tanah terlalu panas",
+                "Suhu tanah mencapai ${reading(Sensor.Temperature, value)}. Periksa tempat teduh untuk pot ini.")
         }
         if ("soil_dry" in kinds && plant.text("state") == "below") {
             val key = "$unit:below"
@@ -108,8 +111,10 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
             val kinds = api.rpc("my_alert_preferences").optJSONArray("kinds")
                 ?.let { list -> (0 until list.length()).map(list::getString).toSet() }.orEmpty()
             val overview = api.rpc("my_overview")
-            val readings = if ("soil_hot" in kinds && CareNotifications.enabled(context))
-                fetchOptional { parseOverviews(api.rpc("my_unit_overview")) }.getOrNull() else null
+            val heat = if ("soil_hot" in kinds && CareNotifications.enabled(context)) fetchOptional {
+                val snapshot = api.rpc("my_unit_overview")
+                snapshot to parseOverviews(snapshot)
+            }.getOrNull() else null
             synchronized(SessionStore.lock) {
                 val account = api.session!!.email
                 if (SessionStore(context, config.url).read()?.refreshToken != api.session?.refreshToken || !CareNotifications.enabled(context) && !CareWidget.active(context)) return Result.success()
@@ -117,10 +122,12 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 val cache = OverviewCache(java.io.File(context.filesDir, "care-cache"))
                 val key = config.url + ":" + account
                 val previous = cache.load(key)?.let { JSONObject(it.json) } ?: JSONObject()
-                cache.save(key, previous.put("care", overview).toString(), cache.load(key)?.at ?: java.time.Instant.now())
+                previous.put("care", overview)
+                heat?.let { previous.put("readings", it.first) }
+                cache.save(key, previous.toString(), cache.load(key)?.at ?: java.time.Instant.now())
                 CareWidget.refresh(context)
                 if (CareNotifications.enabled(context)) {
-                    CareNotifications.notifyChanges(context, overview, kinds, readings)
+                    CareNotifications.notifyChanges(context, overview, kinds, heat?.second)
                     CareNotifications.markChecked(context)
                 }
             }

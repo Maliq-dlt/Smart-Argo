@@ -71,7 +71,14 @@ data class Session(val accessToken: String, val refreshToken: String, val expire
 data class Product(val id: String, val serial: String, val variant: String, val ownershipStart: Instant? = null) {
     val label get() = when(variant) { "garden" -> "Kebun"; "single_pot" -> "Pot tunggal"; else -> "Produk lainnya" }
 }
-data class PlantUnit(val id: String, val productId: String, val name: String, val crop: String)
+data class PlantUnit(
+    val id: String,
+    val productId: String,
+    val name: String,
+    val crop: String,
+    val profileVersionId: String? = null,
+    val profileVersion: Long? = null,
+)
 enum class Sensor(val key: String, val label: String, val unit: String, val min: Double, val max: Double) {
     Moisture("moisture", "Kelembapan", "%", 0.0, 100.0),
     Temperature("soil_temperature", "Suhu tanah", "\u00b0C", -20.0, 60.0),
@@ -131,7 +138,14 @@ fun parseProducts(json: JSONObject): List<Product> = json.array("products").obje
     Product(it.id("product_id"), serial, variant, if (it.isNull("start_at")) null else it.instant("start_at"))
 }
 fun parseUnits(json: JSONObject): List<PlantUnit> = json.array("units").objects().filter { it.isNull("archived_at") }.map {
-    PlantUnit(it.id("unit_id"), it.id("product_id"), it.text("location_label", 120), it.text("species_variety"))
+    PlantUnit(
+        it.id("unit_id"),
+        it.id("product_id"),
+        it.text("location_label", 120),
+        it.text("species_variety"),
+        profileVersionId = if (it.has("profile_version_id") && !it.isNull("profile_version_id")) it.id("profile_version_id") else null,
+        profileVersion = if (it.has("profile_version") && !it.isNull("profile_version")) it.whole("profile_version", 1) else null,
+    )
 }
 fun parseOverviews(json: JSONObject): List<Overview> = json.array("units").objects().map {
     val alerts = it.array("alerts")
