@@ -27,7 +27,7 @@ export function createUnitExplanationHandler(config: {url:string;serviceKey:stri
       if (!body || Array.isArray(body) || typeof body!=='object' || !['unit_id','device_id','request_id'].every(k=>typeof body[k]==='string' && uuid.test(body[k] as string)) || typeof body.question!=='string' || body.question.length>500 || Object.keys(body).some(k=>!['unit_id','device_id','request_id','question'].includes(k))) throw new Error('Invalid request')
     } catch { return reply(400,{ok:false,code:'invalid_request',message:'Unit, device, request identity and question required.'}) }
     try {
-      const auth=await fetch(`${base.origin}/auth/v1/user`,{headers:{'x-request-id':requestId,Authorization:authorization,apikey:config.serviceKey},signal:AbortSignal.timeout(10000)})
+      const auth=await fetch(`${base.origin}/auth/v1/user`,{redirect:'error',headers:{'x-request-id':requestId,Authorization:authorization,apikey:config.serviceKey},signal:AbortSignal.timeout(10000)})
       if (!auth.ok) return reply(401,{ok:false,code:'unauthorized',message:'Session invalid or expired.'})
       const user:Json=await auth.json()
       // Decode only AFTER Auth validates the exact bearer token; reject anonymous, mismatched, or malformed claims.
@@ -41,7 +41,7 @@ export function createUnitExplanationHandler(config: {url:string;serviceKey:stri
         return reply(401,{ok:false,code:'invalid_session',message:'Authenticated account session required.'})
       }
       const rpc=async (name:string,data:Json,token=authorization):Promise<Json>=>{
-        const response=await fetch(`${base.origin}/rest/v1/rpc/${name}`,{method:'POST',headers:{'x-request-id':requestId,'Content-Type':'application/json',apikey:config.serviceKey,Authorization:token},body:JSON.stringify(data),signal:AbortSignal.timeout(10000)})
+        const response=await fetch(`${base.origin}/rest/v1/rpc/${name}`,{redirect:'error',method:'POST',headers:{'x-request-id':requestId,'Content-Type':'application/json',apikey:config.serviceKey,Authorization:token},body:JSON.stringify(data),signal:AbortSignal.timeout(10000)})
         if(!response.ok)throw new Error('Database unavailable')
         const value:unknown=await response.json()
         if(!value || typeof value!=='object' || Array.isArray(value) || typeof (value as Json).ok!=='boolean')throw new Error('Invalid database response')
@@ -52,7 +52,9 @@ export function createUnitExplanationHandler(config: {url:string;serviceKey:stri
       if(typeof admission.attempt_id!=='string' || !uuid.test(admission.attempt_id))throw new Error('Invalid admission')
       const context=await rpc('unit_explanation_context',{p_unit_id:body.unit_id,p_device_id:body.device_id})
       if(!context.ok)return reply(context.code==='unauthorized'?401:403,context)
-      const evidence=parseExplanationContext(context),rules=explainDeviceEvidence(evidence,body.question as string)
+      const evidence=parseExplanationContext(context)
+      if(evidence.unit_id!==body.unit_id || evidence.device_id!==body.device_id)throw new Error('Evidence scope mismatch')
+      const rules=explainDeviceEvidence(evidence,body.question as string)
       // The optional AI step words the rule result; any failure keeps the rule explanation, labelled as such.
       const result=config.explainer?withAi(rules,await config.explainer(rules,evidence,body.question as string)):rules
       const saved=await rpc('finish_unit_explanation',{p_attempt_id:admission.attempt_id,p_auth_user_id:user.id,p_session_id:claims.session_id,p_aal:claims.aal==='aal2'?'aal2':'aal1',p_context:context,p_result:result},`Bearer ${config.serviceKey}`)

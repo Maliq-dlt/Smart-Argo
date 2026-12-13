@@ -1,4 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
+import { assistantTopic } from '../../lib/assistantTopic'
+import { askSensor, weatherReply } from '../../lib/potAssistant'
+import type { ProductAccountClient } from '../../lib/productAccountClient'
 import { PaperPlaneTilt, X } from '@phosphor-icons/react'
 import {
   ASSISTANT_SUGGESTIONS,
@@ -67,7 +70,9 @@ export default function AssistantSheet({
   speaker,
   pot,
   initialQuestion,
+  server,
 }: {
+  server: ProductAccountClient | null
   open: boolean
   onOpenChange: (open: boolean) => void
   speaker: Speaker
@@ -80,26 +85,47 @@ export default function AssistantSheet({
   const listRef = useRef<HTMLDivElement>(null)
   const msgIdRef = useRef(1)
   const timerRef = useRef<number | null>(null)
-  const lastSeedRef = useRef<string>('')
+  const busy = useRef(false)
+  const generation = useRef(0)
 
   const facts = pot ? potFactsFromPot(pot) : null
   const speakerName = speaker === 'nagi' ? 'Nagi' : 'Ritsu'
 
-  const sendQuestion = (question: string) => {
+  const sendQuestion = async (question: string) => {
     const clean = question.trim()
-    if (!clean) return
+    if (!clean || busy.current || !open) return
+    busy.current = true
     if (timerRef.current) clearTimeout(timerRef.current)
+    const request = ++generation.current
+    const current = () => generation.current === request
     const userId = ++msgIdRef.current
     setMessages(prev => [...prev, { id: userId, mine: true, text: clean }])
     setDraft('')
     setThinking(true)
-    const reply = facts
-      ? answerAssistant(clean, facts)
-      : 'Belum ada pot yang dipilih. Buka salah satu pot dulu supaya aku bisa melihat bacaannya.'
-    timerRef.current = window.setTimeout(() => {
-      setThinking(false)
-      setMessages(prev => [...prev, { id: ++msgIdRef.current, mine: false, text: reply }])
-    }, 360)
+    const topic = assistantTopic(clean)
+    let reply: string
+    try {
+      if (!pot || !facts) reply = 'Pilih satu pot untuk melihat bacaannya.'
+      else if (!topic) reply = 'Aku hanya bisa membahas perawatan pot ini. Coba tanyakan soal air, suhu, pH, pertumbuhan, atau cuaca.'
+      else if (topic === 'weather') reply = pot.demo
+        ? `Latihan · Cuaca contoh untuk pot ini ${pot.weather ?? 'belum tersedia'}.`
+        : weatherReply(pot.forecast)
+      else if (server && !pot.demo && pot.unitId) {
+        reply = await askSensor(server, pot.unitId, topic, current)
+          ?? 'Belum ada jawaban terverifikasi. Periksa penempatan sensor pada pot ini.'
+      } else if (pot.demo || !server) reply = `Lokal · ${answerAssistant(clean, facts)}`
+      else reply = 'Hubungkan satu unit sensor ke pot ini untuk meminta penjelasan AI.'
+    } catch {
+      reply = 'Penjelasan belum tersedia. Coba lagi nanti. Bacaan pot tetap bisa dilihat di rincian.'
+    } finally {
+      if (current()) {
+        busy.current = false
+        setThinking(false)
+      }
+    }
+    if (!current()) return
+    const id = ++msgIdRef.current
+    setMessages(prev => [...prev, { id, mine: false, text: reply }])
   }
 
   /* Reset opening greeting cleanly whenever sheet opens for a pot/speaker */
@@ -109,10 +135,6 @@ export default function AssistantSheet({
       setThinking(false)
       return
     }
-    const seedKey = `${speaker}:${pot?.id ?? 'none'}:${initialQuestion ?? ''}`
-    if (lastSeedRef.current === seedKey && messages.length > 0) return
-    lastSeedRef.current = seedKey
-
     const opening = facts
       ? speaker === 'nagi'
         ? `Halo! ${summaryLine(facts)} Mau tanya soal siram, suhu, pH, atau tahap tumbuhnya?`
@@ -135,7 +157,10 @@ export default function AssistantSheet({
     if (el) el.scrollTop = el.scrollHeight
   }, [messages, thinking])
 
-  useEffect(() => () => { if (timerRef.current) clearTimeout(timerRef.current) }, [])
+  useEffect(() => () => {
+    generation.current++
+    if (timerRef.current) clearTimeout(timerRef.current)
+  }, [])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -191,6 +216,7 @@ export default function AssistantSheet({
             placeholder={`Tulis pertanyaan untuk ${speakerName}…`}
             value={draft}
             disabled={thinking}
+            maxLength={500}
             onChange={e => setDraft(e.target.value)}
             style={{ flex: 1, minWidth: 0, color: 'var(--t-ink)', fontSize: '0.94rem' }}
           />
@@ -205,7 +231,9 @@ export default function AssistantSheet({
         </form>
 
         <p className="tane-caption" style={{ margin: '0.55rem 0 0', textAlign: 'center' }}>
-          Untuk sementara {speakerName} menjawab dari data pot ini.
+          {server && !pot?.demo
+            ? 'AI hanya menerima topik dan ringkasan sensor. Cuaca dari Open-Meteo. Jangan tulis data pribadi.'
+            : 'Jawaban lokal dari data pot ini. Tanpa koneksi AI.'}
         </p>
       </DialogContent>
     </Dialog>

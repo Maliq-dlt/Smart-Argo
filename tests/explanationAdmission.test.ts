@@ -31,3 +31,25 @@ for (const [name, admission, status] of [
     } finally { globalThis.fetch = original }
   })
 }
+
+test('a context belonging to another unit or device is never explained or committed', async t => {
+  const other = '00000000-0000-4000-8000-000000000002'
+  let mismatch = { ...context, unit_id: other }
+  const paths: string[] = []
+  t.mock.method(globalThis, 'fetch', async (input: string) => {
+    const path = new URL(input).pathname
+    paths.push(path)
+    return Response.json(path.endsWith('/user') ? { id } : path.endsWith('/reserve_unit_explanation') ? { ok: true, attempt_id: id } : mismatch)
+  })
+  let calls = 0
+  const handler = createUnitExplanationHandler({ url: 'https://db.example.test', serviceKey: 'test-only', appOrigin: 'https://app.example.test',
+    explainer: async () => { calls++; return { status: 'failed', reason: 'unavailable' } } })
+  for (mismatch of [{ ...context, unit_id: other }, { ...context, device_id: other }]) {
+    const response = await handler(request())
+    assert.equal(response.status, 503)
+    assert.ok(!(await response.text()).includes(other))
+  }
+  assert.equal(calls, 0)
+  assert.equal(paths.filter(p => p.endsWith('/unit_explanation_context')).length, 2)
+  assert.ok(!paths.some(p => p.endsWith('/finish_unit_explanation')))
+})

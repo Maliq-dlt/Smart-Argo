@@ -1,6 +1,6 @@
 /** Weather for the pot stage: a snapshot model, a simulated source for the demo, an adapter for the Open-Meteo response and
  * the one-line note it may add to the advice. Pure and dependency-free, so the same file runs in the browser, in tests and in
- * the (dormant) `weather-forecast` edge function. */
+ * the `weather-forecast` edge function. */
 
 export type Condition = 'cerah' | 'berawan' | 'mendung' | 'hujan' | 'badai'
 /** What the demo control offers; `terik` is a clear sky that is also hot. */

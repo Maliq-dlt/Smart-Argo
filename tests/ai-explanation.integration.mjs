@@ -7,6 +7,7 @@ import { randomUUID, randomBytes, generateKeyPairSync, sign } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { startGateway } from '../scripts/backend-gateway.mjs'
+import { askSensor } from '../src/lib/potAssistant.ts'
 import { createChatExplainer } from '../src/lib/aiExplanation.ts'
 import { explainDeviceEvidence, parseExplanationContext } from '../src/lib/deviceExplanation.ts'
 
@@ -27,7 +28,7 @@ const stub = createServer(async (req, res) => {
   res.end(JSON.stringify({ model: 'ag/gemini-3.8-flash-low', choices: [{ finish_reason: 'stop', message: { content: selected.content } }] }))
 })
 await new Promise(resolve => stub.listen(0, '127.0.0.1', resolve))
-const gateway = startGateway({ settings, appOrigin: 'http://127.0.0.1:5173', port: 54331, explainer: createChatExplainer({ baseUrl: `http://127.0.0.1:${stub.address().port}/v1`, apiKey: 'stub-key', timeoutMs: 5000 }) })
+const gateway = startGateway({ development: true, settings, appOrigin: 'http://127.0.0.1:5173', port: 54331, explainer: createChatExplainer({ baseUrl: `http://127.0.0.1:${stub.address().port}/v1`, apiKey: 'stub-key', timeoutMs: 5000 }) })
 await new Promise(resolve => gateway.once('listening', resolve))
 
 await test('AI wording is stored only when checked; the rule decision stays authoritative', async t => {
@@ -46,13 +47,43 @@ await test('AI wording is stored only when checked; the rule decision stays auth
   }
   const explain = (question, request_id = randomUUID()) => api(ai, '/functions/v1/unit-explanation', token, { unit_id: unit, device_id: device, request_id, question })
 
+  // Explicit opt-in only. The normal suite never invokes the operator's model.
+  if (process.env.TANE_TEST_LUNA === 'browser') {
+    const { checkOwnerChat } = await import('./assistant-live-browser.mjs')
+    await checkOwnerChat({
+      email: `ai-${run}@example.test`, password, unit,
+      rpc: async (name, args) => {
+        const result = await api(main, '/rest/v1/rpc/' + name, token, args)
+        assert.equal(result.data.ok, true, name)
+        return result.data
+      },
+    })
+    return
+  }
+  if (process.env.TANE_TEST_LUNA === '1') {
+    const answer = await askSensor({
+      rpc: async name => (await api(main, '/rest/v1/rpc/' + name, token, {})).data,
+      explain: async (unit_id, device_id, request_id, question) => {
+        const reply = await api(main, '/functions/v1/unit-explanation', token, { unit_id, device_id, request_id, question })
+        assert.equal(reply.status, 200)
+        const result = reply.data.snapshot.decision_payload
+        assert.equal(result.decision, 'PERIKSA_MEDIA_KERING')
+        assert.equal(result.ai_status, 'ok')
+        assert.match(result.ai.model, /luna/i)
+        return reply.data
+      },
+    }, unit, 'water')
+    assert.match(answer, /^AI · .+/)
+    return
+  }
+
   await t.test('checked AI text is stored with model and prompt version; no identifiers leave the server', async () => {
     const r = await explain('Apakah perlu disiram?')
     assert.equal(r.status, 200)
     const d = r.data.snapshot.decision_payload
     assert.equal(d.source_mode, 'ai_explained'); assert.equal(d.ai_status, 'ok'); assert.equal(d.decision, 'PERIKSA_MEDIA_KERING')
-    assert.equal(d.ai.model, 'ag/gemini-3.8-flash-low'); assert.equal(d.ai.prompt_version, 'smart-agro.explain.v1'); assert.match(d.ai.answer, /Periksa media/)
-    assert.match(sql(`SELECT model_prompt_version FROM ai_snapshot WHERE id=${q(r.data.snapshot.id)}`), /ag\/gemini-3\.8-flash-low smart-agro\.explain\.v1/)
+    assert.equal(d.ai.model, 'ag/gemini-3.8-flash-low'); assert.equal(d.ai.prompt_version, 'smart-agro.explain.v2'); assert.match(d.ai.answer, /Periksa media/)
+    assert.match(sql(`SELECT model_prompt_version FROM ai_snapshot WHERE id=${q(r.data.snapshot.id)}`), /ag\/gemini-3\.8-flash-low smart-agro\.explain\.v2/)
     const call = calls.at(-1)
     assert.equal(call.path, '/v1/chat/completions'); assert.equal(call.auth, 'Bearer stub-key'); assert.equal(call.body.model, 'ag/gemini-3.8-flash-low')
     const sent = JSON.stringify(call.body)

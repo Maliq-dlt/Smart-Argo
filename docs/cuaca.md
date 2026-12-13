@@ -1,11 +1,15 @@
-# Cuaca
+# Cuaca di Tane
 
-Cuaca dipakai untuk dua hal saja: **langit di panggung tanaman** dan **satu baris catatan** di saran perawatan. Cuaca tidak pernah mengubah angka sensor, tidak pernah menyebut dosis, dan di dalam ruangan tidak menambah catatan apa pun (`weatherNote`, `src/lib/weather.ts`).
+Cuaca memberi konteks untuk tanaman di luar ruangan. Gunakan bacaan sensor pot untuk menilai kondisi tanah. Suhu udara dan suhu tanah adalah dua pengukuran berbeda.
 
-## Keadaan saat ini (Fase 8, 2026-11-16)
+## Sumber data dan tampilan
 
-- **Cuaca nyata** tampil untuk akun yang masuk, pada pot atau kebun **luar ruangan yang punya koordinat** (diisi di wizard). Panggung memakai langit dari data itu, menulis "Cuaca sekarang: …, … °C · data Open-Meteo" (atribusi wajib, CC BY 4.0), dan catatan saran memakai prakiraan 6 jam. Data diambil saat situs berganti, tidak diperbarui berkala.
-- **Selain itu tetap cuaca simulasi**: tamu, situs tanpa koordinat, atau bila fungsi gagal. Di demo, kontrol "Cuaca simulasi" memilih satu dari lima langit (cerah, berawan, mendung, hujan, terik; disimpan di `localStorage` `smart-agro.weather`). Di build live tidak ada kontrol simulasi, jadi tanpa data nyata langitnya cerah polos tanpa catatan.
+- Layanan `weather-forecast` menyediakan data Open-Meteo untuk lokasi luar ruangan dengan koordinat. Saat menampilkan hasilnya, cantumkan sumber dan waktu data.
+- Web memuat cuaca untuk pot terpilih dan pot utama setelah kebun akun tersedia. [Pemetaan lokasi](../src/lib/potAssistant.ts) mengikuti slot dan lokasi pot. [Pemuat cuaca](../src/lib/usePotWeather.ts) menggabungkan sel yang sama, memperbarui setiap 15 menit, dan mengabaikan hasil lama ketika lokasi berganti.
+- [Detail tanaman](../src/components/tane/PlantDetailScreen.tsx) memakai jam setempat dari Open-Meteo untuk warna langit dan cahaya tanaman. Hujan dan badai tetap terlihat pada malam hari. Suhu udara, sumber dan jam muncul di label cuaca. Aplikasi menghormati preferensi gerakan berkurang. Pertanyaan cuaca tidak memerlukan model AI.
+- Android menghubungkan `AgroViewModel` dengan latar pot. iOS memakai `Garden.Site.weatherLocation` pada panggung dan permintaan cuaca. Untuk data nyata, pilih lokasi luar ruangan atau atap dan isi kedua koordinat. Ketika lokasi tidak tersedia, aplikasi tidak menebak cuaca dari nama tempat.
+- Model di [weather.ts](../src/lib/weather.ts) membedakan contoh dari respons penyedia. Data latihan tetap terpisah dari pengukuran perangkat.
+
 - **Fungsi `weather-forecast`** (`supabase/functions/weather-forecast/`) berjalan di Supabase dan di gateway lokal. Ia hanya melayani sesi yang masih hidup (diperiksa ke Auth); token yang dikenal tetapi tidak sah dijawab 401, Auth yang tidak terjangkau dijawab 503 supaya browser tidak mengeluarkan pengguna. `npm test` tidak pernah memanggil jaringan; gateway lokal memanggil Open-Meteo sungguhan.
 - **Model dan adapter**: `src/lib/weather.ts` memuat `WeatherSnapshot`, `simulatedWeather`, `fromOpenMeteo`, `parseSnapshot` (memeriksa jawaban fungsi di browser), `simKind` (badai tampil sebagai hujan, langit cerah yang panas sebagai terik) dan `weatherNote`.
 - Fixture `tests/fixtures/open-meteo-forecast.json` **ditulis tangan** mengikuti bentuk respons yang terdokumentasi, bukan rekaman nyata.

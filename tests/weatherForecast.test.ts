@@ -168,3 +168,83 @@ test('admitVia maps RPC verdicts and preserves 503 on upstream outages', async (
   assert.equal(await admitVia('https://ref.supabase.co', 'k', rpc(401, '{}'))('Bearer x'), 'unauthorized')
   await assert.rejects(admitVia('https://ref.supabase.co', 'k', rpc(500, '{}'))('Bearer x'))
 })
+
+function forecastRequest(site: string, requestId: string = crypto.randomUUID()) {
+  return new Request('https://function.example.test/', {
+    method: 'POST',
+    headers: { authorization: 'Bearer caller.token.value', 'content-type': 'application/json', origin: site, 'x-request-id': requestId },
+    body: JSON.stringify({ lat: -6.2041, lon: 106.8456 }),
+  })
+}
+
+test('a cached forecast keeps the new caller’s origin and request ID separate from the first response', async () => {
+  asked.length = 0
+  const handler = createWeatherForecastHandler({
+    appOrigin: `${origin}, ${live}`, admit: async () => 'ok', fetch: ok, cacheTtlMs: 60_000,
+  })
+  const first = await handler(forecastRequest(origin))
+  const nextId = crypto.randomUUID()
+  const second = await handler(forecastRequest(live, nextId))
+  assert.equal(first.status, 200)
+  assert.equal(second.status, 200)
+  assert.equal(asked.length, 1)
+  assert.equal(second.headers.get('access-control-allow-origin'), live)
+  assert.equal(second.headers.get('x-request-id'), nextId)
+  assert.equal(second.headers.get('vary'), 'Origin')
+  assert.match(second.headers.get('cache-control') ?? '', /private/)
+  assert.deepEqual(await second.json(), await first.json())
+})
+
+test('an expired session or a failed admission check returns no cached weather', async () => {
+  asked.length = 0
+  let state = 'ready'
+  const handler = createWeatherForecastHandler({
+    appOrigin: origin, fetch: ok, cacheTtlMs: 60_000,
+    admit: async () => {
+      if (state === 'offline') throw new Error('private upstream detail')
+      return state === 'ready' ? 'ok' : 'unauthorized'
+    },
+  })
+  assert.equal((await handler(forecastRequest(origin))).status, 200)
+  for (const [mode, status] of [['expired', 401], ['offline', 503]] as const) {
+    state = mode
+    const denied = await handler(forecastRequest(origin))
+    assert.equal(denied.status, status)
+    const payload = await denied.json()
+    assert.equal(payload.ok, false)
+    assert.ok(!('weather' in payload))
+    assert.doesNotMatch(JSON.stringify(payload), /private upstream detail/)
+  }
+  assert.equal(asked.length, 1)
+})
+
+test('a failed provider refresh at expiry neither returns stale readings nor caches the outage', async () => {
+  asked.length = 0
+  let now = 1_000_000
+  const handler = createWeatherForecastHandler({
+    appOrigin: origin, admit: async () => 'ok', now: () => now, cacheTtlMs: 1000,
+    fetch: provider(() => asked.length === 2 ? new Response(null, { status: 503 }) : new Response(fixture)),
+  })
+  assert.equal((await handler(forecastRequest(origin))).status, 200)
+  now += 1000
+  const failed = await handler(forecastRequest(origin))
+  assert.equal(failed.status, 502)
+  assert.equal((await failed.json()).code, 'weather_unavailable')
+  assert.equal((await handler(forecastRequest(origin))).status, 200)
+  assert.equal(asked.length, 3)
+})
+
+test('forecast stops reading an oversized stream and cancels it before receiving the rest', async () => {
+  let cancelled = false, reads = 0
+  const answer = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      if (++reads <= 2) controller.enqueue(new Uint8Array(100_001))
+      else controller.close()
+    },
+    cancel() { cancelled = true },
+  }, { highWaterMark: 0 })
+  const response = await call(provider(() => new Response(answer)))
+  assert.equal(response.status, 502)
+  assert.equal(cancelled, true)
+  assert.equal(reads, 2)
+})

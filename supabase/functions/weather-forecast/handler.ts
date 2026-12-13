@@ -1,5 +1,6 @@
 import { canonicalRequestId } from '../_shared/observability.ts'
 import { appOrigins, originFor } from '../_shared/origin.ts'
+import { readBoundedText } from '../../../src/lib/boundedText.ts'
 import { fromOpenMeteo, type WeatherSnapshot } from '../../../src/lib/weather.ts'
 
 /* Weather for a place, from Open-Meteo, through the server so the browser never talks to the provider and the place is
@@ -13,24 +14,6 @@ const DEFAULT_CACHE_TTL_MS = 10 * 60 * 1000
 const MAX_CACHE_ENTRIES = 256
 /** About a kilometre: enough for a forecast, too coarse to point at a house. */
 const round2 = (x: number) => Math.round(x * 100) / 100
-
-async function readBoundedText(request: Request, limit: number): Promise<string | null> {
-  const reader = request.body?.getReader()
-  if (!reader) return ''
-  const parts: Uint8Array[] = []
-  let size = 0
-  while (true) {
-    const part = await reader.read()
-    if (part.done) break
-    size += part.value.length
-    if (size > limit) { await reader.cancel(); return null }
-    parts.push(part.value)
-  }
-  const buffer = new Uint8Array(size)
-  let offset = 0
-  for (const part of parts) { buffer.set(part, offset); offset += part.length }
-  return new TextDecoder().decode(buffer)
-}
 
 function place(text: string | null): { lat: number; lon: number } | null {
   if (text === null || text.length > MAX_BODY) return null
@@ -125,8 +108,8 @@ export function createWeatherForecastHandler(config: {
       // Only the place goes out: no token, no cookie, no caller headers. A redirect is an error, not something to follow.
       const answer = await ask(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(TIMEOUT_MS), redirect: 'error' })
       if (!answer.ok) throw new Error('provider status')
-      const text = await answer.text()
-      if (text.length > MAX_ANSWER) throw new Error('provider answer too large')
+      const text = await readBoundedText(answer, MAX_ANSWER)
+      if (text === null) throw new Error('provider answer too large')
       const weather = fromOpenMeteo(JSON.parse(text))
       if (cacheTtlMs > 0) {
         if (cache.size >= MAX_CACHE_ENTRIES) { const oldest = cache.keys().next().value; if (oldest !== undefined) cache.delete(oldest) }
