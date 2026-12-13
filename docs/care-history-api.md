@@ -1,6 +1,6 @@
-# API jurnal perawatan dan histori akun
+# Tane · API jurnal perawatan dan riwayat akun
 
-Kontrak backend tahap 3, 14 November 2026. Gunakan base URL Supabase/gateway yang dikonfigurasi. Semua request memakai `Authorization: Bearer <access_token>`, `apikey` publik proyek, dan `Content-Type: application/json`. Jangan mengirim service-role key dari browser. UI dikerjakan terpisah oleh Claude.
+Gunakan base URL Supabase/gateway yang dikonfigurasi. Semua request memakai `Authorization: Bearer <access_token>`, `apikey` publik proyek, dan `Content-Type: application/json`. Jangan mengirim service-role key dari browser. UI dikerjakan terpisah oleh Claude.
 
 ## Otorisasi dan error
 
@@ -77,10 +77,12 @@ HTTP200 menghasilkan `text/csv; charset=utf-8`, UTF-8 BOM, CRLF, `Content-Dispos
 
 Null menjadi sel kosong; nol tetap angka nol. Nilai string yang dapat dibaca spreadsheet sebagai formula diberi prefiks apostrof; quote/newline di-escape. Field teks yang diawali apostrof proteksi perlu dipertahankan saat impor. Hanya kolom tetap yang diekspor.
 
-Ekspor memakai beberapa halaman RPC dengan bearer pengguna asli dan satu cutoff, maksimum10 halaman,5000 baris atau4MiB, deadline fetch gabungan15detik. Batas terlampaui menghasilkan HTTP413 `export_too_large`; tidak ada file parsial. HTTP401 untuk sesi/MFA,403 untuk unit tak berhak,400/405/415 untuk input/method/content-type dan503 untuk gangguan upstream. File kosong tetap berisi header CSV. Body error mengikuti `{ok:false,code,message}`.
+Ekspor memakai beberapa halaman RPC dengan bearer pengguna asli dan satu cutoff, maksimum 10 halaman, 5.000 baris atau 4 MiB, dengan batas waktu gabungan 15 detik. Batas terlampaui menghasilkan HTTP413 `export_too_large`; tidak ada file parsial. HTTP401 untuk sesi/MFA,403 untuk unit tak berhak,400/405/415 untuk input/method/content-type dan503 untuk gangguan upstream. File kosong tetap berisi header CSV. Body error mengikuti `{ok:false,code,message}`.
 
 ## Penerapan dan verifikasi
 
 Terapkan migration tahap1/2 yang menjadi prasyarat, lalu `20261114020000_care_journal.sql` dan `20261114030000_history_reporting.sql`, reload schema PostgREST, kemudian deploy `history-export` beserta `_shared/observability.ts`. `supabase/config.toml` mematikan gateway JWT check fungsi tersebut karena handler memvalidasi token melalui Auth dan RPC mengulang gate sesi/MFA/ownership. Gateway lokal sudah mendaftarkan rute baru; image Docker menyalin direktori functions yang sama.
 
-`npm run test:backend` mencakup suite jurnal dan histori/CSV; `npm test` mencakup validasi dan batas export. Belum ada UI, deployment hosted, export job asinkron, retensi/hapus jurnal otomatis, atau klaim perangkat fisik diuji dari tahap ini. File CSV yang diunduh berisi data sensor privat; keputusan penyimpanan setelah unduh berada pada pemilik file.
+`npm run test:backend` mencakup jurnal, histori dan CSV. `npm test` mencakup validasi serta batas ekspor. Periksa deployment di lingkungan tujuan secara terpisah.
+
+Di web, **Aktivitas → Simpan CSV 7 hari** membuat file di browser dari riwayat pot yang dimuat oleh [ActivityScreen](../src/components/tane/ActivityScreen.tsx). Fitur ini dan endpoint `history-export` memiliki jalur data serta nama file berbeda.

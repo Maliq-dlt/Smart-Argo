@@ -1,1 +1,7 @@
 docker/*.sh text eol=lf
+
+# Keep diagram source and SVG hashes stable in Windows checkouts.
+docs/diagram/**/*.mmd text eol=lf
+docs/diagram/**/*.puml text eol=lf
+docs/diagram/**/*.svg text eol=lf
+docs/diagram/**/*.png binary

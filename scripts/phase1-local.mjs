@@ -1,9 +1,18 @@
+import { createChatExplainer } from '../src/lib/aiExplanation.ts'
 import { startGateway } from './backend-gateway.mjs'
 import { createHmac, randomBytes, generateKeyPairSync } from 'node:crypto'
 import { mkdir, readFile, writeFile, access, readdir } from 'node:fs/promises'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 
+// Opt in only on this local process. Never copy the router key to Vite, Docker or disk.
+let explainer
+if (process.argv.includes('--luna')) {
+  const key = process.env.CLIPROXYAPI_API_KEY?.trim()
+  if (!key) throw new Error('CLIPROXYAPI_API_KEY belum tersedia di proses lokal.')
+  explainer = createChatExplainer({ baseUrl: 'http://127.0.0.1:8317/v1', apiKey: key, model: 'gpt-5.6-luna' })
+}
+delete process.env.CLIPROXYAPI_API_KEY
 process.chdir(fileURLToPath(new URL('..', import.meta.url)))
 await mkdir('.tmp/phase1', { recursive: true })
 let settings
@@ -66,5 +75,5 @@ catch (error) {
   issuer = { key_id: 'local-issuer-1', public_key: Buffer.from(publicKey.export({ format: 'jwk' }).x, 'base64url').toString('base64'), private_key_pem: privateKey.export({ format: 'pem', type: 'pkcs8' }) }
   await writeFile('.tmp/phase1/issuer.json', JSON.stringify(issuer))
 }
-const server = startGateway({settings, appOrigin:'http://127.0.0.1:5173', extraOrigins:['http://127.0.0.1:4173','http://127.0.0.1:4178'], issuerKeys:{ [issuer.key_id]: issuer.public_key }})
+const server = startGateway({development:true, explainer, settings, appOrigin:'http://127.0.0.1:5173', extraOrigins:['http://127.0.0.1:4173','http://127.0.0.1:4178'], issuerKeys:{ [issuer.key_id]: issuer.public_key }})
 process.on('SIGINT',()=>server.close(()=>process.exit(0)))

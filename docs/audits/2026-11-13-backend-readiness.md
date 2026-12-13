@@ -1,4 +1,6 @@
-# Audit backend dan kelengkapan Smart Agro terhadap diagram
+# Audit backend Tane terhadap diagram
+
+> Hasil audit 13 November 2026. Periksa [implementasi terkini](../IMPLEMENTATION_PHASES.md) sebelum menindaklanjuti temuan.
 
 Tanggal audit: 13 November 2026, mengikuti tanggal konteks pengguna (Asia/Jakarta). Basis kode: `main`, HEAD `35ca07a`, ditambah working tree yang ada saat audit. Perubahan landing/dependency milik pengguna dipertahankan. Audit ini menambahkan laporan, tanpa memperbaiki atau mengubah source aplikasi.
 
@@ -12,7 +14,7 @@ Dua use case yang belum ditemukan untuk data akun/cloud adalah jurnal tindakan p
 
 ## Dasar penilaian dan batas bukti
 
-Acuan utama: [atlas Miro 22 Oktober](../diagram/miro-atlas-2026-10-22/README.md), khususnya U02–U05, serta [spesifikasi v2](../diagram/v2/SPESIFIKASI.md) bagian 2. Atlas berisi 25 diagram dan merupakan snapshot historis. Label `RANCANGAN` di sana bukan bukti fitur masih belum diimplementasikan sekarang. Audit membaca salinan diagram di repository; isi board Miro live tidak diverifikasi ulang.
+Audit awal memakai ekspor Miro 22 Oktober, termasuk U02–U05. Untuk kondisi saat ini, lihat [atlas Tane](../diagram/README.md) dan [katalog use case](../diagram/v2/SPESIFIKASI.md).
 
 Setiap use case diberi bobot sama, dengan skor berikut:
 
@@ -127,7 +129,7 @@ Log berada di `.tmp/backend-audit-2026-11-13/`.
 | `npm run typecheck` | Lulus | TypeScript compile checks |
 | `npm run build` | Lulus | Build memberi warning chunk >500 kB dan dua path font yang diselesaikan saat runtime; tidak dinyatakan warning-free |
 | `python scripts/reference/simulasi_pot.py --self-test` | Lulus, 10 skenario | Paritas/aturan model, bukan validasi lapangan |
-| `python docs/diagram/miro-atlas-2026-10-22/check_atlas.py` | Lulus: 25 diagram native, 26 frame | Struktur snapshot lokal, bukan pemeriksaan board live/kelengkapan fitur |
+| Pemeriksaan ekspor Miro saat audit | Lulus: 25 diagram native, 26 frame | Struktur snapshot lokal, bukan pemeriksaan board live/kelengkapan fitur |
 | Metadata DB lokal | 28/28 tabel public dengan RLS; 11 migrasi tercatat | Bukan inspeksi skema/konfigurasi cloud |
 | `node .tmp/backend-audit-2026-11-13/public-check.mjs` | **12/12 public smoke checks lulus** | Website HTTP 200, Auth settings/Google enabled, 4 CORS allow/deny, 2 penolakan anonymous; tidak mendaftar/mengirim email, login Google nyata, atau menjalankan transaksi cloud |
 | `node --experimental-strip-types .tmp/backend-audit-2026-11-13/security-check.mjs --db` | Kedua kelemahan direproduksi | Isolated handler transport dan SQL rollback; bukan pentest cloud |

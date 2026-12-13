@@ -1,6 +1,10 @@
-# Energy evidence and program rewards
+# Tane · energy evidence and Sinar rewards
 
-Implemented backend and account UI; verified against the isolated local stack on 6 November 2026. Software test keys and synthetic meter references exercise the protocol. They do not verify a physical meter, calibration, useful load, goods delivery, or production deployment.
+Dompet Sinar presents account balances and energy readings. One Sinar represents one internal ledger point. Practice balances are illustrative. Token issuance and exchange for currency remain outside the current service.
+
+`my_energy_summary(p_days integer DEFAULT 7)` returns an owner-scoped summary. Meter windows use their start date in UTC, while credit totals use ledger entry dates. A review can therefore credit a reading on a later day. See the [summary migration](../supabase/migrations/20261206000000_owner_energy_summary.sql) and [daily allowance rules](../supabase/migrations/20261206020000_energy_daily_allowance.sql).
+
+Software tests with synthetic meter readings check the protocol. Physical meter accuracy, calibration and useful load still require independent measurements.
 
 ## Provisioning and boundaries
 
@@ -8,7 +12,7 @@ An administrator assigns `operator` in `account.access_roles` through trusted se
 
 An operator attests the calibration and eligible-load references; the software does not independently certify them. A signature proves possession of the registered key and exact packet bytes. It cannot prove the sensor is accurate, a load is useful, solar input is genuine, or gardening happened. Preventing deliberate energy waste and unknown battery charging requires trustworthy meter placement, calibration, load verification and operational review before activating a funded program. Manual care logs and ordinary sensor/simulator packets do not earn spendable points.
 
-There is no default reward ratio, active policy, inventory, or subsidy budget. Server policy is explicit and immutable by version; enabling a policy is an operator action. Daily per-account limits are supported, not a program-wide funded budget or cash value. Deployment and physical/funding approval are separate from local software verification.
+Check the active policy, reward ratio and inventory on the target server. Each policy version is immutable. An operator enables the policy and sets the daily per-account limit. Funding and inventory are managed separately. Deployment and physical/funding approval are separate from local software verification.
 
 ## Signed meter protocol
 
@@ -35,11 +39,11 @@ An exact retry of device/boot/sequence returns `duplicate:true` and `credited:0`
 
 ## Policy, ledger and redemption
 
-`eligible_wh = min(solar_end_wh - solar_start_wh, load_end_wh - load_start_wh)`; one program token is one ledger point. For ordinary verified windows, the account accumulates fractional energy within the same policy version until it earns a whole token. Past processing results stay final. At the daily cap, excess whole tokens are discarded.
+`eligible_wh = min(solar_end_wh - solar_start_wh, load_end_wh - load_start_wh)`; the active policy specifies Wh per Sinar. For ordinary verified windows, the account accumulates fractional energy within the same policy version until it earns a whole point. Past processing results stay final. At the daily cap, excess whole points are discarded.
 
-Operators may set a halving interval of 30 to 3,650 days when creating a policy version. Leaving it empty retains a fixed rate. The UTC quarter-hour containing policy creation anchors the schedule. Each boundary doubles Wh per new token, using the signed window start time even for late delivery. Reservable balances and catalog prices are independent of the halving. Fractional energy survives a halving; changing policy versions keeps separate remainders. Anomalous windows are isolated for review and never contribute to ordinary carry. Reviewed credits are bounded by held energy and the daily allowance. Refunds are bounded by the original debit.
+Operators may set a halving interval of 30 to 3,650 days when creating a policy version. Leaving it empty retains a fixed rate. The UTC quarter-hour containing policy creation anchors the schedule. Each boundary doubles Wh per Sinar, using the signed window start time even for late delivery. Reservable balances and catalog prices are independent of the halving. Fractional energy survives a halving; changing policy versions keeps separate remainders. Anomalous windows are isolated for review and never contribute to ordinary carry. Reviewed credits are bounded by held energy and the daily allowance. Refunds are bounded by the original debit.
 
-The web catalog calculates purchasable units from available balance and free stock and shows the post-reservation balance. Only an operator can set real prices and inventory. The token has no on-chain transfer or quoted cash price. NUMERIC counter arithmetic prevents floating-point rounding across a point threshold. The cap uses the UTC **credit processing day**, including accepted backlog, rather than the historical observation day. A zero-credit outcome is recorded too: policy disabled, below threshold, or cap reached. Enabling/changing policy later never retroactively credits that same window.
+The web catalog calculates purchasable units from available balance and free stock and shows the post-reservation balance. Only an operator can set real prices and inventory. Sinar has no on-chain transfer or quoted cash price. NUMERIC counter arithmetic prevents floating-point rounding across a point threshold. The cap uses the UTC **credit processing day**, including accepted backlog, rather than the historical observation day. A zero-credit outcome is recorded too: policy disabled, below threshold, or cap reached. Enabling/changing policy later never retroactively credits that same window.
 
 Window insertion, processing outcome, reward event and ledger credit are one PostgreSQL transaction. Failure at any step leaves no partial window or reward. Versioned policy/configuration locks and account locks prevent duplicate credit and concurrent daily-cap overspend. Raw proofs and processing results remain server-only; owners read their own evidence and ledger through live-session RPCs. A new owner never inherits an earlier owner's energy history or points.
 

@@ -65,7 +65,7 @@ export function createHistoryExportHandler(config: { url: string; serviceKey: st
     try {
       const signal = AbortSignal.any([request.signal, AbortSignal.timeout(15000)])
       const upstreamHeaders = { Authorization: authorization, apikey: config.serviceKey, 'x-request-id': requestId }
-      const auth = await fetch(`${base.origin}/auth/v1/user`, { headers: upstreamHeaders, signal })
+      const auth = await fetch(`${base.origin}/auth/v1/user`, { redirect: 'error', headers: upstreamHeaders, signal })
       if (!auth.ok) return reply(401, 'unauthorized', 'Session invalid or expired.')
       const user: Json = await auth.json()
       if (!uuid(user.id) || user.is_anonymous === true) return reply(401, 'unauthorized', 'Account session required.')
@@ -74,7 +74,7 @@ export function createHistoryExportHandler(config: { url: string; serviceKey: st
       // ponytail: synchronous exports stop at 5,000 rows/4 MiB; use an authenticated export job when measured demand needs larger files.
       while (true) {
         if (++pages > 10) return reply(413, 'export_too_large', 'Choose a smaller time range.')
-        const response = await fetch(`${base.origin}/rest/v1/rpc/read_my_measurement_history`, { method: 'POST', headers: { ...upstreamHeaders, 'Content-Type': 'application/json' }, signal,
+        const response = await fetch(`${base.origin}/rest/v1/rpc/read_my_measurement_history`, { redirect: 'error', method: 'POST', headers: { ...upstreamHeaders, 'Content-Type': 'application/json' }, signal,
           body: JSON.stringify({ p_unit_id: unitId, p_from: body.from, p_to: body.to, p_limit: 500, p_snapshot_as_of: snapshot, p_cursor_at: cursor?.measured_at ?? null, p_cursor_id: cursor?.id ?? null }) })
         if (!response.ok) throw new Error('History unavailable')
         const page: Json = await response.json()

@@ -62,10 +62,10 @@ export function createProductProvisionHandler(config: Config) {
     if (!issuerKey) return reply(400, { ok: false, code: 'unknown_issuer', message: 'Manifest issuer key is not trusted.' })
     if (!await verifyDeviceSignature(issuerKey, body.signature as string, body.manifest as string)) return reply(400, { ok: false, code: 'invalid_signature', message: 'Issuer signature invalid.' })
     try {
-      const auth = await fetch(`${base.origin}/auth/v1/user`, { headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
+      const auth = await fetch(`${base.origin}/auth/v1/user`, { redirect: 'error', headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
       if (!auth.ok) return reply(401, { ok: false, code: 'unauthorized', message: 'Session invalid or expired.' })
       const call = async (name: string, args: Json, bearer: string): Promise<Json> => {
-        const result = await fetch(`${base.origin}/rest/v1/rpc/${name}`, { method: 'POST', headers: { 'x-request-id': requestId,
+        const result = await fetch(`${base.origin}/rest/v1/rpc/${name}`, { redirect: 'error', method: 'POST', headers: { 'x-request-id': requestId,
           Authorization: bearer, apikey: config.serviceKey, 'Content-Type': 'application/json' }, body: JSON.stringify(args), signal: AbortSignal.timeout(10000) })
         if (!result.ok) throw new Error('Database operation failed')
         const data: unknown = await result.json()

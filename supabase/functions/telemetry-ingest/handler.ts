@@ -40,7 +40,7 @@ export function createTelemetryIngestHandler(config: { url: string; serviceKey: 
     } catch { return reply(400, { ok: false, code: 'invalid_packet', message: 'Invalid device telemetry packet.' }) }
     try {
       const rpc = async (name: string, data: Json): Promise<Json> => {
-        const response = await fetch(`${base.origin}/rest/v1/rpc/${name}`, { method: 'POST', headers: {
+        const response = await fetch(`${base.origin}/rest/v1/rpc/${name}`, { redirect: 'error', method: 'POST', headers: {
           'x-request-id': requestId,
           'Content-Type': 'application/json', apikey: config.serviceKey, Authorization: `Bearer ${config.serviceKey}`,
         }, body: JSON.stringify(data), signal: AbortSignal.timeout(10000) })

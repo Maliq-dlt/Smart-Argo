@@ -46,23 +46,23 @@ export function createMfaRecoveryHandler(config: Config) {
     } catch { return reply(400, { ok: false, code: 'invalid_request', message: 'Recovery code required.' }) }
     try {
       const service = { 'x-request-id': requestId, Authorization: `Bearer ${config.serviceKey}`, apikey: config.serviceKey, 'Content-Type': 'application/json' }
-      const auth = await fetch(`${base.origin}/auth/v1/user`, { headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
+      const auth = await fetch(`${base.origin}/auth/v1/user`, { redirect: 'error', headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
       if (!auth.ok) return reply(401, { ok: false, code: 'unauthorized', message: 'Session invalid or expired.' })
       const user: Json = await auth.json()
       if (typeof user.id !== 'string' || !uuid.test(user.id) || user.is_anonymous === true) return reply(401, { ok: false, code: 'invalid_session', message: 'Account session required.' })
-      const consumed = await fetch(`${base.origin}/rest/v1/rpc/consume_recovery_code`, { method: 'POST', headers: service,
+      const consumed = await fetch(`${base.origin}/rest/v1/rpc/consume_recovery_code`, { redirect: 'error', method: 'POST', headers: service,
         body: JSON.stringify({ p_user_id: user.id, p_code: code }), signal: AbortSignal.timeout(10000) })
       if (!consumed.ok) throw new Error('Database operation failed')
       const result: Json = await consumed.json()
       if (!result.ok) return reply(result.code === 'rate_limited' ? 429 : 400, result)
       const factors = Array.isArray(result.factor_ids) ? result.factor_ids.filter((id): id is string => typeof id === 'string' && uuid.test(id)) : []
       for (const factor of factors) {
-        const removed = await fetch(`${base.origin}/auth/v1/admin/users/${user.id}/factors/${factor}`, { method: 'DELETE', headers: service, signal: AbortSignal.timeout(10000) })
+        const removed = await fetch(`${base.origin}/auth/v1/admin/users/${user.id}/factors/${factor}`, { redirect: 'error', method: 'DELETE', headers: service, signal: AbortSignal.timeout(10000) })
         if (!removed.ok && removed.status !== 404) throw new Error('Factor removal failed')
       }
       // Whoever else holds a session (possibly the reason for this recovery) is signed out; this session stays. A failed
       // sign-out is not a finished recovery: the 503 below sends the user back with the same code (retry window).
-      const out = await fetch(`${base.origin}/auth/v1/logout?scope=others`, { method: 'POST', headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
+      const out = await fetch(`${base.origin}/auth/v1/logout?scope=others`, { redirect: 'error', method: 'POST', headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
       if (!out.ok) throw new Error('Sign-out of other sessions failed')
       return reply(200, { ok: true, removed: factors.length })
     } catch { return reply(503, { ok: false, code: 'service_unavailable', message: 'Recovery temporarily unavailable. Retry with the same code within ten minutes.' }) }

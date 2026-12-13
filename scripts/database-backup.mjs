@@ -4,6 +4,7 @@ import { createReadStream, createWriteStream } from 'node:fs'
 import { mkdir, readFile, realpath, link, unlink, writeFile, lstat } from 'node:fs/promises'
 import { resolve, dirname, relative, isAbsolute, basename } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { Readable, Writable } from 'node:stream'
 import { pipeline } from 'node:stream/promises'
 import { parseArgs } from 'node:util'
 
@@ -98,13 +99,71 @@ export async function restore(input, target, container = 'smart-agro-phase1-db-1
   await run(container, ['pg_restore', '-U', 'postgres', '-d', target, '--single-transaction', '--exit-on-error'], { input: createReadStream(path) })
   return { target, source: manifest.database }
 }
+// Drill only: stop writers before backup and keep them stopped through comparison.
+// PostgreSQL emits one schema marker and sorted SHA-256 row digests per table. Keep hashes private.
+const fingerprintSql = String.raw`
+BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;
+SET LOCAL search_path TO pg_catalog;
+SET LOCAL TIME ZONE 'UTC';
+SET LOCAL DateStyle TO 'ISO, YMD';
+SET LOCAL statement_timeout = '60s';
+SELECT format(
+  'SELECT %L; SELECT encode(sha256(convert_to(to_jsonb(r)::text, ''UTF8'')), ''hex'') AS digest
+   FROM ONLY %I.%I AS r ORDER BY 1',
+  n.nspname || ':' || encode(convert_to(c.relname::text, 'UTF8'), 'hex'), n.nspname, c.relname)
+FROM pg_class AS c JOIN pg_namespace AS n ON n.oid = c.relnamespace
+WHERE n.nspname IN ('public', 'auth') AND c.relkind IN ('r', 'p')
+ORDER BY n.nspname COLLATE "C", c.relname COLLATE "C"
+\gexec
+COMMIT;
+`
+
+async function fingerprint(container, database) {
+  const hash = createHash('sha256')
+  let tables = 0, rows = 0, pending = ''
+  const schemas = new Set()
+  const output = new Writable({
+    write(chunk, _encoding, done) {
+      const lines = (pending + chunk.toString('utf8')).split('\n')
+      pending = lines.pop()
+      for (const line of lines) {
+        if (/^(auth|public):[0-9a-f]+$/.test(line)) {
+          schemas.add(line.split(':')[0])
+          tables++
+        } else if (/^[0-9a-f]{64}$/.test(line)) rows++
+        else return done(new Error('Unexpected fingerprint output.'))
+        hash.update(line + '\n')
+      }
+      if (pending.length > 256) return done(new Error('Invalid fingerprint length.'))
+      done()
+    },
+  })
+  await run(container, ['psql', '-X', '-qAt', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', database],
+    { input: Readable.from([fingerprintSql]), output })
+  if (pending || schemas.size !== 2) throw new Error('Incomplete restore comparison.')
+  return { tables, rows, fingerprint: hash.digest('hex') }
+}
+
+export async function compareRestore(source, target, container = 'smart-agro-phase1-db-1') {
+  validateSource(container, source)
+  validateTarget(target, source)
+  const before = await fingerprint(container, source)
+  const after = await fingerprint(container, target)
+  if (before.fingerprint !== after.fingerprint) throw new Error('Restore differs from source. Keep the original database.')
+  return { matched: true, tables: before.tables, rows: before.rows }
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { values, positionals } = parseArgs({ allowPositionals: true, options: { container: { type: 'string', default: 'smart-agro-phase1-db-1' }, database: { type: 'string', default: 'postgres' }, target: { type: 'string' } } })
     const [command, input] = positionals
-    if (positionals.length > 2 || !['backup','verify','restore'].includes(command) || (command !== 'backup' && !input)) throw new Error('Usage: node scripts/database-backup.mjs backup|verify|restore [archive] [--container name] [--database source] [--target new_database]')
-    const path = input ?? `.tmp/backups/${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0,8)}.dump`
-    const result = command === 'backup' ? await backup(path, values.container, values.database) : command === 'verify' ? await verify(path, values.container) : await restore(path, values.target, values.container)
-    console.log(JSON.stringify(command === 'restore' ? result : { archive: relative(root, result.path), bytes: result.manifest.bytes, sha256: result.manifest.sha256 }))
+    if (command === 'compare' && positionals.length === 1) {
+      console.log(JSON.stringify(await compareRestore(values.database, values.target, values.container)))
+    } else {
+      if (positionals.length > 2 || !['backup','verify','restore'].includes(command) || (command !== 'backup' && !input)) throw new Error('Usage: node scripts/database-backup.mjs backup|verify|restore|compare [archive] [--container name] [--database source] [--target new_database]')
+      const path = input ?? `.tmp/backups/${new Date().toISOString().replace(/[:.]/g, '-')}-${randomUUID().slice(0,8)}.dump`
+      const result = command === 'backup' ? await backup(path, values.container, values.database) : command === 'verify' ? await verify(path, values.container) : await restore(path, values.target, values.container)
+      console.log(JSON.stringify(command === 'restore' ? result : { archive: relative(root, result.path), bytes: result.manifest.bytes, sha256: result.manifest.sha256 }))
+    }
   } catch (error) { console.error(error.message); process.exitCode = 1 }
 }

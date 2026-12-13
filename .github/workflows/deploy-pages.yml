@@ -28,7 +28,10 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
+      - run: node scripts/verify-npm-lock.ts
       - run: npm ci --cache .cache/npm
+      - name: Require offline security checks before publishing
+        run: node scripts/security-release.mjs
       - run: npm run build:cloud
       - name: Check that this is still the latest main commit
         env:

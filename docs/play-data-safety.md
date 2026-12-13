@@ -1,13 +1,14 @@
-# Persiapan Data safety Android
+# Data safety untuk Tane Android
 
-Draf 23 November 2026 untuk paket `id.smartagro.app`. Pengelola perlu memeriksa APK rilis, konfigurasi penyedia, kontak privasi aktif, retensi log dan cadangan, serta menjawab formulir Play Console sebelum publikasi. Halaman kebijakan ada di `public/privasi.html`. URL penghapusan akun adalah `/#hapus-akun` pada domain aplikasi.
+Draf untuk paket `id.smartagro.app`. Pengelola perlu memeriksa APK rilis, konfigurasi penyedia, kontak privasi aktif, retensi log dan cadangan, serta menjawab formulir Play Console sebelum publikasi. Halaman kebijakan ada di `public/privasi.html`. URL penghapusan akun adalah `/#hapus-akun` pada domain aplikasi.
 
 | Data/alur | Tujuan dan pilihan pengguna | Penerima atau penyimpanan |
 | --- | --- | --- |
 | Email, ID akun, identitas Google, nama tampilan, foto | Login dan profil. Nama/foto dapat diubah, foto opsional | Supabase Auth dan basis data, Google saat login Google |
 | Nomor perangkat/produk, kepemilikan, bacaan dan energi | Registrasi dan pemantauan alat | Backend Tane (proyek Supabase `smart-agro`) |
 | Nama lokasi, koordinat kebun | Penataan kebun dan cuaca ketika lokasi diberikan | Server kebun, Open-Meteo menerima koordinat dibulatkan |
-| Jurnal, pertanyaan, siklus, data yang dibagikan | Riwayat, penjelasan dan berbagi atas tindakan pengguna | Backend, komunitas bila dibagikan, penyedia model bila diaktifkan |
+| Jurnal, siklus, data yang dibagikan | Riwayat dan berbagi atas tindakan pengguna | Backend, komunitas bila dibagikan |
+| Pertanyaan perawatan dan penilaian sensor | Penjelasan satu unit atas permintaan pemilik | Backend menyimpan bukti. Penyedia AI menerima topik tetap, aturan dan maksimal enam bacaan bila diaktifkan. |
 | Log akses dan peristiwa keamanan, sesi/MFA | Autentikasi, pencegahan penyalahgunaan, audit | Auth, log layanan, sesi terenkripsi di HP |
 | Email dan rincian peringatan | Peringatan perawatan atas persetujuan pemilik | Relay SMTP saat email aktif |
 | IP dan metadata permintaan layanan eksternal | Pemeriksaan versi, layanan Google yang dipilih | GitHub Releases, Google/Play Services sesuai fitur |

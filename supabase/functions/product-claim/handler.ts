@@ -42,14 +42,14 @@ export function createProductClaimHandler(config: Config) {
       if (typeof body.nonce_id !== 'string' || !uuid.test(body.nonce_id) || typeof body.sealed_code !== 'string' || !body.sealed_code.trim() || body.sealed_code.length > 256 || typeof body.signature !== 'string' || body.signature.length !== 88 || !isCanonicalBase64(body.signature, 64)) throw new Error('Invalid fields')
     } catch { return reply(400, { ok: false, code: 'invalid_request', message: 'Invalid activation request.' }) }
     try {
-      const auth = await fetch(`${base.origin}/auth/v1/user`, { headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
+      const auth = await fetch(`${base.origin}/auth/v1/user`, { redirect: 'error', headers: { 'x-request-id': requestId, Authorization: authorization, apikey: config.serviceKey }, signal: AbortSignal.timeout(10000) })
       if (!auth.ok) return reply(401, { ok: false, code: 'unauthorized', message: 'Session invalid or expired.' })
       const user: Json = await auth.json()
       // Decode only AFTER Auth validates the exact bearer token; unverified claims never grant access.
       const payload: Json = JSON.parse(atob(authorization.slice(7).split('.')[1].replace(/-/g, '+').replace(/_/g, '/')))
       if (typeof user.id !== 'string' || !uuid.test(user.id) || payload.sub !== user.id || typeof payload.session_id !== 'string' || !uuid.test(payload.session_id) || user.is_anonymous === true) return reply(401, { ok: false, code: 'invalid_session', message: 'Authenticated account session required.' })
       const rpc = async (name: string, args: Json): Promise<Json> => {
-        const result = await fetch(`${base.origin}/rest/v1/rpc/${name}`, { method: 'POST', headers: {
+        const result = await fetch(`${base.origin}/rest/v1/rpc/${name}`, { redirect: 'error', method: 'POST', headers: {
           'x-request-id': requestId,
           Authorization: `Bearer ${config.serviceKey}`, apikey: config.serviceKey, 'Content-Type': 'application/json',
         }, body: JSON.stringify(args), signal: AbortSignal.timeout(10000) })

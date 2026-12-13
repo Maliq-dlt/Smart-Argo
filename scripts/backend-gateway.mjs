@@ -1,6 +1,7 @@
+import { createTrafficGuard, createWorkLimiter } from './gateway-traffic.mjs'
 import { createServer } from 'node:http'
 import { createHistoryExportHandler } from '../supabase/functions/history-export/handler.ts'
-import { canonicalRequestId, logHttpRequest } from '../supabase/functions/_shared/observability.ts'
+import { canonicalRequestId, createSecurityMonitor, logHttpRequest } from '../supabase/functions/_shared/observability.ts'
 import { readFile, realpath, stat } from 'node:fs/promises'
 import { resolve, sep, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -14,9 +15,12 @@ import { createAlertDispatchHandler } from '../supabase/functions/alert-dispatch
 import { admitVia, createWeatherForecastHandler } from '../supabase/functions/weather-forecast/handler.ts'
 import { explainerFromEnv } from '../src/lib/aiExplanation.ts'
 
-export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:54324', restUrl='http://127.0.0.1:54325', host='127.0.0.1', extraOrigins=[], staticRoot='', port=54321, log=console.log, alertEnv=name=>process.env[name], explainer=explainerFromEnv(name => process.env[name]), issuerKeys=issuerKeysFrom(process.env.ISSUER_PUBLIC_KEYS)}) {
+export function startGateway({development=false, workLimits, settings, appOrigin, authUrl='http://127.0.0.1:54324', restUrl='http://127.0.0.1:54325', host='127.0.0.1', extraOrigins=[], staticRoot='', port=54321, log=console.log, alertEnv=name=>process.env[name], explainer=explainerFromEnv(name => process.env[name]), issuerKeys=issuerKeysFrom(process.env.ISSUER_PUBLIC_KEYS)}) {
   const config = {url:'http://127.0.0.1:54321', serviceKey:settings.service, appOrigin}
   const handlers = {'/functions/v1/alert-dispatch':createAlertDispatchHandler({...config, env:alertEnv}), '/functions/v1/history-export':createHistoryExportHandler(config), '/functions/v1/product-claim':createProductClaimHandler(config), '/functions/v1/product-provision':createProductProvisionHandler({...config, issuerKeys}), '/functions/v1/mfa-recovery':createMfaRecoveryHandler(config), '/functions/v1/telemetry-ingest':createTelemetryIngestHandler(config), '/functions/v1/unit-explanation':createUnitExplanationHandler({...config, explainer}), '/functions/v1/energy-ingest':createEnergyIngestHandler(config), '/functions/v1/weather-forecast':createWeatherForecastHandler({appOrigin, admit:admitVia(config.url, settings.anon)})}
+  const admit = createTrafficGuard({ development: development === true && host === '127.0.0.1' })
+  const acquire = createWorkLimiter(workLimits)
+  const monitor = createSecurityMonitor()
   const allowedOrigins = new Set([appOrigin, ...extraOrigins])
   const server = createServer(async (req,res) => {
     const started = performance.now(), requestId = canonicalRequestId(req.headers['x-request-id'])
@@ -25,8 +29,9 @@ export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:543
       if (logged) return
       logged = true
       const outcome = !res.writableFinished ? 'aborted' : failed ? 'error' : 'completed'
-      logHttpRequest({entryPoint:'gateway', operation, requestId, method:req.method || 'OTHER', status:res.writableFinished ? res.statusCode : null, durationMs:performance.now()-started, outcome}, log)
+      logHttpRequest({entryPoint:'gateway', operation, requestId, method:req.method || 'OTHER', status:res.writableFinished ? res.statusCode : null, durationMs:performance.now()-started, outcome}, log, monitor)
     }
+    let release
     res.once('finish',completed)
     res.once('close',completed)
     res.setHeader('x-request-id',requestId)
@@ -43,6 +48,20 @@ export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:543
       res.setHeader('Access-Control-Allow-Methods','GET,POST,PUT,DELETE,OPTIONS') // PUT: Auth user metadata ("Siapkan pot")
       res.setHeader('Access-Control-Expose-Headers','x-request-id,x-history-snapshot-as-of,x-history-row-count,retry-after')
       if (req.method === 'OPTIONS') {res.writeHead(204);res.end();return}
+      if (operation !== 'static') {
+        const retry = admit(req.socket.remoteAddress, req.method, path)
+        if (retry) {
+          res.writeHead(429, { 'Retry-After':String(retry), 'Content-Type':'application/json', Connection:'close' })
+          res.end(JSON.stringify({ok:false,code:'rate_limited',message:'Tunggu sebentar sebelum mencoba lagi.'}))
+          return
+        }
+        release = acquire(req.method, path)
+        if (!release) {
+          res.writeHead(503, { 'Retry-After':'1', 'Content-Type':'application/json', Connection:'close' })
+          res.end(JSON.stringify({ok:false,code:'capacity_busy',message:'Layanan sedang sibuk. Coba lagi sebentar.'}))
+          return
+        }
+      }
       if (req.method === 'GET' && path === '/health') {
         const checks = await Promise.all([fetch(authUrl+'/health',{headers:{'x-request-id':requestId},signal:AbortSignal.timeout(3000)}), fetch(restUrl+'/',{headers:{'x-request-id':requestId},signal:AbortSignal.timeout(3000)})])
         const ready = checks.every(response => response.ok)
@@ -93,8 +112,13 @@ export function startGateway({settings, appOrigin, authUrl='http://127.0.0.1:543
       failed = true
       if (res.headersSent) res.destroy()
       else {res.writeHead(503);res.end(JSON.stringify({message:'Local backend unavailable'}))}
+    } finally {
+      // A client disconnect is not proof that upstream work has finished.
+      release?.()
     }
   })
+  server.maxConnections=256
+  server.maxRequestsPerSocket=256
   server.requestTimeout=15000
   server.headersTimeout=10000
   server.listen(port,host,()=>{try {log(JSON.stringify({event:'gateway_ready',entryPoint:'gateway',port:server.address().port}))} catch { /* Logging is best effort. */ }})

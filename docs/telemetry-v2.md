@@ -1,6 +1,6 @@
-# Signed device telemetry v2
+# Tane signed device telemetry v2
 
-This is the authenticated HTTPS ingestion path. The v1 browser file preview and synthetic simulator remain separate. Locally verified with software Ed25519 keys, PostgreSQL, real Supabase Auth and PostgREST; no physical device or hosted deployment is verified.
+This is the authenticated HTTPS ingestion path. The [legacy v1 JSON format](telemetry-v1.md) and practice data stay separate from authenticated readings. Locally verified with software Ed25519 keys, PostgreSQL, real Supabase Auth and PostgREST; no physical device or hosted deployment is verified.
 
 ## Request
 
