@@ -76,18 +76,35 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.chrisbanes.haze.HazeInputScale
+import dev.chrisbanes.haze.HazeProgressive
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlin.math.min
+import kotlin.math.max
+import kotlin.math.sin
+import kotlin.math.abs
+import kotlin.math.PI
+import androidx.compose.ui.draw.drawWithContent
 
 /* Smart Agro's Apple-style kit. Navigation and controls keep iOS sizes, placement and behavior; identity lives in the
  * Sage palette, Fraunces titles and the plant content (HIG branding: restyled components keep familiar behavior). */
 
 /** Room the floating tab bar takes at the bottom, so lists can scroll their last row above it. */
 val LocalBottomClearance = staticCompositionLocalOf { 0.dp }
+/** At large type the list has a shorter viewport instead of scrolling through the mascot. */
+internal val LocalReadingInset = staticCompositionLocalOf { 0.dp }
+internal val LocalIslandVisible = staticCompositionLocalOf { false }
 /** Set by a screen whose top is an image (the plant stage) so the shell draws light status bar icons over it. */
 val LocalStatusOverMedia = staticCompositionLocalOf<MutableState<Boolean>> { mutableStateOf(false) }
 /** The shell's blur source; bars sample the content behind them. Null in tests and previews: bars fall back to a tint. */
@@ -97,10 +114,44 @@ private fun glass(p: Palette) = HazeStyle(backgroundColor = p.canvas, tints = li
 private fun Modifier.glassOver(state: HazeState?, p: Palette): Modifier =
     // Half-resolution input: a 24 dp frost looks the same, and the GPU blurs a quarter of the pixels each frame.
     if (state == null) background(p.bar.copy(alpha = .96f)) else hazeEffect(state, glass(p)) { inputScale = HazeInputScale.Fixed(.5f) }
+/**
+ * iOS 26's soft scroll edge: the frost and its tint fade out toward the bottom, reaching [below] past the bar so the
+ * inline title still has frost behind it, and no line cuts the content.
+ */
+private fun Modifier.edgeGlass(state: HazeState?, p: Palette, below: Dp): Modifier = layout { measurable, constraints ->
+    val extra = below.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minHeight = constraints.maxHeight + extra, maxHeight = constraints.maxHeight + extra))
+    layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
+}.then(
+    // Progressive Haze also needs a shader-capable renderer. Match the existing glass fallback.
+    if (state == null || !liquidGlassSupported) Modifier.background(Brush.verticalGradient(listOf(p.bar.copy(alpha = .96f), p.bar.copy(alpha = .8f), p.bar.copy(alpha = 0f))))
+    // preferPerformance: one masked blur on Android 12-13 instead of several stacked ones.
+    else Modifier.hazeEffect(state, glass(p)) {
+        inputScale = HazeInputScale.Fixed(.5f)
+        progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f, preferPerformance = true)
+    }
+)
+
+/** True inside a navigation bar that floats its buttons as glass (TitledScreen, Detail over the stage). */
+val LocalBarGlass = staticCompositionLocalOf { false }
+
 /** A control floating over media: the bar tint is drawn under the blur too, because the plant stage is not a blur source
  *  of the shell and the effect alone would leave the green label on the dark green sky. */
 private fun Modifier.floatingGlass(state: HazeState?, p: Palette, shape: androidx.compose.ui.graphics.Shape): Modifier =
     background(p.bar, shape).glassOver(state, p).border(.75.dp, p.barEdge, shape)
+
+/**
+ * The surface of a bar button floating over content. Where the screen offers what lies under it (LocalFloatingBackdrop:
+ * Detail's sky, plant and list) it is lensed Liquid Glass that bends that scene and swells softly under a finger
+ * (Liquid Glass UI's GlassButton, MIT); everywhere else, and before Android 12, the frosted Haze capsule.
+ */
+@Composable private fun Modifier.floatingSurface(shape: androidx.compose.ui.graphics.Shape, pressed: Boolean, haze: HazeState?): Modifier {
+    val p = palette
+    val backdrop = LocalFloatingBackdrop.current ?: return clip(shape).floatingGlass(haze, p, shape)
+    val still = LocalReducedMotion.current
+    val swell = animateFloatAsState(if (pressed && !still) 1f else 0f, Motion.liquid(), label = "Kaca tombol")
+    return liquidCapsule(backdrop, p, shadow = 10.dp) { swell.value }
+}
 
 /** Text that grows with the system size up to [cap]; for bar labels that cannot reflow, like iOS (HIG large content). */
 @Composable internal fun capped(size: Int, cap: Float = 1.35f) = with(LocalDensity.current) { (size * min(fontScale, cap) / fontScale).sp }
@@ -136,15 +187,27 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val progress = titleAlpha
     Box(modifier.fillMaxWidth()) {
         // No glass while nothing is under the bar: a transparent layer would still blur every frame.
-        if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.glassOver(haze, p)
-            .drawBehind { drawLine(p.separator, Offset(0f, size.height), Offset(size.width, size.height), 1f) })
-        Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            if (progress > .01f) Text(title, Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp).graphicsLayer { alpha = progress },
-                style = T.headline.copy(fontSize = capped(17)), color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.edgeGlass(haze, p, 24.dp))
+        val island = LocalIslandVisible.current
+        val safe = if (island) Modifier.padding(top = islandSafeTop()) else Modifier.statusBarsPadding()
+        Box(Modifier.fillMaxWidth().then(safe).heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+            // Keep the inline title below the capsule, including when the large title scrolls away.
+            if (progress > .01f) {
+                val titleSpace = if (island) Modifier.padding(horizontal = 100.dp).padding(top = IslandLabelTop)
+                    else Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp)
+                Text(title, titleSpace.graphicsLayer { alpha = progress },
+                    style = if (island) T.headline.copy(fontSize = capped(15), lineHeight = capped(20))
+                        else T.headline.copy(fontSize = capped(17)),
+                    color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                if (back != null && onBack != null) BackButton(back, onBack, floating)
-                Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
+                // A long back label must never extend underneath the island's touch target.
+                val side = if (island) Modifier.weight(1f) else Modifier
+                Box(side) { if (back != null && onBack != null) BackButton(back, onBack, floating) }
+                Spacer(if (island) Modifier.width(IslandWidth + 4.dp) else Modifier.weight(1f))
+                CompositionLocalProvider(LocalBarGlass provides floating) {
+                    Row(side, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
+                }
             }
         }
     }
@@ -160,11 +223,12 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val pressed by source.collectIsPressedAsState()
     val haze = LocalShellHaze.current
     val roomy = LocalDensity.current.fontScale <= 1.6f
-    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).clickable(source, null, role = Role.Button, onClick = onClick)
-        .graphicsLayer { alpha = if (pressed) .45f else 1f }.semantics(mergeDescendants = true) { contentDescription = "Kembali ke $label" },
+    val lensed = floating && LocalFloatingBackdrop.current != null
+    Row(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClick = onClick)
+        .graphicsLayer { alpha = if (pressed && !lensed) .45f else 1f }.semantics(mergeDescendants = true) { contentDescription = "Kembali ke $label" },
         verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.padding(start = 4.dp).heightIn(min = 36.dp).clip(RoundedCornerShape(50))
-            .then(if (floating) Modifier.floatingGlass(haze, p, RoundedCornerShape(50)) else Modifier)
+        Row(Modifier.padding(start = 4.dp).heightIn(min = 36.dp)
+            .then(if (floating) Modifier.floatingSurface(RoundedCornerShape(50), pressed, haze) else Modifier.clip(RoundedCornerShape(50)))
             .padding(start = 4.dp, end = if (roomy) 12.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon(PhosphorPaths.CaretLeftBold), null, Modifier.padding(start = 2.dp).size(22.dp), tint = p.tint)
             if (roomy) Text(label, style = T.body.copy(fontSize = capped(17)), color = p.tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -173,15 +237,16 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
 }
 
 /** A round toolbar button (icon only) with a spoken label and a 48 dp target. */
-@Composable fun BarButton(path: String, label: String, onClick: () -> Unit, enabled: Boolean = true, floating: Boolean = false) {
+@Composable fun BarButton(path: String, label: String, onClick: () -> Unit, enabled: Boolean = true, floating: Boolean = LocalBarGlass.current) {
     val p = palette
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val haze = LocalShellHaze.current
-    Box(Modifier.size(48.dp).clip(CircleShape).clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
+    val lensed = floating && LocalFloatingBackdrop.current != null
+    Box(Modifier.size(48.dp).clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(if (floating) 38.dp else 34.dp).clip(CircleShape).then(if (floating) Modifier.floatingGlass(haze, p, CircleShape) else Modifier)
-            .background(if (pressed) p.separator else if (floating) Color.Transparent else p.fill), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(if (floating) 38.dp else 34.dp).then(if (floating) Modifier.floatingSurface(CircleShape, pressed, haze) else Modifier.clip(CircleShape))
+            .background(if (pressed && !lensed) p.separator else if (floating) Color.Transparent else p.fill, CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon(path), null, Modifier.size(19.dp), tint = if (enabled) p.tint else p.tertiary)
         }
     }
@@ -205,9 +270,11 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     } }
     val titleIn = ((scroll - .48f) / .52f).coerceIn(0f, 1f)
     val glassIn = (scroll * 2f).coerceAtMost(1f)
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val top = if (LocalIslandVisible.current) islandSafeTop() else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    // The list is also what the bar's glass buttons bend (Android 13+), as on iOS 26 where bar buttons are glass.
+    val under = rememberShellBackdrop(p.canvas)
     Box(modifier.fillMaxSize().background(p.canvas)) {
-        LazyColumn(Modifier.fillMaxSize().hazeSource(haze), state = state,
+        LazyColumn(Modifier.fillMaxSize().padding(bottom = LocalReadingInset.current).backdropSource(under).hazeSource(haze), state = state,
             contentPadding = PaddingValues(top = top + 52.dp, bottom = LocalBottomClearance.current + 24.dp)) {
             if (large) item(key = "large-title") {
                 Column(Modifier.fillMaxWidth().onSizeChanged { titleHeight = it.height }.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp)) {
@@ -225,7 +292,9 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
             content()
         }
         // The glass follows any scroll; the inline title waits until the large title has gone.
-        NavBar(title, glassIn, Modifier.align(Alignment.TopCenter), titleIn, back, onBack, haze, actions = actions)
+        CompositionLocalProvider(LocalFloatingBackdrop provides under) {
+            NavBar(title, glassIn, Modifier.align(Alignment.TopCenter), titleIn, back, onBack, haze, floating = true, actions = actions)
+        }
     }
 }
 
@@ -238,7 +307,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
  * damped springs, so neither passes its place. Filled active icons, tick haptics; with reduced motion the lens jumps.
  */
 @Composable fun GlassTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
-                            onAdd: (() -> Unit)? = null) {
+                            onAdd: ((site: Boolean) -> Unit)? = null) {
     val p = palette
     val haptics = rememberHaptics()
     val shape = RoundedCornerShape(50)
@@ -256,17 +325,37 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val lensTop = if (p.dark) p.tint.copy(alpha = .24f) else Color.White.copy(alpha = .82f)
     val lensBottom = if (p.dark) p.tint.copy(alpha = .11f) else p.soft.copy(alpha = .62f)
     val lensRim = if (p.dark) Color.White.copy(alpha = .18f) else Color.White.copy(alpha = .92f)
+    // Liquid Glass (LiquidGlass.kt) where the shell offers a backdrop; the frosted Haze capsule everywhere else.
+    val backdrop = LocalShellBackdrop.current
+    val tabsBackdrop = if (backdrop != null) rememberLayerBackdrop() else null
+    // A finger on the bar: the glass swells a little and the selection turns into a lens over the icons.
+    val press = remember { Animatable(0f) }
+    var down by remember { mutableStateOf(false) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    LaunchedEffect(down, still) {
+        if (down && backdrop != null) UiSounds.play(context, UiSounds.Cue.Press) // the lens appearing has its own small sound
+        if (still) press.snapTo(0f) else press.animateTo(if (down) 1f else 0f, spring(1f, if (down) 700f else 420f))
+    }
+    val haze = LocalShellHaze.current
+    fun Modifier.glassChrome(): Modifier =
+        if (backdrop != null) liquidCapsule(backdrop, p) { press.value }.clip(shape).background(Brush.verticalGradient(barSheen))
+        else shadow(22.dp, shape, ambientColor = p.shadow, spotColor = p.shadow).clip(shape).glassOver(haze, p)
+            .background(Brush.verticalGradient(barSheen)).border(.75.dp, rim, shape)
+    val last = items.size.toFloat()
     // The capsule, and with [onAdd] a round glass + beside it: the one action that belongs to no tab sits apart.
     Row(modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).widthIn(max = 440.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Row(Modifier.weight(1f)
-        .shadow(22.dp, shape, ambientColor = p.shadow, spotColor = p.shadow).clip(shape).glassOver(LocalShellHaze.current, p)
-        .background(Brush.verticalGradient(barSheen))
-        .border(.75.dp, rim, shape).padding(4.dp)
+    Box(Modifier.weight(1f).glassChrome()
+        // Watches the finger without taking it: the tabs below still get the tap.
+        .pointerInput(Unit) { awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); down = true
+            waitForUpOrCancellation(PointerEventPass.Initial); down = false
+        } }
+        .padding(4.dp)) {
+    Row(Modifier.fillMaxWidth().backdropSource(tabsBackdrop)
         .drawBehind {
             val w = size.width / items.size
-            val last = items.size.toFloat()
-            val left = w * start.value.coerceIn(0f, last - 1f)
+                val left = w * start.value.coerceIn(0f, last - 1f)
             val width = w * end.value.coerceIn(1f, last) - left
             val cr = CornerRadius(size.height / 2)
             drawRoundRect(Brush.verticalGradient(listOf(lensTop, lensBottom)), Offset(left, 0f), Size(width, size.height), cr)
@@ -286,10 +375,38 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
             }
         }
     }
-    if (onAdd != null) Box(Modifier.size(62.dp).shadow(22.dp, shape, ambientColor = p.shadow, spotColor = p.shadow).clip(shape)
-        .glassOver(LocalShellHaze.current, p).background(Brush.verticalGradient(barSheen)).border(.75.dp, rim, shape)
-        .clickable(role = Role.Button) { haptics.tick(); onAdd() }, contentAlignment = Alignment.Center) {
-        Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
+    // The lens rides the same two edges as the pill, drawn above the tabs so it can bend them; it takes no touches.
+    if (tabsBackdrop != null) Box(Modifier.matchParentSize()) {
+        Box(Modifier.layout { measurable, constraints ->
+            val w = constraints.maxWidth / last
+            val left = w * start.value.coerceIn(0f, last - 1f)
+            val width = (w * end.value.coerceIn(1f, last) - left).roundToInt().coerceAtLeast(1)
+            val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
+            layout(width, constraints.maxHeight) { placeable.place(left.roundToInt(), 0) }
+        }.tabLens(tabsBackdrop, p) {
+            // Also while gliding to a new tab (Liquid Glass UI's GlassTabs): the lens magnifies each icon it passes.
+            val travel = (abs(start.value - selected) + abs(end.value - (selected + 1))) * 1.5f
+            max(press.value, travel).coerceIn(0f, 1f)
+        })
+    }
+    }
+    if (onAdd != null) {
+        var expanded by remember { mutableStateOf(false) }
+        TanePopup("Tambah", expanded, { expanded = false }, Opening.Grow, end = true, trigger = {
+            Box(Modifier.size(62.dp).glassChrome().clickable(role = Role.Button) {
+                haptics.tick()
+                expanded = true
+            }, contentAlignment = Alignment.Center) {
+                Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
+            }
+        }) { progress ->
+            Column(Modifier.verticalScroll(rememberScrollState()).graphicsLayer { alpha = progress() }) {
+                Cell("Siapkan pot", subtitle = "Lokasi atau zona baru untuk tanaman", glyph = PhosphorPaths.Plant,
+                    onClick = { if (expanded) { expanded = false; onAdd(true) } })
+                Cell("Pasang perangkat", subtitle = "Hubungkan pot Tane dengan kode QR", glyph = PhosphorPaths.QrCode,
+                    onClick = { if (expanded) { expanded = false; onAdd(false) } })
+            }
+        }
     }
     }
 }
@@ -368,51 +485,101 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
                            subtitle: String? = null, glyph: String? = null, glyphColor: Color = palette.tint, enabled: Boolean = true) {
     val p = palette
     val haptics = rememberHaptics()
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, enabled = enabled, role = Role.Switch) { haptics.tick(); onChange(it) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, source, androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Switch) { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onChange(it) }
         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         glyph?.let { Glyph(it, glyphColor) }
         Column(Modifier.weight(1f)) {
             Text(title, style = T.body, color = if (enabled) p.ink else p.tertiary)
             subtitle?.let { Text(it, style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 2.dp)) }
         }
-        AgroSwitch(checked)
+        AgroSwitch(checked, pressed = pressed && enabled)
     }
 }
 
-/** The iOS switch (51 x 31): track fills with the tint, the knob travels on a snappy spring. Visual only; the row toggles. */
-@Composable fun AgroSwitch(checked: Boolean, modifier: Modifier = Modifier) {
+/**
+ * The iOS 26 switch (51 x 31), after Liquid Glass UI's Switch (MIT): the track fills with the tint; while the row is
+ * held or the knob is crossing, the knob swells into a wide capsule of clear glass that bends the track's colour,
+ * then settles white. Before Android 13 and in tests the knob makes the same swell in white. Every moving value is
+ * read in layout or draw, so a toggle never recomposes. Visual only; the row toggles.
+ */
+@Composable fun AgroSwitch(checked: Boolean, modifier: Modifier = Modifier, pressed: Boolean = false) {
     val p = palette
-    val at by animateFloatAsState(if (checked) 1f else 0f, Springs.snappy(), label = "Sakelar")
-    Canvas(modifier.size(51.dp, 31.dp)) {
-        drawRoundRect(lerp(p.separator, p.tint, at), cornerRadius = CornerRadius(size.height / 2))
-        val r = 13.5.dp.toPx()
-        val x = (2.dp.toPx() + r) + (size.width - 4.dp.toPx() - 2 * r) * at
-        drawCircle(Color.Black.copy(alpha = .14f), r + 1f, Offset(x, center.y + 1.5f))
-        drawCircle(Color.White, r, Offset(x, center.y))
+    val still = LocalReducedMotion.current
+    val at = animateFloatAsState(if (checked) 1f else 0f, if (still) snap() else Motion.liquid(), label = "Sakelar")
+    val hold = animateFloatAsState(if (pressed && !still) 1f else 0f, Motion.liquid(), label = "Sakelar ditahan")
+    // Glass while held or between the ends: sin(pi x) is 0 at either end and 1 halfway.
+    val glass = { max(hold.value, sin(PI.toFloat() * at.value.coerceIn(0f, 1f))).coerceIn(0f, 1f) }
+    val track = if (liquidGlassSupported) rememberLayerBackdrop() else null
+    val knob = RoundedCornerShape(50)
+    Box(modifier.size(51.dp, 31.dp)) {
+        Canvas(Modifier.matchParentSize().backdropSource(track)) {
+            drawRoundRect(lerp(p.separator, p.tint, at.value.coerceIn(0f, 1f)), cornerRadius = CornerRadius(size.height / 2))
+        }
+        Box(Modifier.layout { measurable, constraints ->
+            val r = 13.5.dp.toPx()
+            val g = glass()
+            val w = (2 * r * (1f + .55f * g)).roundToInt()
+            val h = (2 * r * (1f + .1f * g)).roundToInt()
+            val x = 2.dp.toPx() + r + (constraints.maxWidth - 4.dp.toPx() - 2 * r) * at.value
+            val placeable = measurable.measure(Constraints.fixed(w, h))
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((x - w / 2f).roundToInt(), ((constraints.maxHeight - h) / 2f).roundToInt()) }
+        }.then(if (track != null) Modifier.knobGlass(track, p, glass) else Modifier.shadow(2.dp, knob).background(Color.White, knob)))
     }
 }
 
 // ---------------------------------------------------------------- Controls
 
-/** The segmented control: a raised thumb that slides on a snappy spring; each segment is a radio button for TalkBack. */
+/**
+ * The segmented control, after Liquid Glass UI's GlassTabs and button group (MIT): one body of glass whose raised
+ * thumb glides to the chosen segment; while it travels, or a finger rests on the control, a clear lens rides the thumb
+ * and magnifies the labels it passes. Moving values are read in layout and draw only. Each segment is a radio button.
+ */
 @Composable fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = palette
     val haptics = rememberHaptics()
-    val at by animateFloatAsState(selected.toFloat(), Springs.snappy(), label = "Segmen")
-    Row(modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(p.bar).border(.75.dp, p.separator, RoundedCornerShape(13.dp)).padding(3.dp).drawBehind {
+    val still = LocalReducedMotion.current
+    val at = animateFloatAsState(selected.toFloat(), if (still) snap() else Motion.liquid(), label = "Segmen")
+    var down by remember { mutableStateOf(false) }
+    val hold = animateFloatAsState(if (down && !still) 1f else 0f, Motion.liquid(), label = "Segmen ditahan")
+    val glass = { max(hold.value, abs(at.value - selected) * 2f).coerceIn(0f, 1f) }
+    val labels = if (liquidGlassSupported) rememberLayerBackdrop() else null
+    val last = (options.size - 1).toFloat()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val frame = RoundedCornerShape(13.dp)
+    Box(modifier.fillMaxWidth().clip(frame).background(p.bar).border(.75.dp, p.separator, frame)
+        // Watches the finger without taking it: the segment below still gets the tap.
+        .pointerInput(Unit) { awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); down = true
+            waitForUpOrCancellation(PointerEventPass.Initial); down = false
+        } }
+        .padding(3.dp)) {
+    Row(Modifier.fillMaxWidth().backdropSource(labels).drawBehind {
         val w = size.width / options.size
-        drawRoundRect(p.shadow.copy(alpha = .18f), Offset(w * at, 1.5f), Size(w, size.height), CornerRadius(10.dp.toPx()))
-        drawRoundRect(if (p.dark) lerp(p.raised, Color.White, .16f) else p.raised, Offset(w * at, 0f), Size(w, size.height), CornerRadius(10.dp.toPx()))
+        val x = w * at.value.coerceIn(0f, last)
+        drawRoundRect(p.shadow.copy(alpha = .18f), Offset(x, 1.5f), Size(w, size.height), CornerRadius(10.dp.toPx()))
+        drawRoundRect(if (p.dark) lerp(p.raised, Color.White, .16f) else p.raised, Offset(x, 0f), Size(w, size.height), CornerRadius(10.dp.toPx()))
     }.selectableGroup()) {
         options.forEachIndexed { index, label ->
             val on = index == selected
             Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) {
-                if (!on) { haptics.tick(); onSelect(index) }
+                if (!on) { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onSelect(index) }
             }.padding(horizontal = 6.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
                 Text(label, style = T.subhead.copy(fontSize = capped(15, 1.3f), lineHeight = capped(18, 1.3f), fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
                     color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+    // The lens rides the thumb above the labels so it can bend them; it takes no touches.
+    if (labels != null) Box(Modifier.matchParentSize()) {
+        Box(Modifier.layout { measurable, constraints ->
+            val w = constraints.maxWidth / options.size.toFloat()
+            val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), constraints.maxHeight))
+            layout(placeable.width, constraints.maxHeight) { placeable.place((w * at.value.coerceIn(0f, last)).roundToInt(), 0) }
+        }.controlLens(labels, p, swell = .06f, glass = glass, shape = remember { com.kyant.shapes.RoundedRectangle(10.dp) }))
+    }
     }
 }
 
@@ -423,7 +590,10 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
     val haptics = rememberHaptics()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed) .97f else 1f, Springs.snappy(), label = "Tekan tombol")
+    // Liquid Glass UI's GlassButton (MIT): a pressed button swells and catches light instead of shrinking and dimming.
+    val still = LocalReducedMotion.current
+    val swell = animateFloatAsState(if (pressed && enabled && !busy && !still) 1f else 0f, Motion.liquid(), label = "Tekan tombol")
+    val sheen = Color.White.copy(alpha = if (p.dark) .10f else .16f)
     val accent = if (destructive) p.warn else p.tint
     val (bg, fg) = when {
         !enabled -> (if (kind == Kind.Plain) Color.Transparent else p.fill) to p.tertiary
@@ -432,8 +602,10 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
         kind == Kind.Raised -> p.raised to p.ink
         else -> Color.Transparent to accent
     }
-    Row(modifier.heightIn(min = if (kind == Kind.Plain) 44.dp else 52.dp).graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (pressed) .82f else 1f }
+    Row(modifier.heightIn(min = if (kind == Kind.Plain) 44.dp else 52.dp)
+        .graphicsLayer { val s = 1f + .03f * swell.value; scaleX = s; scaleY = s; alpha = if (still && pressed) .82f else 1f }
         .clip(RoundedCornerShape(50)).background(bg)
+        .drawWithContent { drawContent(); val k = swell.value; if (k > 0f) drawRect(Brush.verticalGradient(listOf(sheen.copy(alpha = sheen.alpha * k), Color.Transparent))) }
         .then(if (kind == Kind.Raised) Modifier.border(1.dp, p.separator, RoundedCornerShape(50)) else Modifier)
         .clickable(source, null, enabled = enabled && !busy, role = Role.Button) { haptics.press(); onClick() }
         .padding(horizontal = if (kind == Kind.Plain) 12.dp else 22.dp, vertical = 12.dp)

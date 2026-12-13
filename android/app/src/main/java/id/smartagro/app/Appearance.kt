@@ -7,6 +7,10 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -74,7 +78,17 @@ object Appearance {
     internal var capture: (suspend () -> ImageBitmap)? = null
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
+    /** Akun › Tampilan › "Kabar di sekitar kamera": the island (Island.kt) on or off. */
+    var island by mutableStateOf(true)
+        private set
+
+    fun setIsland(context: Context, on: Boolean) {
+        island = on
+        prefs(context).edit().putBoolean("island", on).apply()
+    }
+
     fun load(context: Context) {
+        island = prefs(context).getBoolean("island", true)
         choice = prefs(context).getInt("choice", 0).coerceIn(0, 2)
         syncSystemNightMode(context, choice)
     }
@@ -179,10 +193,18 @@ object Appearance {
                 // Three columns cannot reflow, so the label grows only to 130 % (as a tab bar label does).
                 Text(label, Modifier.padding(top = 10.dp), style = T.subhead.copy(fontSize = capped(15, 1.3f), lineHeight = capped(20, 1.3f)),
                     color = p.ink, maxLines = 1)
-                val fill by animateColorAsState(if (selected) p.tint else Color.Transparent, tween(240), label = "radio")
+                val still = LocalReducedMotion.current
+                val tick = animateFloatAsState(if (selected) 1f else 0f, if (still) snap() else Motion.element(), label = "Tema dipilih")
+                val fill by animateColorAsState(if (selected) p.tint else Color.Transparent, if (still) snap() else tween(240), label = "radio")
                 Box(Modifier.padding(top = 6.dp).size(22.dp).clip(CircleShape).background(fill)
                     .border(1.5.dp, if (selected) p.tint else p.tertiary, CircleShape), contentAlignment = Alignment.Center) {
-                    if (selected) Icon(icon(PhosphorPaths.CheckBold), null, Modifier.size(12.dp), tint = p.onTint)
+                    Icon(icon(PhosphorPaths.CheckBold), null, Modifier.size(13.dp).graphicsLayer {
+                        alpha = tick.value
+                        scaleX = .72f + .28f * tick.value
+                        scaleY = scaleX
+                    }, tint = p.onTint)
+                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = .28f), Color.Transparent, p.shadow.copy(alpha = .08f)))))
                 }
             }
         }

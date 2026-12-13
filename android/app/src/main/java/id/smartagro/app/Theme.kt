@@ -121,7 +121,7 @@ class Haptics(private val view: View) {
 }
 @Composable fun rememberHaptics(): Haptics { val view = LocalView.current; return remember(view) { Haptics(view) } }
 
-private val LocalPalette = staticCompositionLocalOf { LightPalette }
+internal val LocalPalette = staticCompositionLocalOf { LightPalette }
 val palette: Palette @Composable @ReadOnlyComposable get() = LocalPalette.current
 
 /** Phosphor path data as a vector; the tint comes from [androidx.compose.material3.Icon]. */
