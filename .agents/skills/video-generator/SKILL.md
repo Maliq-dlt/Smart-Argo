@@ -1,0 +1,46 @@
+---
+name: video-generator
+description: Plan music-led product ads and motion graphics from real reference clips. Compare candidate songs, check lyrics, measure tempo, prepare listening ranges, storyboard camera and SFX, and produce only after approval. Use for music selection, iklan, video generator, motion graphics, or a continuation of an approved cut. Skip ordinary UI animation, song identification alone, or video transcription alone.
+---
+
+# Video Generator
+
+Use the user's language. Read the current request and the most recent stop or approval first. Respect the active workspace's write boundaries. Never store credentials or upload local recordings to a third party for analysis without permission.
+
+## 1. Establish the brief
+
+- Distinguish a feature preview from an ad. For an ad, choose one tension, a payoff and one or two verified strengths. Start in the scene if it makes the reveal stronger. Use the actual product name and avoid promising actions the product cannot perform.
+- Confirm duration, format, audience, references and mood from context. For a short playful ad with no other duration, propose about 45 seconds and round to a musical phrase. Existing previews are context. Keep them intact.
+- When samples are supplied, inventory all clips. Use ffprobe for format, FPS and sample rate. Measure changes on every decoded frame, inspect visual samples and take closer looks at transitions. Distinguish numerical scans from frames inspected visually. Record timecodes for camera, choreography, type, sound, and moments of rest. Adapt the techniques to an original story.
+
+## 2. Music comes before production
+
+- Inspect every actual candidate with ffprobe. File extensions and song databases do not guarantee the codec, remix or BPM. Look up the lyrics of matching versions and their meaning. Compare duration, title, artist and line timestamps. Cite the source, identify uncertainty, summarize the themes and flag distracting words within the proposed range. Keep full lyrics out of deliverables.
+- Analyze music with a locally available HyperFrames CLI using `hyperframes beats <file> --json`. Store its JSON inside the allowed cache. If file mode is unavailable, use an isolated workspace-local CLI or a spectral onset tracker. Verify BPM by comparing repeating attacks and phrase boundaries. Test half-time, double-time and offbeat shifts. A missing beat grid is a result.
+- For a measured grid, use `python -B scripts/measure.py <song> --start <seconds> --bpm <bpm> --beats <count> --tracker <json> --out <new.csv>` relative to this skill. Requires NumPy and FFmpeg. Omit --tracker if unavailable. Use --phase in seconds for pickups and fractional --beats for offbeat boundaries. It reads one excerpt and reports beat frequency, energy, attack correlations and optional tracker offsets. A grid time and a nearby transient can differ. Correlation is evidence of repetition, never a listener preference score.
+- Include the chorus (reff) in every song shortlist excerpt. Mark its source time and offset in the edit. Preserve a build and the recognizable hook through its resolution. Design the decisive reaction or reveal for the first accented syllable of the chorus. Keep that vocal audible. Verify the phrase against both lyrics and waveform, including pickups. If the track has no chorus, disclose this and propose the closest musical payoff for approval.
+- Pick a section that opens and ends cleanly. For constant tempo use 60/BPM seconds per beat. For tempo changes use the measured timestamps directly. Compare repetition, vocal density, bass weight, contrast and space for dialogue and effects. Listen when supported and be explicit about any unverified auditory judgments.
+- Present A/B/C with source in/out, duration, a short reason per candidate, one recommendation and playable excerpts from supplied material when permitted. Keep raw excerpts distinct from a sound-design audition. Explain music licensing before publication. Keep private drafts local.
+
+## 3. Written storyboard and approval
+
+Write the scenario for the recommended excerpt. Include source time, film time, beat or bar, copy, focal action, camera path, secondary motion, transition and sound. Use fresh copy that works on mute. Keep the ad understandable without reading every detail. Provide a reason for every cut.
+
+**Stop here for approval of the song, exact excerpt and scenario.** Never generate frames, illustrations, scene code, animation, renders or production mixes during selection. Answer a request for advice without taking it as consent. If the user approves only part, keep working only within that part. A new track invalidates the old timing. An explicit approval already covering these choices is enough.
+
+## 4. After approval
+
+- Recheck the chosen source and anchor the timeline to its beat timestamps. Derive each video frame by rounding absolute time × FPS, never by adding a rounded frame interval. Use subdivisions for accents. Place the arrival of a camera move on the hit, starting the motion earlier.
+- Let foreground, subject and background move with different depths. Vary framing and direction for narrative reasons. Animate gaze, gestures, leaves, type and reaction beats. Keep readability during holds. Check unintentional stillness longer than roughly 0.3 seconds and avoid flashing. Use authorized brand assets, real app captures and original artwork where needed.
+- Find or design a fresh palette per section. Repeat a cue only for related actions inside the same section. Check license and record source IDs. Measure onset, peak and tail. For a sweep align the peak, for a click align its attack. Place audio at target time minus the chosen landmark after trimming. Keep music behind effects and speech. Preserve a clean music stem, automate short gain reductions, and test the combined result for clipping and masking.
+- Treat smoothness as the quality of acceleration, tracking and landing. Measure reference shot lengths and changes of idea separately from average pixel motion. Match musical subdivisions, including changes on one or two beats. Speed up transitions that linger and spend the recovered time on a new action or a new point of view. Keep readable holds where the message needs them.
+- Assign each motif a purpose before building it. A shape can guide the eye, change the scene, show cause and effect, or deliver a joke. Cut repeated explanations, aimless nods and filler objects. Verify that the opening reveals what the characters care about. Avoid repeating a calendar or feature demonstration after the point has landed.
+- Give a mascot a reason to move. If a prop is making the point, keep the body settled and let the eyes follow it. Remove repeated rocking, alternating lean and squash cycles from listening poses. Reserve bigger changes for a choice, collision, surprise or release.
+- Check the story on mute. Identify what the character wants, the mistake they almost make, the product cue that changes the decision and the outcome. Bring back an earlier image with a changed meaning in the closing shot.
+- At 60 fps, give the motion enough distinct poses to show intent. Animate the look toward a target, anticipation, travel, contact and delayed reaction. Let the next action or camera move begin before everything settles. Keep one focal point across transitions. Check the timing at normal speed, then inspect the frames around contacts. Preserve the music tempo and render each frame from the scene clock.
+- Compare the previous and revised cuts on the same timeline. Measure both quiet intervals and single-frame jumps at identical resolution. Inspect the flagged moments visually. Keep deliberate reading time and an unhurried final sound decay.
+- Balance mascots with motion design. If the brand uses mascots, give them a visible action, reaction and payoff. Trade repeated geometry for a change of silhouette, material, scale or perspective. Limit secondary objects to what directs attention to the next beat.
+- Choreograph camera travel, focus changes and zoom with the moving subject. Use real depth and short temporal motion blur on fast elements. Keep numbers and lettering sharp. On a product-data beat, a meter or a physical prop can carry a verified value and message. Label example data in the accompanying script. Do not invent product claims or present a reconstructed screen as a literal capture.
+- Map each intentional motion including camera changes to a sound cue. Group related micro-movements into one gesture and use existing musical accents where possible. Keep the chorus clear. Prefer short licensed recordings for physical impacts. Leave the final resonance room to fade after the music.
+- For an illustrated script, sample the exported film, include timing, copy, camera and sound per shot, and check each frame for mid-blinks, occlusion and cropped text. Export an image and a readable paginated copy.
+- Follow the installed production workflow appropriate to the approved brief. Check the actual exported file with ffprobe, full decode, frame inspection at transitions, sync offsets and loudness/true peak. Distinguish a measurement from a real listening test. Report file paths, checks, unresolved issues and publication rights. Never publish or overwrite earlier work without authorization.

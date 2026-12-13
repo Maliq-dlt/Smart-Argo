@@ -1,0 +1,4 @@
+interface:
+  display_name: "Video Generator"
+  short_description: "Pilih musik dan susun skenario sebelum produksi video"
+  default_prompt: "Gunakan $video-generator untuk memilih potongan musik, memetakan gerak dan SFX, lalu tunggu persetujuan skenario."
