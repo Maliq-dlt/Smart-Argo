@@ -84,7 +84,12 @@ public final class TaneAppModel: ObservableObject {
     internal let backend: TaneBackend?
     private var pendingJournal: [String: (kind: String, note: String, amount: Double?, observed: Date?, id: UUID, at: Date)] = [:]
     private var pendingCreation: [String: (profile: String, label: String, id: UUID)] = [:]
+    @Published private(set) var journalNext: [String: JournalCursor] = [:]
+    @Published private(set) var pagingJournal = Set<String>()
+    private var detailLoads: [String: Task<Void, Never>] = [:]
+    private var detailLoadedAt: [String: Date] = [:]
     private var journalSaving = Set<String>()
+    private var bubbleTask: Task<Void, Never>?
     private var undoTask: Task<Void, Never>?
 
     private var observations = Set<AnyCancellable>()
@@ -130,6 +135,26 @@ public final class TaneAppModel: ObservableObject {
 
     public var islandSummary: DynamicIslandSummary? {
         DynamicIslandSummary.project(from: snapshot, selectedUnitID: selectedUnitID)
+    }
+
+    /// The in-app Notch Island's lines, as on Android: the pot shown in the Live Activity is the pin.
+    public func islandNews(now: Date = Date()) -> [IslandNews] {
+        IslandFeed.items(snapshot: snapshot, journal: journalByUnit,
+                         pendingWatering: pendingUndoUnitID.map { ($0, now) },
+                         pinnedUnitID: liveActivity.activePotID, selectedUnitID: selectedUnitID, now: now)
+    }
+
+    public func islandHeld(now: Date = Date()) -> Set<String> {
+        IslandFeed.wateringHeld(snapshot: snapshot, journal: journalByUnit,
+                                pendingWatering: pendingUndoUnitID.map { ($0, now) }, now: now)
+    }
+
+    public func openPotFromIsland(_ id: String) {
+        TaneMotion.instant {
+            selectedTab = .today
+            selectedUnitID = id
+            deepLinkPotID = id
+        }
     }
 
     // MARK: - Lifecycle
@@ -256,7 +281,13 @@ public final class TaneAppModel: ObservableObject {
             do { revoked = try await backend.signOut() }
             catch { errorMessage = (error as? TaneError)?.userMessage ?? "Gagal keluar dari akun. Coba lagi."; return }
         }
+        await clearOwnerState(revoked: revoked)
+        TaneHaptics.tick()
+    }
+
+    private func clearOwnerState(revoked: Bool) async {
         await liveActivity.endAll()
+        bubbleTask?.cancel()
         undoTask?.cancel()
         pendingUndoUnitID = nil
         OverviewCache.clear()
@@ -268,7 +299,7 @@ public final class TaneAppModel: ObservableObject {
         availableProfiles = []
         recoveryCodeStatus = nil
         selectedTab = .today
-        noticeMessage = revoked ? nil : "Sesi di iPhone sudah ditutup. Server belum mengonfirmasi logout."
+        noticeMessage = revoked ? nil : "Anda sudah keluar dari iPhone ini. Tane sedang tidak tersambung, jadi akun di tempat lain akan keluar sendiri nanti."
         errorMessage = nil
         loginPlaySet = nil
         pendingJournal.removeAll()
@@ -276,6 +307,11 @@ public final class TaneAppModel: ObservableObject {
         profile = nil
         snapshot = DashboardSnapshot()
         histories = [:]
+        for job in detailLoads.values { job.cancel() }
+        detailLoads.removeAll()
+        detailLoadedAt.removeAll()
+        journalNext.removeAll()
+        pagingJournal.removeAll()
         journalByUnit = [:]
         avatarData = nil
         accountSecurity = nil
@@ -293,19 +329,20 @@ public final class TaneAppModel: ObservableObject {
         deepLinkPotID = nil
         nagiBubble = nil
         route = .welcome
-        TaneHaptics.tick()
     }
 
     internal func applyAccountState(_ state: AccountState, triggerCurtain: Bool) async {
         switch state {
         case .signedOut:
-            route = .welcome
+            await clearOwnerState(revoked: true)
         case .needsTOTP(let factorID):
+            await liveActivity.endAll()
             route = .mfa(factorID: factorID)
         case .signedIn:
             if let backend {
                 profile = await backend.currentProfile()
                 if let deletion = try? await backend.myAccountDeletion() {
+                    await liveActivity.endAll()
                     route = .deletionPending(deletion)
                     return
                 }
@@ -336,6 +373,14 @@ public final class TaneAppModel: ObservableObject {
     }
 
     // MARK: - Data Loading
+
+    private var lastReturnRefresh = Date()
+    /// Web, Android and this iPhone share one account: re-read the server when Tane returns, at most every 30 s.
+    public func refreshOnReturn() async {
+        guard !isDemo, !busy, profile != nil, Date().timeIntervalSince(lastReturnRefresh) >= 30 else { return }
+        lastReturnRefresh = Date()
+        await refreshDashboard()
+    }
 
     public func refreshDashboard() async {
         if isDemo {
@@ -379,16 +424,45 @@ public final class TaneAppModel: ObservableObject {
         }
     }
 
-    public func loadUnitDetails(unitID: String) async {
-        selectedUnitID = unitID
-        guard !isDemo, let backend, let owner = profile?.userID else { return }
+    public func loadUnitDetails(unitID: String, force: Bool = false) async {
+        guard !Task.isCancelled, !isDemo, let backend, let owner = profile?.userID else { return }
+        if let pending = detailLoads[unitID] { await pending.value; return }
+        if !force, let loaded = detailLoadedAt[unitID], Date().timeIntervalSince(loaded) < 60 { return }
+        // Share the request between Detail and Aktivitas, without changing the selected pot.
+        let job = Task { await self.fetchDetails(backend, unitID: unitID, owner: owner) }
+        detailLoads[unitID] = job
+        await job.value
+        if !job.isCancelled { detailLoads[unitID] = nil }
+    }
+
+    func loadOlderJournal(_ unitID: String) async {
+        guard let backend, let owner = profile?.userID, let cursor = journalNext[unitID],
+              pagingJournal.insert(unitID).inserted else { return }
+        defer { pagingJournal.remove(unitID) }
+        do {
+            let page = try await backend.carePage(unitID: unitID, before: cursor)
+            guard profile?.userID == owner, journalNext[unitID] == cursor else { return }
+            let known = Set((journalByUnit[unitID] ?? []).map(\.id))
+            journalByUnit[unitID, default: []].append(contentsOf: page.entries.filter { !known.contains($0.id) })
+            journalNext[unitID] = page.next
+        } catch {
+            if profile?.userID == owner { errorMessage = "Catatan lama belum termuat. Coba lagi." }
+        }
+    }
+
+    private func fetchDetails(_ backend: TaneBackend, unitID: String, owner: UUID) async {
         do {
             let history = try await backend.unitMeasurements(unitID: unitID)
             guard profile?.userID == owner, !Task.isCancelled else { return }
             histories[unitID] = history
-            let entries = try await backend.readCareJournal(unitID: unitID)
+            let initialIDs = Set((journalByUnit[unitID] ?? []).map(\.id))
+            let page = try await backend.carePage(unitID: unitID)
             guard profile?.userID == owner, !Task.isCancelled else { return }
-            journalByUnit[unitID] = entries
+            // A write can finish after the server captured this page. Keep it exactly once.
+            let received = Set(page.entries.map(\.id))
+            let added = (journalByUnit[unitID] ?? []).filter { !initialIDs.contains($0.id) && !received.contains($0.id) }
+            journalByUnit[unitID] = (added + page.entries).sorted { $0.observedAt > $1.observedAt }
+            journalNext[unitID] = page.next
             let outlook = try await backend.wateringOutlook(unitID: unitID)
             let rises = try await backend.unloggedRises(unitID: unitID)
             let health = try await backend.unitHealth(unitID: unitID)
@@ -396,6 +470,7 @@ public final class TaneAppModel: ObservableObject {
             outlookByUnit[unitID] = outlook
             risesByUnit[unitID] = rises
             healthByUnit[unitID] = health
+            detailLoadedAt[unitID] = Date()
         } catch {
             guard profile?.userID == owner, !Task.isCancelled else { return }
             errorMessage = (error as? TaneError)?.userMessage ?? "Sebagian data pot gagal dimuat."
@@ -429,7 +504,8 @@ public final class TaneAppModel: ObservableObject {
                         garden: snapshot.garden, products: snapshot.products, units: snapshot.units,
                         overviews: updatedOverviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
                         rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
-                        alertPreferences: snapshot.alertPreferences, demo: true, demoAdvice: snapshot.demoAdvice,
+                        alertPreferences: snapshot.alertPreferences, demo: true,
+                        demoAdvice: snapshot.demoAdvice.filter { $0.key != unitID },
                         demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
                     )
                 }
@@ -481,6 +557,7 @@ public final class TaneAppModel: ObservableObject {
             TaneHaptics.success()
             return true
         } catch {
+            guard profile?.userID == owner else { return false }
             errorMessage = (error as? TaneError)?.userMessage ?? "Catatan gagal disimpan."
             return false
         }
@@ -502,11 +579,27 @@ public final class TaneAppModel: ObservableObject {
         let species = unit.map { SpeciesCatalog.ofCrop($0.crop) }
         let ref = CareRules.liveReference(species: species, plant: care, demo: isDemo)
 
-        if !isDemo, let backend {
+        func local(_ text: String) -> MascotReply {
+            MascotReply(unitID: unitID, text: text, source: "local")
+        }
+        guard let topic = MascotTopic.question(question) else {
+            return local("Aku hanya membahas sensor, cuaca dan perawatan pot ini.")
+        }
+        if topic == "Cuaca?" {
+            if isDemo { return local("Cuaca latihan mengikuti contoh di tampilan pot.") }
+            guard let garden = snapshot.garden,
+                  let slot = garden.slots.first(where: { $0.unitID?.uuidString.lowercased() == unitID.lowercased() }),
+                  let location = garden.sites.first(where: { $0.id == slot.siteID })?.weatherLocation,
+                  let weather = await loadWeather(latitude: location.latitude, longitude: location.longitude)
+            else { return local("Cuaca luar belum tersedia untuk pot ini.") }
+            return MascotReply(unitID: unitID, text: "\(weather.condition.capitalized), suhu udara \(weather.temperatureC) °C.", source: "weather")
+        }
+        if !isDemo {
+            guard let backend, unit != nil else { return local("Pilih satu pot aktif dulu.") }
             do {
-                return try await backend.askMascot(unitID: unitID, question: question)
+                return try await backend.askMascot(unitID: unitID, question: topic)
             } catch {
-                // Graceful fallback to local sensor answer when offline or device missing.
+                return local("Penjelasan belum tersedia. Periksa sensor dan sambungan pot ini.")
             }
         }
         return CareRules.localMascotAnswer(
@@ -603,19 +696,13 @@ public final class TaneAppModel: ObservableObject {
 
     // MARK: - Dynamic Island Live Activity & Deep Link
 
-    public func toggleLiveActivity() async {
-        if liveActivity.isActive {
-            await liveActivity.endAll()
-            TaneHaptics.tick()
-        } else if let summary = islandSummary {
-            await liveActivity.startOrUpdate(summary: summary)
-        }
-    }
-
     public func syncLiveActivityIfNeeded() async {
-        guard liveActivity.isActive else { return }
-        guard let summary = islandSummary else { await liveActivity.endAll(); return }
-        await liveActivity.startOrUpdate(summary: summary)
+        guard let id = liveActivity.activePotID else { return }
+        guard let summary = DynamicIslandSummary.pinned(id, in: snapshot) else {
+            await liveActivity.endAll()
+            return
+        }
+        await liveActivity.show(summary, manual: false)
     }
 
     public func handleDeepLink(_ url: URL) {
@@ -624,20 +711,27 @@ public final class TaneAppModel: ObservableObject {
         guard !potID.isEmpty, potID.count <= 64, !potID.contains("/"),
               url.query == nil, url.fragment == nil,
               snapshot.units.isEmpty || snapshot.units.contains(where: { $0.id == potID }) else { return }
-        selectedTab = .today
-        selectedUnitID = potID
-        deepLinkPotID = potID
+        TaneMotion.instant {
+            selectedTab = .today
+            selectedUnitID = potID
+            deepLinkPotID = potID
+        }
+    }
+
+    var mascotUnitID: String? {
+        selectedTab == .activity ? (selectedUnitID ?? snapshot.units.first?.id) : islandSummary?.unitID
     }
 
     public func nagiSayQuickStatus() {
-        guard let summary = islandSummary else {
+        bubbleTask?.cancel()
+        guard let id = mascotUnitID, let summary = DynamicIslandSummary.pinned(id, in: snapshot) else {
             nagiBubble = "Halo! Tambahkan pot pertamamu agar Nagi bisa membantu memantau."
             return
         }
         nagiBubble = "\(summary.potName): \(summary.statusSentence)"
-        Task {
+        bubbleTask = Task {
             try? await Task.sleep(for: .seconds(5))
-            nagiBubble = nil
+            if !Task.isCancelled { nagiBubble = nil }
         }
     }
 }

@@ -180,32 +180,27 @@ public enum TaneType {
     public static var mono: Font { .system(.footnote, design: .monospaced) }
 }
 
-/// Critically damped fluid springs (Apple WWDC Designing Fluid Interfaces).
+// The user's choice may reduce motion further, never override the system preference.
+private struct StillKey: EnvironmentKey { static let defaultValue = false }
+
+extension EnvironmentValues {
+    var taneStill: Bool {
+        get { self[StillKey.self] }
+        set { self[StillKey.self] = newValue }
+    }
+}
+
 public enum TaneMotion {
-    /// Default interactive UI spring — zero overshoot, immediate response.
-    public static func element(reduced: Bool = false) -> Animation {
-        reduced ? .easeOut(duration: 0.16) : .spring(response: 0.34, dampingFraction: 1.0)
+    static func still(system: Bool, preference: Bool) -> Bool { system || preference }
+
+    static func element(reduced: Bool) -> Animation? {
+        reduced ? nil : .easeOut(duration: 0.16)
     }
 
-    /// Larger screen/card transitions.
-    public static func screen(reduced: Bool = false) -> Animation {
-        reduced ? .easeOut(duration: 0.20) : .spring(response: 0.42, dampingFraction: 1.0)
-    }
-
-    /// Momentum-driven drag/flick release — still critically damped (`dampingFraction: 1.0`) so nothing ever overshoots or bounces.
-    public static func momentum(reduced: Bool = false) -> Animation {
-        reduced ? .easeOut(duration: 0.18) : .spring(response: 0.38, dampingFraction: 1.0)
-    }
-
-    /// Apple's exponential-decay projection for flick landing points.
-    public static func project(velocity: CGFloat, decelerationRate: CGFloat = 0.994) -> CGFloat {
-        (velocity / 1000.0) * decelerationRate / (1.0 - decelerationRate)
-    }
-
-    /// Progressive rubber-band resistance past a soft boundary.
-    public static func rubberband(overshoot: CGFloat, dimension: CGFloat, constant: CGFloat = 0.55) -> CGFloat {
-        guard dimension > 0 else { return 0 }
-        return (overshoot * dimension * constant) / (dimension + constant * abs(overshoot))
+    static func instant(_ change: () -> Void) {
+        var transaction = Transaction(animation: nil)
+        transaction.disablesAnimations = true
+        withTransaction(transaction, change)
     }
 }
 
@@ -249,15 +244,14 @@ public enum TaneHaptics {
     }
 }
 
-/// Immediate press-down micro-scale feedback (`apple-fluid-design` §1: respond on pointer-down, not release).
+/// Small contrast change only; pressing a large card never scales its contents.
 public struct FluidPressButtonStyle: ButtonStyle {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
     public init() {}
 
     public func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.975 : 1.0)
-            .opacity(configuration.isPressed ? 0.88 : 1.0)
-            .animation(.easeOut(duration: 0.11), value: configuration.isPressed)
+            .opacity(configuration.isPressed ? 0.94 : 1.0)
+            .animation(TaneMotion.element(reduced: reduceMotion), value: configuration.isPressed)
     }
 }

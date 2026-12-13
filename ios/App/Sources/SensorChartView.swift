@@ -6,22 +6,19 @@ import TaneCore
 public struct SensorChartView: View {
     @Environment(\.tanePalette) private var palette
 
-    let readings: [SensorReading]
+    private let segments: [[SensorReading]]
+    private let height: CGFloat
     let sensor: SensorKind
     let reference: MoistureReference?
 
     @State private var scrubbedReading: SensorReading?
 
-    public init(readings: [SensorReading], sensor: SensorKind, reference: MoistureReference? = nil) {
-        self.readings = readings
+    public init(readings: [SensorReading], sensor: SensorKind, reference: MoistureReference? = nil, height: CGFloat = 156) {
+        self.segments = CareRules.chartSegments(readings: readings, sensor: sensor)
+        self.height = height
         self.sensor = sensor
         self.reference = reference
     }
-
-    private var segments: [[SensorReading]] {
-        CareRules.chartSegments(readings: readings, sensor: sensor)
-    }
-
 
     private var bandRange: ClosedRange<Double>? {
         guard let ref = reference else { return nil }
@@ -41,11 +38,11 @@ public struct SensorChartView: View {
     }
 
     public var body: some View {
-        let segments = self.segments
         let allPoints = segments.flatMap { $0 }
+        let cursor = scrubbedReading.flatMap { point in allPoints.first { $0.id == point.id && $0.sensor == sensor } }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                if let active = scrubbedReading ?? allPoints.last, let val = active.value {
+                if let active = cursor ?? allPoints.last, let val = active.value {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text(String(format: sensor == .ph ? "%.2f" : "%.1f", val))
                             .font(TaneType.title2.monospacedDigit())
@@ -119,7 +116,7 @@ public struct SensorChartView: View {
                         }
 
                         // Active scrub reticle.
-                        if let scrubbed = scrubbedReading {
+                        if let scrubbed = cursor {
                             let pt = point(scrubbed)
                             var vLine = Path()
                             vLine.move(to: CGPoint(x: pt.x, y: 0))
@@ -130,9 +127,10 @@ public struct SensorChartView: View {
                         }
                     }
                     .contentShape(Rectangle())
-                    .gesture(
-                        DragGesture(minimumDistance: 0)
+                    .simultaneousGesture(
+                        DragGesture(minimumDistance: 10)
                             .onChanged { value in
+                                guard abs(value.translation.width) > abs(value.translation.height) else { return }
                                 let fraction = min(1, max(0, Double(value.location.x / max(geo.size.width, 1))))
                                 let targetTime = minT + fraction * (maxT - minT)
                                 if let nearest = allPoints.min(by: { abs($0.at.timeIntervalSince1970 - targetTime) < abs($1.at.timeIntervalSince1970 - targetTime) }) {
@@ -147,7 +145,18 @@ public struct SensorChartView: View {
                             }
                     )
                 }
-                .frame(height: 156)
+                .frame(height: height)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Grafik \(sensor.label)")
+                .accessibilityValue(spokenValue(cursor ?? allPoints.last))
+                .accessibilityAdjustableAction { direction in
+                    let index = allPoints.firstIndex { $0.id == cursor?.id } ?? (allPoints.count - 1)
+                    switch direction {
+                    case .increment: scrubbedReading = allPoints[min(index + 1, allPoints.count - 1)]
+                    case .decrement: scrubbedReading = allPoints[max(0, index - 1)]
+                    @unknown default: break
+                    }
+                }
 
                 HStack {
                     Text(allPoints.first!.at.formatted(date: .abbreviated, time: .omitted))
@@ -162,9 +171,69 @@ public struct SensorChartView: View {
                 Text("Grafik muncul setelah minimal dua bacaan valid.")
                     .font(TaneType.footnote)
                     .foregroundStyle(palette.secondary)
-                    .frame(maxWidth: .infinity, minHeight: 88, alignment: .center)
+                    .frame(maxWidth: .infinity, minHeight: height, alignment: .center)
             }
         }
+    }
+
+    private func spokenValue(_ row: SensorReading?) -> String {
+        guard let row, let value = row.value else { return "Belum ada bacaan" }
+        return "\(value.formatted()) \(sensor.unit), \(row.at.formatted(date: .abbreviated, time: .shortened))"
+    }
+}
+
+struct SensorHistoryCard: View {
+    let readings: [SensorReading]
+    let sensor: SensorKind
+    let reference: MoistureReference?
+    let days: Int
+    let end: Date
+    @State private var expanded = false
+    @Environment(\.tanePalette) private var palette
+
+    var body: some View {
+        TaneCard {
+            HStack {
+                Text(sensor.label).font(TaneType.headline)
+                Spacer()
+                Button { expanded = true } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 44, height: 44)
+                }.accessibilityLabel("Perbesar grafik \(sensor.label)")
+            }
+            SensorCapsuleChart(range: ActivityRange(readings: readings, sensor: sensor, days: days, end: end),
+                               sensor: sensor, reference: reference, height: 120)
+        }
+        .sheet(isPresented: $expanded) {
+            NavigationStack {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        SensorCapsuleChart(range: ActivityRange(readings: readings, sensor: sensor, days: days, end: end),
+                                           sensor: sensor, reference: reference, height: 240)
+                        let zone = ZoneDuration(readings: readings, sensor: sensor, reference: reference)
+                        Text(days == 1 ? "Waktu 24 jam" : "Waktu \(days) hari").font(TaneType.headline)
+                        Text(zone.caption).font(TaneType.subhead)
+                        if zone.total > 0 {
+                            if sensor != .temperature {
+                                LabeledContent(sensor == .moisture ? "Kering" : "Di bawah acuan", value: duration(zone.low))
+                            }
+                            LabeledContent(sensor == .temperature ? "Di bawah batas panas" : "Pas", value: duration(zone.ok))
+                            LabeledContent(sensor == .temperature ? "Panas" : (sensor == .moisture ? "Basah" : "Di atas acuan"), value: duration(zone.high))
+                            Text("Jeda lebih dari satu jam dan bacaan tidak valid tidak ikut dihitung.")
+                                .font(TaneType.footnote).foregroundStyle(palette.secondary)
+                        }
+                    }.padding(18)
+                }
+                .background(palette.canvas)
+                .navigationTitle(sensor.label)
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Tutup") { expanded = false } } }
+            }
+        }
+    }
+
+    private func duration(_ seconds: TimeInterval) -> String {
+        let minutes = Int(seconds / 60)
+        return minutes < 60 ? "\(minutes) menit" : "\(minutes / 60) jam \(minutes % 60) menit"
     }
 }
 

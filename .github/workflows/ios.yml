@@ -16,12 +16,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Test on an iPhone simulator
+      - name: Build and test Tane iOS app + Dynamic Island widgets + TaneCore
         run: |
           set -euo pipefail
           xcodebuild -version
           if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          device=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devs = [d for k, ds in json.load(sys.stdin)["devices"].items() if ".iOS-" in k for d in ds if d["name"].startswith("iPhone")]
+          pro = [d for d in devs if "Pro" in d["name"]]
+          print((pro[0] if pro else devs[0])["udid"])
+          ')
+          echo "Using iPhone simulator UDID: $device"
+          xcodegen generate --spec project.yml
+          xcodebuild -project Tane.xcodeproj -scheme Tane -destination "platform=iOS Simulator,id=$device" \
+            -derivedDataPath .build/xcode-app CODE_SIGNING_ALLOWED=NO build
           xcodegen generate --spec Tests/Host/project.yml
-          device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; print(next(d["udid"] for k, devices in json.load(sys.stdin)["devices"].items() if ".iOS-" in k for d in devices if d["name"].startswith("iPhone")))')
           xcodebuild -project Tests/Host/TaneCoreHost.xcodeproj -scheme TaneCoreHost -destination "platform=iOS Simulator,id=$device" \
             -derivedDataPath .build/xcode -parallel-testing-enabled NO test

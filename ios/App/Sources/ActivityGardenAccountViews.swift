@@ -7,12 +7,22 @@ public struct ActivityView: View {
     @Environment(\.tanePalette) private var palette
     @ObservedObject var model: TaneAppModel
 
-    @State private var activeUnitID: String?
+    @State private var showNoteSheet = false
+    @State private var showAllSensors = true
+    @State private var rangeLoading = false
+    @State private var rangeError: String?
+    @State private var rangeRequest = UUID()
     @State private var selectedSensor: SensorKind = .moisture
     @State private var rangeDays: Int = 7
     @State private var rangeReadings: [SensorReading] = []
     @State private var loadedRange: String?
+    @State private var rangeLoadedAt: Date?
+    @State private var rangeSnapshot: Date?
     private var rangeKey: String { "\(currentUnit?.id ?? "")-\(rangeDays)" }
+    private var rangeTaskID: String? {
+        guard model.selectedTab == .activity, !model.isDemo else { return nil }
+        return "\(rangeKey)-\(model.snapshot.fetchedAt.timeIntervalSinceReferenceDate)"
+    }
     @State private var showAskRitsu = false
 
     public init(model: TaneAppModel) {
@@ -20,9 +30,6 @@ public struct ActivityView: View {
     }
 
     private var currentUnit: PlantUnit? {
-        if let activeUnitID, let found = model.snapshot.units.first(where: { $0.id == activeUnitID }) {
-            return found
-        }
         if let sel = model.selectedUnitID, let found = model.snapshot.units.first(where: { $0.id == sel }) {
             return found
         }
@@ -32,114 +39,125 @@ public struct ActivityView: View {
     public var body: some View {
         IslandAwareScrollScaffold(
             title: "Aktivitas",
-            subtitle: currentUnit?.name ?? "Ringkasan & tren kebun",
-            onRefresh: { await model.refreshDashboard(); await loadRange() }
-        ) {
-            if let error = model.errorMessage { Text(error).font(TaneType.footnote).foregroundStyle(palette.warn) }
-            if model.snapshot.units.count > 1 {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 8) {
-                        ForEach(model.snapshot.units) { u in
-                            let selected = u.id == currentUnit?.id
-                            Button {
-                                TaneHaptics.tick()
-                                activeUnitID = u.id
-                            } label: {
-                                Text(u.name)
-                                    .font(TaneType.footnote.weight(.semibold))
-                                    .foregroundStyle(selected ? palette.onTint : palette.ink)
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(selected ? palette.tint : palette.cell, in: Capsule())
-                            }
-                            .buttonStyle(FluidPressButtonStyle())
-                        }
+            subtitle: currentUnit == nil ? "Ringkasan & tren kebun" : nil,
+            onRefresh: {
+                // A successful refresh changes rangeTaskID; that single task reloads the chart.
+                let previous = model.snapshot.fetchedAt
+                await model.refreshDashboard()
+                if let id = currentUnit?.id { await model.loadUnitDetails(unitID: id, force: true) }
+                if previous == model.snapshot.fetchedAt && model.selectedTab == .activity { await loadRange() }
+            },
+            accessory: {
+                if currentUnit != nil {
+                    Button { showNoteSheet = true } label: {
+                        Image(systemName: "plus").frame(width: 44, height: 44)
+                            .background(palette.soft, in: Circle())
                     }
+                    .buttonStyle(FluidPressButtonStyle()).accessibilityLabel("Catat perawatan")
                 }
             }
-
+        ) {
+            if let error = model.errorMessage { Text(error).font(TaneType.footnote).foregroundStyle(palette.warn) }
             if let unit = currentUnit {
+                HStack(spacing: 10) {
+                    if model.snapshot.units.count > 1 {
+                        TaneSurfaceButton(trailing: false, height: min(366, 20 + CGFloat(model.snapshot.units.count) * 56), selected: unit.id) {
+                            HStack(spacing: 6) {
+                                Text(unit.name).font(TaneType.headline)
+                                Image(systemName: "chevron.down").font(.caption)
+                            }
+                            .foregroundStyle(palette.tint).padding(.horizontal, 12).frame(minHeight: 48)
+                            .background(palette.soft, in: Capsule())
+                        } content: { dismiss in
+                            let pots = model.snapshot.units
+                            let start = max(0, (pots.firstIndex { $0.id == unit.id } ?? 0) - 1)
+                            VStack(spacing: 0) {
+                                ForEach(Array(pots.enumerated()), id: \.element.id) { index, pot in
+                                    TaneChoice(title: pot.name,
+                                               detail: pot.name.lowercased().hasPrefix(pot.crop.lowercased()) ? nil : pot.crop,
+                                               selected: pot.id == unit.id, order: index - start) {
+                                        dismiss()
+                                        if pot.id != unit.id { model.selectedUnitID = pot.id }
+                                    }
+                                    .id(pot.id)
+                                }
+                            }
+                        }
+                        .accessibilityLabel("Pilih tanaman, \(unit.name)")
+                    } else {
+                        Text(unit.name).font(TaneType.headline)
+                    }
+                    Spacer(minLength: 0)
+                    TaneSurfaceButton(trailing: true, height: 220) {
+                        Image(systemName: "slider.horizontal.3")
+                            .foregroundStyle(palette.tint).frame(width: 48, height: 48)
+                            .background(palette.fill, in: Circle())
+                            .overlay(alignment: .topTrailing) {
+                                if !showAllSensors { Circle().fill(palette.tint).frame(width: 8, height: 8) }
+                            }
+                    } content: { dismiss in
+                        VStack(spacing: 0) {
+                            TaneChoice(title: "Semua sensor", selected: showAllSensors) {
+                                dismiss()
+                                showAllSensors = true
+                            }
+                            ForEach(Array(SensorKind.allCases.enumerated()), id: \.element) { index, kind in
+                                TaneChoice(title: kind.label, selected: !showAllSensors && kind == selectedSensor, order: index + 1) {
+                                    dismiss()
+                                    selectedSensor = kind
+                                    showAllSensors = false
+                                }
+                            }
+                        }
+                    }
+                    .accessibilityLabel("Filter sensor")
+                    .accessibilityValue(showAllSensors ? "Semua sensor" : selectedSensor.label)
+                }
                 let care = model.snapshot.carePlants.first { $0.unitID == unit.id }
-                let species = SpeciesCatalog.ofCrop(unit.crop)
+                let slot = model.snapshot.garden?.slots.first { $0.unitID?.uuidString.lowercased() == unit.id.lowercased() }
+                let cycle = slot.flatMap { slot in model.snapshot.garden?.activeCycles.first { $0.slotID == slot.id } }
+                let species = cycle.flatMap { SpeciesCatalog.byCode($0.speciesID) } ?? SpeciesCatalog.ofCrop(unit.crop)
                 let ref = CareRules.liveReference(species: species, plant: care, demo: model.isDemo)
-                let cutoff = Date().addingTimeInterval(-Double(rangeDays) * 86400)
+                let rangeEnd = !model.isDemo && loadedRange == rangeKey ? (rangeLoadedAt ?? Date()) : Date()
+                let cutoff = rangeEnd.addingTimeInterval(-Double(rangeDays) * 86400)
                 let allReadings = !model.isDemo && loadedRange == rangeKey ? rangeReadings : model.histories[unit.id] ?? []
                 let readings = allReadings.filter { $0.at >= cutoff }
                 let rises = model.risesByUnit[unit.id] ?? []
-                let entries = (model.journalByUnit[unit.id] ?? []).filter { $0.observedAt >= cutoff }
-                let notes = HighlightsEngine.highlights(readings: readings, journal: entries, reference: ref)
-                let split = HighlightsEngine.zoneSplit(readings: readings, reference: ref)
+                let entries = (model.journalByUnit[unit.id] ?? []).sorted { $0.observedAt > $1.observedAt }
+                let notes = HighlightsEngine.highlights(readings: readings, journal: entries.filter { $0.observedAt >= cutoff }, reference: ref)
 
-                // Ritsu insight card.
                 TaneCard {
-                    HStack(spacing: 14) {
-                        RitsuView(face: .happy, lookX: 0.4, interactive: true, onTap: { showAskRitsu = true }, onDoubleTap: { showAskRitsu = true })
-                            .frame(width: 56)
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Ritsu memantau \(unit.name)")
-                                .font(TaneType.headline)
-                                .foregroundStyle(palette.ink)
-                            Text(model.snapshot.demoAdvice[unit.id]?.reason ?? "Ketuk Ritsu untuk bertanya soal kelembapan, suhu, atau riwayat pupuk.")
-                                .font(TaneType.footnote)
-                                .foregroundStyle(palette.secondary)
-                                .lineLimit(3)
-                        }
-                    }
-                    TaneSoftButton("Tanya Ritsu", systemImage: "drop.circle") {
-                        showAskRitsu = true
-                    }
-                }
-
-                // Multi-sensor trend chart with range selector (`7 hari` / `30 hari`).
-                TaneCard {
-                    HStack {
-                        Picker("Sensor", selection: $selectedSensor) {
-                            ForEach(SensorKind.allCases, id: \.self) { kind in
-                                Text(kind.label).tag(kind)
-                            }
-                        }
-                        .pickerStyle(.segmented)
-                    }
                     Picker("Rentang", selection: $rangeDays) {
+                        Text("24 jam").tag(1)
                         Text("7 hari").tag(7)
-                        Text("30 hari").tag(30)
+                        if !model.isDemo { Text("30 hari").tag(30) }
                     }
                     .pickerStyle(.segmented)
                     .onChange(of: rangeDays) { _ in TaneHaptics.tick() }
-                    SensorChartView(readings: readings, sensor: selectedSensor, reference: ref)
+                    if let rangeError {
+                        Text(rangeError).font(TaneType.footnote).foregroundStyle(palette.warn)
+                        Button("Coba lagi") { Task { await loadRange() } }.disabled(rangeLoading)
+                    } else if rangeLoading {
+                        Text("Memperbarui riwayat…").font(TaneType.footnote).foregroundStyle(palette.secondary)
+                    }
+                }
+                SensorSummary(readings: readings, reference: ref,
+                              overview: model.snapshot.overviews.first { $0.id == unit.id },
+                              demo: model.isDemo, days: rangeDays, selection: $selectedSensor) {
+                    showAskRitsu = true
+                }
+                if rangeDays == 7 {
+                    WeeklyRhythm(readings: readings, sensor: selectedSensor, reference: ref, end: rangeEnd)
+                        .id(unit.id + selectedSensor.rawValue)
+                }
+                ForEach(showAllSensors ? SensorKind.allCases : [selectedSensor], id: \.self) { kind in
+                    SensorHistoryCard(readings: readings, sensor: kind, reference: ref, days: rangeDays, end: rangeEnd)
+                        .id(rangeKey + kind.rawValue)
                 }
 
-                // Sorotan & Distribusi Zona (1:1 parity with Android `Highlights.kt` + `ActivityScreen.kt`).
-                if !notes.isEmpty || split != nil {
+                if !notes.isEmpty {
                     TaneSectionTitle("Sorotan")
                     TaneCard {
-                        if let split {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Distribusi zona kelembapan (\(split.totalSamples) bacaan)")
-                                    .font(TaneType.caption.weight(.semibold))
-                                    .foregroundStyle(palette.secondary)
-                                GeometryReader { g in
-                                    HStack(spacing: 2) {
-                                        if split.dryPercent > 0 {
-                                            Capsule().fill(palette.dryInk).frame(width: max(4, g.size.width * split.dryPercent))
-                                        }
-                                        if split.okPercent > 0 {
-                                            Capsule().fill(palette.tint).frame(width: max(4, g.size.width * split.okPercent))
-                                        }
-                                        if split.wetPercent > 0 {
-                                            Capsule().fill(palette.water).frame(width: max(4, g.size.width * split.wetPercent))
-                                        }
-                                    }
-                                }
-                                .frame(height: 8)
-                                HStack(spacing: 12) {
-                                    Text("Kering \(Int((split.dryPercent * 100).rounded()))%").foregroundStyle(palette.dryInk)
-                                    Text("Aman \(Int((split.okPercent * 100).rounded()))%").foregroundStyle(palette.tint)
-                                    Text("Basah \(Int((split.wetPercent * 100).rounded()))%").foregroundStyle(palette.water)
-                                }
-                                .font(TaneType.caption)
-                            }
-                        }
                         ForEach(notes, id: \.self) { line in
                             HStack(alignment: .top, spacing: 8) {
                                 Circle().fill(palette.tint).frame(width: 6, height: 6).padding(.top, 7)
@@ -181,9 +199,14 @@ public struct ActivityView: View {
                     }
                 }
 
+                if !model.isDemo {
+                    WeekReportView(model: model, unitID: unit.id).id(unit.id)
+                }
                 // Care journal timeline.
                 TaneSectionTitle("Jurnal perawatan")
-                if entries.isEmpty {
+                if !model.isDemo && model.journalByUnit[unit.id] == nil {
+                    Button("Muat catatan perawatan") { Task { await model.loadUnitDetails(unitID: unit.id) } }
+                } else if entries.isEmpty {
                     TaneCard(padding: 15) {
                         Text("Belum ada catatan perawatan untuk \(unit.name).")
                             .font(TaneType.subhead)
@@ -198,6 +221,9 @@ public struct ActivityView: View {
                                     Text(entry.kindLabel)
                                         .font(TaneType.subhead.weight(.semibold))
                                         .foregroundStyle(palette.ink)
+                                    if let amount = entry.amountML {
+                                        Text("\(amount.formatted()) mL").font(TaneType.footnote)
+                                    }
                                     if let note = entry.note {
                                         Text(note).font(TaneType.footnote).foregroundStyle(palette.secondary)
                                     }
@@ -210,6 +236,7 @@ public struct ActivityView: View {
                         }
                     }
                 }
+                OlderJournalButton(model: model, unitID: unit.id)
             } else {
                 TaneCard {
                     Text("Belum ada pot untuk dianalisis.")
@@ -218,9 +245,23 @@ public struct ActivityView: View {
                 }
             }
         }
-        .task(id: rangeKey) { await loadRange() }
-        .task(id: currentUnit?.id) {
-            if let id = currentUnit?.id { await model.loadUnitDetails(unitID: id) }
+        .sheet(isPresented: $showNoteSheet) {
+            if let id = currentUnit?.id { CareEntrySheet(model: model, unitID: id) }
+        }
+        .onChange(of: rangeKey) { _ in
+            rangeError = nil
+            rangeLoading = false
+            rangeRequest = UUID()
+        }
+        .task(id: rangeTaskID) {
+            guard model.selectedTab == .activity, let id = currentUnit?.id, !model.isDemo else { return }
+            // Do not queue backend work for a tab the user is only passing through.
+            do { try await Task.sleep(for: .milliseconds(160)) } catch { return }
+            await model.loadUnitDetails(unitID: id)
+            guard !Task.isCancelled, currentUnit?.id == id else { return }
+            if loadedRange == rangeKey, rangeSnapshot == model.snapshot.fetchedAt,
+               let rangeLoadedAt, Date().timeIntervalSince(rangeLoadedAt) < 60 { return }
+            await loadRange()
         }
         .sheet(isPresented: $showAskRitsu) {
             if let uid = currentUnit?.id {
@@ -232,14 +273,23 @@ public struct ActivityView: View {
     }
     private func loadRange() async {
         guard !model.isDemo, let backend = model.backend, let id = currentUnit?.id else { return }
+        let request = UUID()
         let key = rangeKey
+        let snapshot = model.snapshot.fetchedAt
+        let owner = model.profile?.userID
+        rangeRequest = request
+        rangeLoading = true
+        rangeError = nil
+        defer { if request == rangeRequest { rangeLoading = false } }
         do {
             let readings = try await backend.measurementHistory(unitID: id, days: rangeDays)
-            guard !Task.isCancelled, key == rangeKey else { return }
+            guard !Task.isCancelled, key == rangeKey, request == rangeRequest, owner == model.profile?.userID else { return }
             rangeReadings = readings
             loadedRange = key
+            rangeSnapshot = snapshot
+            rangeLoadedAt = Date()
         } catch {
-            if !Task.isCancelled { model.errorMessage = "Riwayat lengkap gagal dimuat. Menampilkan bacaan yang tersedia." }
+            if !Task.isCancelled, key == rangeKey, owner == model.profile?.userID, request == rangeRequest { rangeError = "Riwayat lengkap belum termuat. Hanya bacaan yang tersedia yang ditampilkan." }
         }
     }
 
@@ -252,9 +302,9 @@ public struct AccountView: View {
     @ObservedObject var model: TaneAppModel
     @AppStorage("tane.appearance") private var appearanceRaw: String = TaneAppearance.auto.rawValue
 
-    @State private var editingName = false
-    @State private var nameDraft = ""
-    @State private var createUnitFor: Product?
+    @AppStorage("tane.still") private var preferStill = false
+    @AppStorage("tane.island") private var islandOn = true
+    @Environment(\.accessibilityReduceMotion) private var systemStill
     @State private var showDeviceSetup = false
 
     public init(model: TaneAppModel) {
@@ -278,77 +328,85 @@ public struct AccountView: View {
                 subtitle: model.emailLabel,
                 onRefresh: { await model.refreshDashboard() }
             ) {
-                // Profile card -> opens full ProfileView (avatar upload, name, account deletion).
-                NavigationLink {
-                    ProfileView(model: model)
-                } label: {
+                if model.isDemo {
                     TaneCard {
-                        HStack(spacing: 14) {
-                            if let data = model.avatarData, let uiImage = UIImage(data: data) {
-                                Image(uiImage: uiImage)
-                                    .resizable()
-                                    .scaledToFill()
-                                    .frame(width: 56, height: 56)
-                                    .clipShape(Circle())
-                            } else {
-                                BrandMarkView()
-                                    .frame(width: 48, height: 44)
-                                    .padding(6)
-                                    .background(palette.soft, in: Circle())
+                        Label("Mode latihan", systemImage: "leaf").font(TaneType.title3)
+                        Text("Anda memakai data latihan. Keluar dari latihan untuk masuk dan menghubungkan pot sendiri.")
+                            .font(TaneType.subhead).foregroundStyle(palette.secondary)
+                    }
+                } else {
+                    // Profile card -> opens full ProfileView (avatar upload, name, account deletion).
+                    NavigationLink {
+                        ProfileView(model: model)
+                    } label: {
+                        TaneCard {
+                            HStack(spacing: 14) {
+                                if let data = model.avatarData, let uiImage = UIImage(data: data) {
+                                    Image(uiImage: uiImage)
+                                        .resizable()
+                                        .scaledToFill()
+                                        .frame(width: 56, height: 56)
+                                        .clipShape(Circle())
+                                } else {
+                                    BrandMarkView()
+                                        .frame(width: 48, height: 44)
+                                        .padding(6)
+                                        .background(palette.soft, in: Circle())
+                                }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(model.displayName.isEmpty ? (model.isDemo ? "Pengguna Latihan" : "Pemilik Tane") : model.displayName)
+                                        .font(TaneType.headline)
+                                        .foregroundStyle(palette.ink)
+                                    Text(model.emailLabel)
+                                        .font(TaneType.footnote)
+                                        .foregroundStyle(palette.secondary)
+                                }
+                                Spacer()
+                                Image(systemName: "chevron.right").foregroundStyle(palette.tertiary)
                             }
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(model.displayName.isEmpty ? (model.isDemo ? "Pengguna Latihan" : "Pemilik Tane") : model.displayName)
-                                    .font(TaneType.headline)
-                                    .foregroundStyle(palette.ink)
-                                Text(model.emailLabel)
-                                    .font(TaneType.footnote)
-                                    .foregroundStyle(palette.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right").foregroundStyle(palette.tertiary)
                         }
                     }
-                }
-                .buttonStyle(.plain)
-
-                // Workspace hubs: Produk & Unit, Dompet Sinar, Keamanan & 2FA, Setup Alat ESP32.
-                TaneSectionTitle("Ekosistem & perangkat")
-                TaneCard(padding: 14) {
-                    NavigationLink {
-                        ProductsManageView(model: model)
-                    } label: {
-                        accountNavRow(title: "Produk, unit & transfer", subtitle: "QR klaim, profil agronomi, arsip & pemulihan", icon: "qrcode")
-                    }
                     .buttonStyle(.plain)
 
-                    Divider().overlay(palette.separator)
+                    // Workspace hubs: Produk & Unit, Dompet Sinar, Keamanan, Setup Alat ESP32.
+                    TaneSectionTitle("Produk & hadiah")
+                    TaneCard(padding: 14) {
+                        NavigationLink {
+                            ProductsManageView(model: model)
+                        } label: {
+                            accountNavRow(title: "Produk & perangkat", subtitle: "Klaim kode QR, kelola pot, atau pindahkan kepemilikan", icon: "qrcode")
+                        }
+                        .buttonStyle(.plain)
 
-                    NavigationLink {
-                        RewardsWalletView(model: model)
-                    } label: {
-                        let avail = model.snapshot.rewardBalance?.available ?? 0
-                        accountNavRow(title: "Dompet Sinar & bukti", subtitle: "\(avail) Sinar · halving, katalog & Merkle proof", icon: "sun.max.fill")
+                        Divider().overlay(palette.separator)
+
+                        NavigationLink {
+                            RewardsWalletView(model: model)
+                        } label: {
+                            let avail = model.snapshot.rewardBalance?.available ?? 0
+                            accountNavRow(title: "Dompet Sinar & bukti", subtitle: "\(avail) Sinar · Hadiah dan bukti kepemilikan", icon: "sun.max.fill")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().overlay(palette.separator)
+
+                        NavigationLink {
+                            SecurityView(model: model)
+                        } label: {
+                            accountNavRow(title: "Keamanan", subtitle: "Verifikasi dua langkah dan riwayat masuk", icon: "lock.shield.fill")
+                        }
+                        .buttonStyle(.plain)
+
+                        Divider().overlay(palette.separator)
+
+                        Button {
+                            TaneHaptics.press()
+                            showDeviceSetup = true
+                        } label: {
+                            accountNavRow(title: "Siapkan alat", subtitle: "Sambungkan Wi-Fi dan kalibrasi sensor", icon: "sensor.tag.radiowaves.forward.fill")
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
-
-                    Divider().overlay(palette.separator)
-
-                    NavigationLink {
-                        SecurityView(model: model)
-                    } label: {
-                        accountNavRow(title: "Keamanan & 2FA", subtitle: "Autentikator TOTP, kode pemulihan & log", icon: "lock.shield.fill")
-                    }
-                    .buttonStyle(.plain)
-
-                    Divider().overlay(palette.separator)
-
-                    Button {
-                        TaneHaptics.press()
-                        showDeviceSetup = true
-                    } label: {
-                        accountNavRow(title: "Siapkan alat ESP32", subtitle: "Kalibrasi ADC lembap, pH 4,01/6,86 & Wi-Fi", icon: "sensor.tag.radiowaves.forward.fill")
-                    }
-                    .buttonStyle(.plain)
                 }
 
                 // Appearance selector (Otomatis / Terang / Gelap).
@@ -361,7 +419,8 @@ public struct AccountView: View {
                             .foregroundStyle(palette.ink)
                         Picker("Tema", selection: appearanceBinding) {
                             ForEach(TaneAppearance.allCases) { mode in
-                                Text(mode.label).tag(mode)
+                                Label(mode.label, systemImage: mode == appearanceBinding.wrappedValue ? "checkmark.circle.fill" : "circle")
+                                    .tag(mode)
                             }
                         }
                         .pickerStyle(.segmented)
@@ -369,23 +428,21 @@ public struct AccountView: View {
 
                     Divider().overlay(palette.separator)
 
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Dynamic Island Live Activity")
-                                .font(TaneType.subhead.weight(.semibold))
-                                .foregroundStyle(palette.ink)
-                            Text("Pantau kelembapan & peringatan panas langsung di Dynamic Island dan Lock Screen.")
-                                .font(TaneType.caption)
-                                .foregroundStyle(palette.secondary)
-                        }
-                        Spacer()
-                        Toggle("", isOn: Binding(
-                            get: { model.liveActivity.isActive },
-                            set: { _ in Task { await model.toggleLiveActivity() } }
-                        ))
-                        .labelsHidden()
-                        .tint(palette.tint)
-                    }
+                    Toggle("Tanpa animasi", isOn: Binding(
+                        get: { preferStill || systemStill },
+                        set: { preferStill = $0 }
+                    ))
+                    .disabled(systemStill)
+                        .font(TaneType.subhead.weight(.semibold))
+                    Text(systemStill ? "Kurangi Gerakan aktif di iOS. Gerakan tetap dimatikan." : "Hentikan gerakan maskot, tanaman, dan indikator menu.")
+                        .font(TaneType.footnote).foregroundStyle(palette.secondary)
+                    Divider().overlay(palette.separator)
+                    Toggle("Kabar di sekitar kamera", isOn: $islandOn)
+                        .font(TaneType.subhead.weight(.semibold))
+                    Text("Pot yang paling butuh perhatian tampil di sekitar kamera depan. Ketuk untuk melihat ringkasannya.")
+                        .font(TaneType.footnote).foregroundStyle(palette.secondary)
+                    Divider().overlay(palette.separator)
+                    PlantMonitorControl(model: model, unitID: nil)
 
                     Divider().overlay(palette.separator)
 
@@ -414,7 +471,7 @@ public struct AccountView: View {
                 }
 
                 // Care alert preferences.
-                if let prefs = model.snapshot.alertPreferences {
+                if !model.isDemo, let prefs = model.snapshot.alertPreferences {
                     TaneSectionTitle("Peringatan perawatan")
                     TaneCard {
                         Toggle("Kirim ringkasan lewat email", isOn: Binding(
@@ -441,6 +498,10 @@ public struct AccountView: View {
                     }
                 }
 
+                TaneSectionTitle("Tentang Tane")
+                TaneCard {
+                    LabeledContent("Versi aplikasi", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                }
                 // Sign out button.
                 Button {
                     Task { await model.signOut() }
@@ -456,11 +517,6 @@ public struct AccountView: View {
                 .buttonStyle(FluidPressButtonStyle())
             }
             .task { await model.notifications.refreshAuthorizationStatus() }
-            .sheet(item: $createUnitFor) { product in
-                CreateUnitSheet(model: model, product: product)
-                    .presentationDetents([.medium, .large])
-                    .presentationDragIndicator(.visible)
-            }
             .sheet(isPresented: $showDeviceSetup) {
                 DeviceSetupSheet()
                     .presentationDetents([.large])
@@ -502,6 +558,7 @@ public struct AskMascotSheet: View {
         "Perlu disiram sekarang?",
         "Bagaimana suhu tanahnya?",
         "Kapan terakhir dipupuk?",
+        "Cuaca hari ini?",
     ]
 
     public init(model: TaneAppModel, unitID: String, mascotName: String) {
@@ -592,13 +649,16 @@ public struct AskMascotSheet: View {
 
     private func submit() {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty else { return }
+        guard !q.isEmpty, !loading else { return }
+        let owner = model.profile?.userID
         TaneHaptics.press()
         loading = true
+        reply = nil
         Task {
+            defer { loading = false }
             let answer = await model.askMascot(unitID: unitID, question: q)
+            guard !Task.isCancelled, model.profile?.userID == owner, model.isDemo || answer.unitID == unitID else { return }
             reply = answer
-            loading = false
             TaneHaptics.tick()
         }
     }
@@ -690,7 +750,7 @@ public struct ProfileInspectSheet: View {
                                     .font(TaneType.footnote.italic())
                                     .foregroundStyle(palette.secondary)
                             }
-                            Text(spec.curated ? "Tier kurasi · acuan tersedia" : "Tier belajar · pola dibangun dari riwayat pot Anda")
+                            Text(spec.curated ? "Acuan dari Tane tersedia" : "Tane belajar dari riwayat pot Anda")
                                 .font(TaneType.caption)
                                 .foregroundStyle(palette.tint)
                         }

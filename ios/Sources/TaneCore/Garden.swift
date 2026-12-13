@@ -26,6 +26,12 @@ public struct Garden: Decodable, Equatable, Sendable {
         public let name, kind, placement: String
         public let latitude, longitude: Double?
 
+        public var weatherLocation: (latitude: Double, longitude: Double)? {
+            guard ["outdoor", "rooftop"].contains(placement), let latitude, let longitude,
+                  (-90...90).contains(latitude), (-180...180).contains(longitude) else { return nil }
+            return ((latitude * 100).rounded() / 100, (longitude * 100).rounded() / 100)
+        }
+
         public init(id: UUID, name: String, kind: String, placement: String, latitude: Double? = nil, longitude: Double? = nil) {
             self.id = id
             self.name = name

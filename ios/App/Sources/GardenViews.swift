@@ -164,8 +164,11 @@ public struct GardenPlantView: View {
         .task {
             loadingExtra = true
             defer { loadingExtra = false }
-            if let lat = site?.latitude, let lon = site?.longitude {
-                weather = await model.loadWeather(latitude: lat, longitude: lon)
+            weather = nil
+            if let location = site?.weatherLocation {
+                let result = await model.loadWeather(latitude: location.latitude, longitude: location.longitude)
+                guard !Task.isCancelled else { return }
+                weather = result
             }
             community = await model.loadCommunityKnowledge(speciesID: cycle.speciesID)
         }
@@ -342,13 +345,13 @@ public struct QuickAddSheet: View {
         NavigationStack {
             VStack(spacing: 12) {
                 quickRow(title: "Tambah lokasi kebun", subtitle: "Buat area teras, balkon, atau rak baru", icon: "plus.square.on.square") {
-                    dismiss(); onAddSite()
+                    onAddSite()
                 }
                 quickRow(title: "Siapkan alat sensor ESP32", subtitle: "Kalibrasi ADC lembap, pH, dan sambungkan Wi-Fi", icon: "sensor.tag.radiowaves.forward.fill") {
-                    dismiss(); onDeviceSetup()
+                    onDeviceSetup()
                 }
                 quickRow(title: "Klaim produk, QR & kelola unit", subtitle: "Scan QR, transfer kepemilikan, atau tambah unit", icon: "qrcode.viewfinder") {
-                    dismiss(); onManageProducts()
+                    onManageProducts()
                 }
                 Spacer()
             }

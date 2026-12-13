@@ -1,5 +1,17 @@
 import Foundation
 
+// Both the Live Activity and local alerts must see the same validated sensor snapshot.
+extension UnitOverview {
+    public func currentReading(for sensor: SensorKind, now: Date) -> SensorReading? {
+        guard !isStale(now: now), !alerts.contains("device_revoked"),
+              let sample = readings.filter({ $0.sensor == sensor }).max(by: { $0.at < $1.at }),
+              sample.synced, sample.quality == "ok", let value = sample.value,
+              value.isFinite, sensor.validRange.contains(value),
+              CareRules.isFresh(sample.at, now: now) else { return nil }
+        return sample
+    }
+}
+
 /// Visual emphasis tone for Dynamic Island & Lock Screen Live Activity presentations.
 public enum DynamicIslandTone: String, Codable, Equatable, Hashable, Sendable {
     case dry
@@ -52,20 +64,37 @@ public struct DynamicIslandSummary: Codable, Equatable, Hashable, Sendable {
         URL(string: "tane://pot/\(unitID)")
     }
 
+    /// A manual selection is a pin, not a suggestion for the priority algorithm.
+    public static func pinned(_ id: String, in snapshot: DashboardSnapshot, now: Date = Date()) -> DynamicIslandSummary? {
+        guard let unit = snapshot.units.first(where: { $0.id == id }) else { return nil }
+        return project(from: snapshot, candidates: [unit], selectedUnitID: id, now: now)
+    }
+
+    public func display(stale: Bool) -> DynamicIslandSummary {
+        guard stale else { return self }
+        return DynamicIslandSummary(unitID: unitID, potName: potName, cropName: cropName,
+                                    moisturePercent: nil, temperatureC: nil, statusShort: "Perlu diperbarui",
+                                    statusSentence: "Buka Tane untuk memperbarui bacaan.", compactValue: "—",
+                                    tone: .stale, updatedAt: updatedAt)
+    }
+
     /// Projects the highest-priority pot from a `DashboardSnapshot` into a Dynamic Island summary.
     /// Priority: `soil_hot` (>= 35 °C) -> `needsWater` -> `battery_low` -> focus pot.
     public static func project(from snapshot: DashboardSnapshot, selectedUnitID: String? = nil, now: Date = Date()) -> DynamicIslandSummary? {
-        guard !snapshot.units.isEmpty else { return nil }
+        project(from: snapshot, candidates: snapshot.units, selectedUnitID: selectedUnitID, now: now)
+    }
+
+    private static func project(from snapshot: DashboardSnapshot, candidates units: [PlantUnit], selectedUnitID: String?, now: Date) -> DynamicIslandSummary? {
+        guard !units.isEmpty else { return nil }
         let overviewByID = Dictionary(snapshot.overviews.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         let careByUnit = Dictionary(snapshot.carePlants.compactMap { p in p.unitID.map { ($0, p) } }, uniquingKeysWith: { first, _ in first })
 
         // 1. Check for critical soil heat (>= 35°C) on fresh readings first.
-        for unit in snapshot.units {
+        for unit in units {
             if let ov = overviewByID[unit.id],
-               let t = ov.reading(for: .temperature),
-               t.quality == "ok", let temp = t.value, temp >= CareRules.soilHotThresholdC,
-               CareRules.isFresh(t.at, now: now) {
-                let m = ov.reading(for: .moisture)?.value.map { Int($0.rounded()) }
+               let t = ov.currentReading(for: .temperature, now: now),
+               let temp = t.value, temp >= CareRules.soilHotThresholdC {
+                let m = ov.currentReading(for: .moisture, now: now)?.value.map { Int($0.rounded()) }
                 return DynamicIslandSummary(
                     unitID: unit.id,
                     potName: unit.name,
@@ -73,7 +102,7 @@ public struct DynamicIslandSummary: Codable, Equatable, Hashable, Sendable {
                     moisturePercent: m,
                     temperatureC: temp,
                     statusShort: "Tanah panas",
-                    statusSentence: String(format: "Suhu tanah %.1f °C. Beri naungan sementara.", temp),
+                    statusSentence: "Pindahkan ke tempat teduh.",
                     compactValue: String(format: "%.0f°", temp),
                     tone: .hot,
                     updatedAt: t.at
@@ -91,29 +120,33 @@ public struct DynamicIslandSummary: Codable, Equatable, Hashable, Sendable {
             let batteryLow: Bool
         }
 
-        let candidates: [Candidate] = snapshot.units.map { unit in
+        let candidates: [Candidate] = units.map { unit in
             let ov = overviewByID[unit.id]
             let care = careByUnit[unit.id]
             let species = SpeciesCatalog.ofCrop(unit.crop)
             let ref = CareRules.liveReference(species: species, plant: care, demo: snapshot.demo)
-            let mReading = ov?.reading(for: .moisture)
-            let ready = mReading != nil && mReading?.quality == "ok" && mReading?.value != nil && (snapshot.demo || CareRules.isFresh(mReading!.at, now: now))
+            let mReading = ov?.currentReading(for: .moisture, now: now)
+            let ready = mReading != nil
             let word = CareRules.moistureWord(ready ? mReading?.value : nil, reference: ref)
             let careState = care.map { CareRules.effectiveCareState($0, now: now) }
-            let attention = CareRules.attentionOf(careState: careState, word: word, ready: ready)
+            let attention: Attention = ready ? CareRules.attentionOf(careState: careState, word: word, ready: ready) : .stale
             let wet = careState == "above" || word?.tone == .wet
-            let batLow = (ov?.alerts.contains("battery_low") == true) ||
-                snapshot.deviceIssues.contains { $0.unitID == unit.id && $0.kind == "battery_low" }
+            let batLow = ov?.alerts.contains("device_revoked") != true && (
+                ov?.alerts.contains("battery_low") == true ||
+                snapshot.deviceIssues.contains { $0.unitID == unit.id && $0.kind == "battery_low" })
             return Candidate(unit: unit, overview: ov, care: care, attention: attention, wet: wet, batteryLow: batLow)
         }
 
-        guard let chosen = CareRules.pickFocus(items: candidates, attention: \.attention, lastOpenedID: selectedUnitID, id: { $0.unit.id }) else {
+        let battery = candidates.first { $0.batteryLow }
+        let priority = candidates.first { $0.attention == .needsWater } ?? battery
+        guard let chosen = priority ?? CareRules.pickFocus(items: candidates, attention: \.attention, lastOpenedID: selectedUnitID, id: { $0.unit.id }) else {
             return nil
         }
 
-        let moisture = chosen.overview?.reading(for: .moisture)?.value.map { Int($0.rounded()) }
-        let temp = chosen.overview?.reading(for: .temperature)?.value
-        let updated = chosen.overview?.at ?? snapshot.fetchedAt
+        let sample = chosen.overview?.currentReading(for: .moisture, now: now)
+        let moisture = sample?.value.map { Int($0.rounded()) }
+        let temp = chosen.overview?.currentReading(for: .temperature, now: now)?.value
+        let updated = sample?.at ?? chosen.overview?.at ?? snapshot.fetchedAt
 
         let tone: DynamicIslandTone
         let shortText: String
@@ -128,16 +161,26 @@ public struct DynamicIslandSummary: Codable, Equatable, Hashable, Sendable {
         } else if chosen.batteryLow {
             tone = .batteryLow
             shortText = "Baterai lemah"
-            sentence = "Periksa panel surya dan baterai perangkat pot."
-            compact = chosen.overview?.battery.map { String(format: "%.1fV", $0.volts) } ?? "Low"
+            sentence = "Periksa panel surya."
+            if let battery = chosen.overview?.battery, (2.5..<3.4).contains(battery.volts),
+               CareRules.isFresh(battery.at, now: now) {
+                compact = IslandFeed.voltLabel(battery.volts) + " V"
+            } else {
+                compact = "Lemah"
+            }
         } else if chosen.attention == .stale {
             tone = .stale
-            shortText = "Tanpa kabar"
+            shortText = "Data tertunda"
             sentence = CareRules.statusSentence(.stale, wet: false, allFine: false, since: nil)
             compact = "—"
+        } else if chosen.attention == .learning {
+            tone = .ok
+            shortText = "Belajar"
+            sentence = CareRules.statusSentence(.learning, wet: false, allFine: false, since: nil)
+            compact = moisture.map { "\($0)%" } ?? "—"
         } else if chosen.wet {
             tone = .wet
-            shortText = "Cukup basah"
+            shortText = "Tanah basah"
             sentence = CareRules.statusSentence(.fine, wet: true, allFine: false, since: nil)
             compact = moisture.map { "\($0)%" } ?? "Basah"
         } else {
@@ -151,7 +194,7 @@ public struct DynamicIslandSummary: Codable, Equatable, Hashable, Sendable {
             unitID: chosen.unit.id,
             potName: chosen.unit.name,
             cropName: chosen.unit.crop,
-            moisturePercent: moisture,
+            moisturePercent: chosen.attention == .stale ? nil : moisture,
             temperatureC: temp,
             statusShort: shortText,
             statusSentence: sentence,

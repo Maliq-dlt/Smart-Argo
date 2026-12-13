@@ -1,6 +1,40 @@
 import SwiftUI
 import TaneCore
 
+private struct FocusPlant: View {
+    @Environment(\.tanePalette) private var palette
+    @Environment(\.taneStill) private var still
+    let speciesID: Int
+    let day: Int?
+    let moisture: Double?
+    let pending: Bool
+    @State private var drop = 1.0
+
+    var body: some View {
+        ZStack {
+            if let moisture {
+                PotWater(moisture: moisture, color: palette.water, time: drop)
+            }
+            if let name = PlantStageAsset.resourceName(speciesID: speciesID, day: day),
+               let plant = PlantStageAsset.loadUIImage(named: name) {
+                Image(uiImage: plant).resizable().scaledToFit()
+            } else {
+                VectorPlantFallback(speciesID: speciesID).scaleEffect(0.56)
+            }
+        }
+        .frame(width: 100, height: 100)
+        .accessibilityHidden(true)
+        .onChange(of: pending) { saved in
+            TaneMotion.instant { drop = saved && !still ? 0 : 1 }
+        }
+        .onChange(of: still) { if $0 { TaneMotion.instant { drop = 1 } } }
+        .task(id: drop == 0) {
+            guard drop == 0, pending, !still else { return }
+            withAnimation(.linear(duration: 1.16)) { drop = 1 }
+        }
+    }
+}
+
 /// Primary "Hari ini" screen matching Android `HomeScreen.kt` with Dynamic Island–aware collapsing header,
 /// Live Activity quick control, responsive 2-column grid (stacking on accessibility text sizes), and bare-product setup.
 public struct HomeView: View {
@@ -12,11 +46,6 @@ public struct HomeView: View {
     @State private var creatingUnitProduct: Product?
     @State private var plantingSlot: Garden.Slot?
     @State private var askingUnitID: String?
-    @State private var showQuickAdd = false
-    @State private var showAddSite = false
-    @State private var showDeviceSetup = false
-    @State private var showProducts = false
-
     public init(model: TaneAppModel) {
         self.model = model
     }
@@ -45,8 +74,12 @@ public struct HomeView: View {
         let temperature: Double?
         let day: Int?
         let siteName: String?
+        let siteID: UUID?
+        let speciesID: Int
 
-        var statusWords: String { CareRules.statusWords(attention, wet: wet) }
+        let awaitingReading: Bool
+
+        var statusWords: String { awaitingReading ? "Siram dicatat" : CareRules.statusWords(attention, wet: wet) }
     }
 
     private var pots: [PotItem] {
@@ -64,9 +97,15 @@ public struct HomeView: View {
             let cycle = slot.flatMap { cyclesBySlot[$0.id] }
             let species = cycle.flatMap { SpeciesCatalog.byCode($0.speciesID) } ?? SpeciesCatalog.ofCrop(unit.crop)
             let ref = CareRules.liveReference(species: species, plant: care, demo: model.isDemo)
-            let mRead = ov?.reading(for: .moisture)
-            let ready = mRead != nil && mRead?.quality == "ok" && mRead?.value != nil && (model.isDemo || CareRules.isFresh(mRead!.at, now: now))
-            let word = CareRules.moistureWord(ready ? mRead?.value : nil, reference: ref)
+            func currentValue(_ sensor: SensorKind) -> Double? {
+                guard let reading = ov?.reading(for: sensor), reading.synced, reading.quality == "ok",
+                      let value = reading.value, sensor.validRange.contains(value),
+                      model.isDemo || CareRules.isFresh(reading.at, now: now) else { return nil }
+                return value
+            }
+            let moisture = currentValue(.moisture)
+            let ready = moisture != nil
+            let word = CareRules.moistureWord(moisture, reference: ref)
             let careState = care.map { CareRules.effectiveCareState($0, now: now) }
             let attention = CareRules.attentionOf(careState: careState, word: word, ready: ready)
             let wet = careState == "above" || word?.tone == .wet
@@ -81,12 +120,44 @@ public struct HomeView: View {
                 reference: ref,
                 attention: attention,
                 wet: wet,
-                moisture: ready ? mRead?.value : nil,
-                temperature: ov?.reading(for: .temperature)?.value,
+                moisture: moisture,
+                temperature: currentValue(.temperature),
                 day: day,
-                siteName: siteName
+                siteName: siteName,
+                siteID: slot?.siteID,
+                speciesID: species.speciesID,
+                awaitingReading: attention == .needsWater && IslandFeed.waitsForReading(
+                    overview: ov, unitID: unit.id, journal: model.journalByUnit[unit.id] ?? [],
+                    pending: model.pendingUndoUnitID.map { ($0, now) }, now: now)
             )
         }
+    }
+
+    private var unlinkedCycles: [Garden.Cycle] {
+        guard let garden = model.snapshot.garden else { return [] }
+        let units = Set(model.snapshot.units.map { $0.id.lowercased() })
+        let linked = Set(garden.slots.compactMap { slot -> UUID? in
+            guard let id = slot.unitID, units.contains(id.uuidString.lowercased()) else { return nil }
+            return slot.id
+        })
+        return garden.activeCycles.filter { !linked.contains($0.slotID) }
+    }
+
+    private struct PotGroup: Identifiable {
+        let id: UUID?
+        let title: String
+        let items: [PotItem]
+    }
+
+    private func groups(excluding focus: PotItem?) -> [PotGroup] {
+        let rest = pots.filter { $0.id != focus?.id }
+        let sites = model.snapshot.garden?.sites ?? []
+        var groups = sites.map { site in
+            PotGroup(id: site.id, title: site.name, items: rest.filter { $0.siteID == site.id })
+        }
+        let mine = rest.filter { pot in !sites.contains { $0.id == pot.siteID } }
+        groups.append(PotGroup(id: nil, title: "Pot saya", items: mine))
+        return groups.filter { !$0.items.isEmpty }
     }
 
     private var focusPot: PotItem? {
@@ -99,6 +170,8 @@ public struct HomeView: View {
     }
 
     private func toneColor(for pot: PotItem) -> Color {
+        // "Siram dicatat" is a confirmation, not a dry warning.
+        if pot.awaitingReading { return palette.okInk }
         switch pot.attention {
         case .needsWater: return palette.dryInk
         case .fine: return pot.wet ? palette.wetInk : palette.okInk
@@ -131,7 +204,7 @@ public struct HomeView: View {
                                 .background(palette.soft, in: Capsule())
                         } else if let bal = model.snapshot.rewardBalance, bal.active {
                             NavigationLink {
-                                RewardsWalletView(model: model)
+                                RewardsWalletView(model: model).navigationBarHidden(false)
                             } label: {
                                 HStack(spacing: 4) {
                                     Image(systemName: "sun.max.fill")
@@ -149,18 +222,6 @@ public struct HomeView: View {
                             .buttonStyle(.plain)
                         }
 
-                        Button {
-                            TaneHaptics.press()
-                            showQuickAdd = true
-                        } label: {
-                            Image(systemName: "plus")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(palette.onTint)
-                                .frame(width: 30, height: 30)
-                                .background(palette.tint, in: Circle())
-                        }
-                        .buttonStyle(FluidPressButtonStyle())
-                        .accessibilityLabel("Tambah ke kebun")
                     }
                 }
             ) {
@@ -183,15 +244,16 @@ public struct HomeView: View {
                     }
                 }
 
-                // Dynamic Island Live Activity quick control banner when pots exist.
-                if let summary = model.islandSummary {
-                    islandControlBar(summary: summary)
+                if let message = model.noticeMessage, !model.isDemo {
+                    Text(message).font(TaneType.footnote).foregroundStyle(palette.secondary)
                 }
 
                 // Focus Pot hero card.
                 if let focus {
                     focusCard(focus, allFine: pots.allSatisfy { $0.attention == .fine })
-                } else if !model.busy {
+                } else if model.busy {
+                    TaneCard { Text("Memuat kondisi kebun…").foregroundStyle(palette.ink) }
+                } else if unlinkedCycles.isEmpty {
                     TaneCard {
                         Text("Belum ada pot aktif")
                             .font(TaneType.headline)
@@ -238,22 +300,26 @@ public struct HomeView: View {
                     }
                 }
 
-                // Remaining pots grouped cleanly; switches from 2-column grid to vertical list on accessibility Dynamic Type.
-                let rest = pots.filter { $0.id != focus?.id }
-                if !rest.isEmpty {
-                    TaneSectionTitle("Pot lainnya")
-                    if dynamicTypeSize.isAccessibilitySize {
-                        VStack(spacing: 10) {
-                            ForEach(rest) { pot in
-                                potTile(pot)
+                ForEach(groups(excluding: focus)) { group in
+                    TaneSectionTitle(group.title)
+                    let columns = dynamicTypeSize.isAccessibilitySize ? 1 : 2
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: columns), spacing: 12) {
+                        ForEach(group.items) { pot in potTile(pot) }
+                    }
+                }
+                if !unlinkedCycles.isEmpty {
+                    TaneSectionTitle("Tanaman tanpa sensor")
+                    ForEach(unlinkedCycles) { cycle in
+                        NavigationLink {
+                            GardenPlantView(model: model, cycle: cycle).navigationBarHidden(false)
+                        } label: {
+                            TaneCard(padding: 15) {
+                                Text(cycle.nickname.isEmpty ? cycle.cropName : cycle.nickname)
+                                    .font(TaneType.headline).foregroundStyle(palette.ink)
+                                Text("\(cycle.tag) · Hari \(cycle.daysSincePlanted()) · Lihat siklus")
+                                    .font(TaneType.footnote).foregroundStyle(palette.secondary)
                             }
-                        }
-                    } else {
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                            ForEach(rest) { pot in
-                                potTile(pot)
-                            }
-                        }
+                        }.buttonStyle(FluidPressButtonStyle())
                     }
                 }
 
@@ -310,8 +376,9 @@ public struct HomeView: View {
                     }
                 }
             }
+            .navigationBarHidden(true)
             .navigationDestination(for: String.self) { unitID in
-                PotDetailView(model: model, unitID: unitID)
+                PotDetailView(model: model, unitID: unitID).navigationBarHidden(false)
             }
         }
         .onAppear { openLinkedPot() }
@@ -326,33 +393,6 @@ public struct HomeView: View {
             PlantInSlotSheet(model: model, slot: slot)
                 .presentationDetents([.medium])
                 .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showQuickAdd) {
-            QuickAddSheet(
-                onAddSite: { showAddSite = true },
-                onDeviceSetup: { showDeviceSetup = true },
-                onManageProducts: { showProducts = true }
-            )
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showAddSite) {
-            AddSiteSheet(model: model)
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showDeviceSetup) {
-            DeviceSetupSheet()
-                .presentationDetents([.large])
-                .presentationDragIndicator(.visible)
-        }
-        .sheet(isPresented: $showProducts) {
-            NavigationStack {
-                ProductsManageView(model: model)
-                    .toolbar {
-                        ToolbarItem(placement: .cancellationAction) { Button("Tutup") { showProducts = false } }
-                    }
-            }
         }
         .sheet(isPresented: Binding(get: { askingUnitID != nil }, set: { if !$0 { askingUnitID = nil } })) {
             if let uid = askingUnitID {
@@ -369,50 +409,13 @@ public struct HomeView: View {
         model.deepLinkPotID = nil
     }
 
-    private func islandControlBar(summary: DynamicIslandSummary) -> some View {
-        Button {
-            Task { await model.toggleLiveActivity() }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: model.liveActivity.isActive ? "sparkle" : "capsule.portrait.tophalf.filled")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(model.liveActivity.isActive ? palette.onTint : palette.tint)
-                    .frame(width: 30, height: 30)
-                    .background(model.liveActivity.isActive ? palette.tint : palette.soft, in: Circle())
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(model.liveActivity.isActive ? "Dynamic Island aktif" : "Pantau di Dynamic Island")
-                        .font(TaneType.subhead.weight(.semibold))
-                        .foregroundStyle(palette.ink)
-                    Text("\(summary.potName) · \(summary.compactValue) · \(summary.statusShort)")
-                        .font(TaneType.caption)
-                        .foregroundStyle(palette.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer()
-
-                Text(model.liveActivity.isActive ? "Matikan" : "Aktifkan")
-                    .font(TaneType.caption.weight(.semibold))
-                    .foregroundStyle(palette.tint)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(palette.soft, in: Capsule())
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .background(palette.cell, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(palette.separator.opacity(0.55), lineWidth: 0.75))
-        }
-        .buttonStyle(FluidPressButtonStyle())
-    }
-
     private func focusCard(_ pot: PotItem, allFine: Bool) -> some View {
         let tone = toneColor(for: pot)
         let history = model.histories[pot.id] ?? []
         let trace = CareRules.dayTrace(readings: history)
         let pendingUndo = model.pendingUndoUnitID == pot.id
-        let sentence = CareRules.statusSentence(pot.attention, wet: pot.wet, allFine: allFine, since: pot.overview?.at?.formatted(date: .omitted, time: .shortened))
+        let sentence = pot.awaitingReading ? "Tunggu bacaan berikutnya."
+            : CareRules.statusSentence(pot.attention, wet: pot.wet, allFine: allFine, since: pot.overview?.at?.formatted(date: .omitted, time: .shortened))
 
         return TaneCard(padding: 20) {
             Button {
@@ -442,14 +445,19 @@ public struct HomeView: View {
                             .background(tone.opacity(0.14), in: Capsule())
                     }
 
-                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                    let metrics = dynamicTypeSize >= .xxxLarge
+                        ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+                        : AnyLayout(HStackLayout(spacing: 8))
+                    metrics {
                         HStack(alignment: .firstTextBaseline, spacing: 2) {
-                            Text(pot.moisture.map { String(format: "%.0f", $0) } ?? "—")
+                            TaneReading(text: pot.moisture.map { String(format: "%.0f", $0) } ?? "—")
                                 .font(TaneType.figure)
                                 .foregroundStyle(palette.ink)
-                            Text("%")
-                                .font(TaneType.title3)
-                                .foregroundStyle(palette.secondary)
+                            if pot.moisture != nil {
+                                Text("%")
+                                    .font(TaneType.title3)
+                                    .foregroundStyle(palette.secondary)
+                            }
                         }
                         if let temp = pot.temperature {
                             VStack(alignment: .leading, spacing: 2) {
@@ -461,12 +469,17 @@ public struct HomeView: View {
                                     .foregroundStyle(palette.tertiary)
                             }
                         }
-                        Spacer()
+                        FocusPlant(speciesID: pot.speciesID, day: pot.day, moisture: pot.moisture, pending: pendingUndo)
+                            .id(pot.id)
                         Image(systemName: "chevron.right")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(palette.tertiary)
                     }
 
+                    Text(model.isDemo ? "Data latihan" : pot.overview?.at.map {
+                        "Diukur \($0.formatted(date: .abbreviated, time: .shortened))"
+                    } ?? "Menunggu kabar pertama")
+                    .font(TaneType.caption).foregroundStyle(palette.secondary)
                     Text(sentence)
                         .font(TaneType.subhead)
                         .foregroundStyle(palette.secondary)
@@ -483,7 +496,7 @@ public struct HomeView: View {
                     TaneSoftButton("Urungkan siram", systemImage: "arrow.uturn.backward") {
                         model.undoPendingWatering()
                     }
-                } else if pot.attention == .needsWater {
+                } else if pot.attention == .needsWater && !pot.awaitingReading {
                     WateringButton(model: model, unitID: pot.id)
                 } else {
                     TaneSoftButton("Tanya Nagi", systemImage: "bubble.left.and.bubble.right") {
@@ -530,16 +543,13 @@ public struct PotDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject var model: TaneAppModel
     let unitID: String
+    @Environment(\.dynamicTypeSize) private var textSize
 
     @State private var selectedSensor: SensorKind = .moisture
     @State private var showAskSheet = false
     @State private var showNoteSheet = false
     @State private var showProfileSheet = false
     @State private var weather: WeatherSnapshot?
-    @State private var noteText = ""
-    @State private var noteKind = "watering"
-    @State private var waterML: Double?
-
     public init(model: TaneAppModel, unitID: String) {
         self.model = model
         self.unitID = unitID
@@ -602,7 +612,7 @@ public struct PotDetailView: View {
                                         weather: weather,
                                         demoWeatherCondition: model.isDemo ? DemoCatalog.practiceWeather(unitID: unitID) : nil
                                     )
-                                    .padding(.top, metrics.chromeTopInset + 34)
+                                    .padding(.top, metrics.chromeTopInset)
 
                                     HStack(alignment: .bottom) {
                                         VStack(alignment: .leading, spacing: 5) {
@@ -631,11 +641,17 @@ public struct PotDetailView: View {
                             }
 
                             VStack(alignment: .leading, spacing: 16) {
-                                // Live sensor metric grid.
-                                HStack(spacing: 10) {
-                                    sensorStatCard(.moisture, reading: overview?.reading(for: .moisture))
-                                    sensorStatCard(.temperature, reading: overview?.reading(for: .temperature))
-                                    sensorStatCard(.ph, reading: overview?.reading(for: .ph))
+                                detailSummary
+                                TaneSectionTitle("Kondisi")
+                                let layout = textSize >= .xxxLarge || geo.size.width < 390
+                                    ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
+                                layout {
+                                    ForEach(SensorKind.allCases, id: \.self) { kind in
+                                        Button { selectedSensor = kind } label: {
+                                            sensorStatCard(kind, reading: overview?.reading(for: kind))
+                                        }.buttonStyle(FluidPressButtonStyle())
+                                        .accessibilityHint("Tampilkan di grafik")
+                                    }
                                 }
 
                                 // Probe error hints if any sensor failed.
@@ -704,20 +720,7 @@ public struct PotDetailView: View {
 
                                     Divider().overlay(palette.separator)
 
-                                    Button {
-                                        Task {
-                                            if let summary = DynamicIslandSummary.project(from: model.snapshot, selectedUnitID: unitID) {
-                                                await model.liveActivity.startOrUpdate(summary: summary)
-                                            }
-                                        }
-                                    } label: {
-                                        actionRow(
-                                            title: "Pantau di Dynamic Island",
-                                            subtitle: model.liveActivity.activePotID == unitID ? "Aktif memantau pot ini" : "Tampilkan status live di Dynamic Island & Lock Screen",
-                                            icon: "capsule.portrait.tophalf.filled"
-                                        )
-                                    }
-                                    .buttonStyle(.plain)
+                                    PlantMonitorControl(model: model, unitID: unitID)
                                 }
 
                                 // Battery & health summary.
@@ -739,7 +742,6 @@ public struct PotDetailView: View {
                             .padding(.bottom, 100)
                         }
                     }
-                    .ignoresSafeArea(edges: .top)
                     .background(palette.canvas.ignoresSafeArea())
                 }
             } else {
@@ -755,11 +757,17 @@ public struct PotDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
-        .task {
+        .onAppear { model.selectedUnitID = unitID }
+        .task(id: unitID) {
             await model.loadUnitDetails(unitID: unitID)
-            if let lat = linkedSite?.latitude, let lon = linkedSite?.longitude {
-                weather = await model.loadWeather(latitude: lat, longitude: lon)
-            }
+            guard !Task.isCancelled else { return }
+        }
+        .task(id: linkedSite) {
+            weather = nil
+            guard let location = linkedSite?.weatherLocation else { return }
+            let result = await model.loadWeather(latitude: location.latitude, longitude: location.longitude)
+            guard !Task.isCancelled else { return }
+            weather = result
         }
         .sheet(isPresented: $showAskSheet) {
             AskMascotSheet(model: model, unitID: unitID, mascotName: "Nagi")
@@ -767,39 +775,7 @@ public struct PotDetailView: View {
                 .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showNoteSheet) {
-            NavigationStack {
-                Form {
-                    Picker("Jenis kegiatan", selection: $noteKind) {
-                        Text("Siram").tag("watering")
-                        Text("Pupuk").tag("fertilizing")
-                        Text("Pangkas").tag("pruning")
-                        Text("Pengamatan").tag("observation")
-                    }
-                    if noteKind == "watering" {
-                        TextField("Jumlah air (mL)", value: $waterML, format: .number).keyboardType(.decimalPad)
-                    }
-                    if let message = model.errorMessage { Text(message) }
-                    TextField("Catatan singkat (opsional)", text: $noteText, axis: .vertical)
-                        .lineLimit(3...6)
-                }
-                .navigationTitle("Catat perawatan")
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .cancellationAction) { Button("Batal") { showNoteSheet = false } }
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button("Simpan") {
-                            Task {
-                                guard await model.appendCareNote(unitID: unitID, kind: noteKind, note: noteText, amountML: noteKind == "watering" ? waterML : nil) else { return }
-                                waterML = nil
-                                noteText = ""
-                                showNoteSheet = false
-                            }
-                        }
-                    }
-                }
-            }
-            .presentationDetents([.medium])
-            .presentationDragIndicator(.visible)
+            CareEntrySheet(model: model, unitID: unitID)
         }
         .sheet(isPresented: $showProfileSheet) {
             if let unit {
@@ -810,9 +786,45 @@ public struct PotDetailView: View {
         }
     }
 
+    @ViewBuilder private var detailSummary: some View {
+        let entries = model.journalByUnit[unitID] ?? []
+        if let species = SpeciesCatalog.byCode(speciesID), !species.curated {
+            LearningPanel(model: model, unitID: unitID, species: species.name)
+        }
+        let highlights = HighlightsEngine.highlights(readings: history, journal: entries, reference: reference)
+        if !highlights.isEmpty {
+            TaneSectionTitle("Sorotan")
+            TaneCard {
+                ForEach(highlights, id: \.self) { line in
+                    Text(line).font(TaneType.subhead).foregroundStyle(palette.ink)
+                }
+            }
+        }
+        if let rise = model.risesByUnit[unitID]?.first {
+            TaneCard {
+                Text("Ada kenaikan kelembapan pada \(rise.to.formatted(date: .abbreviated, time: .shortened)). Anda menyiram?")
+                HStack(spacing: 18) {
+                    WateringButton(model: model, unitID: unitID, rise: rise)
+                    Button("Abaikan") { Task { await model.dismissRise(unitID: unitID, rise: rise) } }
+                }
+            }
+        }
+        if let health = model.healthByUnit[unitID] {
+            TaneSectionTitle("Perangkat")
+            TaneCard {
+                LabeledContent("Perkiraan daya", value: health.daysLeft.map { String(format: "%.1f hari", $0) } ?? "Belum cukup data")
+                LabeledContent("Jeda kiriman", value: "\(health.gaps) dalam 7 hari")
+                LabeledContent("Kalibrasi kelembapan", value: health.moistureCalibratedAt?.formatted(date: .abbreviated, time: .omitted) ?? "Belum dikalibrasi")
+                LabeledContent("Kalibrasi pH", value: health.phCalibratedAt?.formatted(date: .abbreviated, time: .omitted) ?? "Belum dikalibrasi")
+            }.font(TaneType.subhead)
+        }
+        if let message = model.errorMessage { Text(message).foregroundStyle(palette.warn) }
+    }
+
     private func sensorStatCard(_ sensor: SensorKind, reading: SensorReading?) -> some View {
         let valueText: String
-        if let v = reading?.value, reading?.quality == "ok" {
+        if let reading, let v = reading.value, reading.quality == "ok", reading.synced,
+           sensor.validRange.contains(v), model.isDemo || CareRules.isFresh(reading.at) {
             valueText = String(format: sensor == .ph ? "%.1f" : "%.0f", v)
         } else {
             valueText = "—"
@@ -823,7 +835,7 @@ public struct PotDetailView: View {
                 .foregroundStyle(palette.secondary)
                 .lineLimit(1)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(valueText)
+                TaneReading(text: valueText)
                     .font(TaneType.title2.monospacedDigit())
                     .foregroundStyle(palette.ink)
                 Text(sensor.unit)
@@ -856,7 +868,50 @@ public struct PotDetailView: View {
     }
 }
 
+/// Only the pending note can be undone. Do not replay the pulse when reading an older journal entry.
+private nonisolated struct WateringReceipt: View, Animatable {
+    var progress: Double
+    let palette: TanePalette
+    let undo: @MainActor () -> Void
+
+    var animatableData: Double {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let title = "Siram dicatat"
+        VStack(alignment: .leading, spacing: 0) {
+            Label {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        ForEach(Array(title.enumerated()), id: \.offset) { index, character in
+                            Text(String(character))
+                                .opacity(min(1, max(0, (progress - Double(index) * 0.045) * 4)))
+                        }
+                    }.fixedSize(horizontal: true, vertical: false)
+                    Text(title)
+                }
+                .font(TaneType.headline)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(title))
+            } icon: {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(palette.tint)
+            }
+            Button("Urungkan", action: undo).frame(minHeight: 44)
+                .accessibilityLabel("Urungkan siram")
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(palette.soft, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .scaleEffect(CGFloat(1 + 0.02 * sin(.pi * progress)))
+    }
+}
+
 struct WateringButton: View {
+    @Environment(\.tanePalette) private var palette
+    @Environment(\.taneStill) private var still
+    @State private var receipt = 1.0
     @ObservedObject var model: TaneAppModel
     let unitID: String
     var rise: WateringRise? = nil
@@ -866,12 +921,27 @@ struct WateringButton: View {
     var body: some View {
         Group {
             if model.pendingUndoUnitID == unitID && rise == nil {
-                TaneSoftButton("Urungkan siram", systemImage: "arrow.uturn.backward") { model.undoPendingWatering() }
+                WateringReceipt(progress: still ? 1 : receipt, palette: palette) { model.undoPendingWatering() }
             } else if rise != nil {
                 Button("Catat siram") { showingAmount = true }
+            } else if IslandFeed.waitsForReading(overview: model.snapshot.overviews.first { $0.id == unitID },
+                                                   unitID: unitID, journal: model.journalByUnit[unitID] ?? []) {
+                Text("Siram dicatat. Tunggu bacaan berikutnya.")
+                    .font(TaneType.subhead)
             } else {
                 TanePrimaryButton("Sudah disiram", systemImage: "drop.fill") { showingAmount = true }
             }
+        }
+        .onChange(of: model.pendingUndoUnitID) { pending in
+            guard pending == unitID, rise == nil, !still else {
+                TaneMotion.instant { receipt = 1 }
+                return
+            }
+            TaneMotion.instant { receipt = 0 }
+        }
+        .task(id: receipt == 0) {
+            guard receipt == 0 else { return }
+            withAnimation(still ? nil : .linear(duration: 0.6)) { receipt = 1 }
         }
         .alert("Jumlah air yang diberikan", isPresented: $showingAmount) {
             TextField("Jumlah air (mL)", value: $volume, format: .number).keyboardType(.decimalPad)

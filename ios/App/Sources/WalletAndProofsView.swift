@@ -32,7 +32,7 @@ public struct RewardsWalletView: View {
                 TaneCard(padding: 20) {
                     Text("Saldo tersedia").font(TaneType.caption).foregroundStyle(palette.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text("\(balance.available)")
+                        TaneReading(text: "\(balance.available)")
                             .font(TaneType.figure)
                             .foregroundStyle(palette.ink)
                         Text("Sinar")

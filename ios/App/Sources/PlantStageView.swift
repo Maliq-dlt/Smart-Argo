@@ -22,20 +22,25 @@ public enum PlantStageAsset {
         }
     }
 
-    public static func loadUIImage(named name: String) -> UIImage? {
+    @MainActor private static let cache = NSCache<NSString, UIImage>()
+
+    @MainActor public static func loadUIImage(named name: String) -> UIImage? {
+        if let image = cache.object(forKey: name as NSString) { return image }
         let url = Bundle.main.url(forResource: name, withExtension: "webp")
             ?? Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "Plants")
         guard let url, let data = try? Data(contentsOf: url) else { return nil }
-        return UIImage(data: data)
+        guard let image = UIImage(data: data) else { return nil }
+        cache.setObject(image, forKey: name as NSString)
+        return image
     }
 }
 
 /// Interactive living plant hero stage extending smoothly behind the Dynamic Island:
 /// renders the real phase `.webp` artwork (or vector botanical fallback for Anggrek/Peoni),
-/// gently breathes in the breeze, and leans smoothly when brushed by a finger (zero bounce).
+/// follows horizontal drags only. A stationary page does not schedule animation frames.
 public struct PlantStageView: View {
     @Environment(\.tanePalette) private var palette
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.taneStill) private var reduceMotion
 
     let speciesID: Int
     let day: Int?
@@ -64,57 +69,57 @@ public struct PlantStageView: View {
                 .frame(width: 118, height: 18)
                 .offset(y: 4)
 
-            TimelineView(.animation(minimumInterval: reduceMotion ? 60 : (1.0 / 60.0), paused: reduceMotion)) { timeline in
-                let breeze = reduceMotion ? 0 : sin(timeline.date.timeIntervalSinceReferenceDate * 1.15) * 1.4
-                Group {
-                    if let uiImage = stageImage {
-                        Image(uiImage: uiImage)
-                            .resizable()
-                            .scaledToFit()
-                    } else {
-                        VectorPlantFallback(speciesID: speciesID)
-                    }
+            Group {
+                if let image = stageImage {
+                    Image(uiImage: image).resizable().scaledToFit()
+                } else {
+                    VectorPlantFallback(speciesID: speciesID)
                 }
-                .rotationEffect(.degrees(breeze + brushAngle), anchor: .bottom)
             }
+            .rotationEffect(.degrees(reduceMotion ? 0 : brushAngle), anchor: .bottom)
             .frame(height: 176)
             .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 4)
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8)
                     .onChanged { value in
-                        guard !reduceMotion else { return }
-                        let clamped = Double(max(-11, min(11, value.translation.width * 0.14)))
-                        brushAngle = clamped
+                        guard !reduceMotion, abs(value.translation.width) > abs(value.translation.height) else { return }
+                        brushAngle = Double(max(-5, min(5, value.translation.width * 0.06)))
                     }
                     .onEnded { _ in
-                        TaneHaptics.tick()
-                        withAnimation(TaneMotion.element(reduced: reduceMotion)) {
-                            brushAngle = 0
-                        }
+                        withAnimation(TaneMotion.element(reduced: reduceMotion)) { brushAngle = 0 }
                     }
             )
-            .onTapGesture {
-                guard !reduceMotion else { return }
-                TaneHaptics.tick()
-                withAnimation(.easeOut(duration: 0.18)) { brushAngle = 4.5 }
-                Task {
-                    try? await Task.sleep(for: .milliseconds(190))
-                    withAnimation(TaneMotion.element(reduced: reduceMotion)) { brushAngle = 0 }
-                }
-            }
+            .onChange(of: reduceMotion) { if $0 { brushAngle = 0 } }
         }
         .overlay(alignment: .topTrailing) {
-            if let weather {
-                WeatherPillView(condition: weather.condition, tempC: weather.temperatureC)
-            } else if let cond = demoWeatherCondition {
-                WeatherPillView(condition: cond, tempC: nil)
+            if let condition = weather?.condition ?? demoWeatherCondition {
+                TaneSurfaceButton(trailing: true, height: weather == nil ? 140 : 186, opening: .unfold) {
+                    WeatherPillView(condition: condition, tempC: weather?.temperatureC)
+                        .frame(minHeight: 44)
+                } content: { dismiss in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(condition.capitalized).font(TaneType.title3)
+                        if let weather {
+                            Text(String(format: "%.1f °C", weather.temperatureC)).font(TaneType.headline)
+                            if let rain = weather.rainProbability {
+                                Text("Peluang hujan \(rain)%").font(TaneType.subhead)
+                            }
+                            Text("Open-Meteo · CC BY 4.0").font(TaneType.footnote)
+                        } else {
+                            Text("Cuaca latihan").font(TaneType.body)
+                        }
+                        Button("Tutup", action: dismiss).frame(minHeight: 44)
+                    }
+                    .padding(10).foregroundStyle(palette.ink)
+                }
+                .accessibilityLabel("Cuaca, \(condition)")
             }
         }
     }
 }
 
 /// Vector fallback botanical pot for species without pre-rendered WebP stages (Anggrek bulan, Peoni).
-private struct VectorPlantFallback: View {
+struct VectorPlantFallback: View {
     @Environment(\.tanePalette) private var palette
     let speciesID: Int
 

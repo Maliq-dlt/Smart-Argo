@@ -136,6 +136,35 @@ final class TaneCoreExpansionTests: XCTestCase {
         XCTAssertEqual(summary?.deepLinkURL?.absoluteString, "tane://pot/u-hot")
     }
 
+    func testPinDoesNotFollowPriorityOrShowInvalidReadings() throws {
+        let now = Date()
+        let pot = PlantUnit(id: "pinned", productID: "p1", name: "Cabai", crop: "Cabai")
+        let urgent = PlantUnit(id: "urgent", productID: "p2", name: "Bawang", crop: "Bawang")
+        let snapshot = DashboardSnapshot(units: [pot, urgent], overviews: [
+            UnitOverview(id: pot.id, at: now, alerts: [], readings: [
+                SensorReading(sensor: .temperature, quality: "ok", value: 38, at: now, synced: false),
+                SensorReading(sensor: .moisture, quality: "ok", value: 50, at: now)
+            ]),
+            UnitOverview(id: urgent.id, at: now, alerts: [], readings: [
+                SensorReading(sensor: .temperature, quality: "ok", value: 37, at: now),
+                SensorReading(sensor: .moisture, quality: "ok", value: 72, at: now.addingTimeInterval(-5000))
+            ])
+        ], demo: true, fetchedAt: now)
+        let auto = try XCTUnwrap(DynamicIslandSummary.project(from: snapshot, selectedUnitID: pot.id, now: now))
+        XCTAssertEqual(auto.unitID, urgent.id)
+        XCTAssertNil(auto.moisturePercent)
+        let pin = try XCTUnwrap(DynamicIslandSummary.pinned(pot.id, in: snapshot, now: now))
+        XCTAssertEqual(pin.unitID, pot.id)
+        XCTAssertEqual(pin.moisturePercent, 50)
+        XCTAssertNil(pin.temperatureC)
+        XCTAssertNil(DynamicIslandSummary.pinned("missing", in: snapshot, now: now))
+        let stale = pin.display(stale: true)
+        XCTAssertEqual(stale.deepLinkURL, pin.deepLinkURL)
+        XCTAssertEqual(stale.tone, .stale)
+        XCTAssertEqual(stale.compactValue, "—")
+        XCTAssertNil(stale.moisturePercent)
+    }
+
     func testDemoFallbackProvidesHistoryAndFreshSummary() {
         let now = Date()
         let demo = DemoCatalog.fallbackSnapshot(now: now)
