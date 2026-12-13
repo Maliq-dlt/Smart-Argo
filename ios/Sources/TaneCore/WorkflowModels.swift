@@ -475,7 +475,7 @@ public enum SoftAPRules: Sendable {
            let code = obj["code"] as? String {
             switch code {
             case "adc_out_of_range":
-                return "Tegangan sensor di luar rentang (100–2999 mV). Periksa sambungan probe."
+                return "Tegangan sensor di luar rentang (100–2999 mV). Periksa sambungan sensor."
             case "invalid_span":
                 return "Selisih dua titik kalibrasi terlalu kecil atau terbalik. Ulangi dari titik pertama."
             default:

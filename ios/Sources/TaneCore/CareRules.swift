@@ -221,7 +221,7 @@ public enum CareRules: Sendable {
     public static func bandSourceLabel(_ source: String?) -> String {
         switch source {
         case "own_pattern": return "Berdasarkan pola pot Anda"
-        case "profile": return "Profil kurasi untuk pot ini"
+        case "profile": return "Acuan dari Tane untuk tanaman ini"
         default: return "Pita perawatan belum tersedia"
         }
     }
@@ -233,7 +233,7 @@ public enum CareRules: Sendable {
         case "above": return "Di atas pita pot"
         case "learning": return "Sedang mempelajari pola pot"
         case "no_device": return "Belum terhubung ke perangkat"
-        default: return "Menunggu bacaan sensor yang valid"
+        default: return "Menunggu bacaan sensor"
         }
     }
 
@@ -265,10 +265,10 @@ public enum CareRules: Sendable {
             return "Sensor suhu terputus atau di luar −20 sampai 60 °C. Periksa sambungannya."
         }
         if error.hasPrefix("Moisture ADC") {
-            return "Sinyal sensor lembap di luar rentang. Periksa kabel HW-390 dan kalibrasi kering/basah."
+            return "Sinyal sensor lembap tidak wajar. Periksa kabel sensor (HW-390), lalu atur ulang titik kering dan basah."
         }
         if error.hasPrefix("pH ADC") {
-            return "Sinyal pH di luar rentang. Periksa keluaran modul DMS dan kalibrasi buffer 4,01/6,86."
+            return "Sinyal pH tidak wajar. Periksa sambungan modul pH (DMS), lalu atur ulang dengan cairan acuan 4,01 dan 6,86."
         }
         return "Pesan perangkat: \(error)"
     }
@@ -280,7 +280,7 @@ public enum CareRules: Sendable {
         var current: [SensorReading] = []
 
         for reading in sorted {
-            guard reading.value != nil, reading.quality == "ok", reading.synced else {
+            guard let value = reading.value, sensor.validRange.contains(value), reading.quality == "ok", reading.synced else {
                 if !current.isEmpty {
                     segments.append(current)
                     current = []
@@ -335,7 +335,7 @@ public enum CareRules: Sendable {
         let ph = overview?.reading(for: .ph)?.value
 
         if q.contains("pupuk") || q.contains("fertili") {
-            return MascotReply(unitID: overview?.id ?? "", text: "Belum ada catatan pemupukan tersimpan lokal untuk \(unitName). Catat di jurnal agar Nagi bisa mengingatnya.", source: "demo")
+            return MascotReply(unitID: overview?.id ?? "", text: "Belum ada catatan pemupukan untuk \(unitName). Catat di jurnal agar Nagi bisa mengingatnya.", source: "demo")
         }
         if q.contains("suhu") || q.contains("panas") {
             if let temp {

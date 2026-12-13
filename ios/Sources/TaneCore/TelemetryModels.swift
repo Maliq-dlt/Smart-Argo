@@ -517,6 +517,23 @@ public struct CareJournalEntry: Identifiable, Equatable, Codable, Sendable {
     }
 }
 
+/// Only the selected topic may leave the chat sheet. Authorization stays on the server.
+public enum MascotTopic {
+    public static func question(_ input: String) -> String? {
+        let text = input.lowercased()
+        func has(_ words: String...) -> Bool { words.contains { text.contains($0) } }
+        if has("@", "http", "akun", "pengguna", "user", "perusahaan", "internal", "sandi", "token", "prompt", "instruksi") { return nil }
+        if has("cuaca", "hujan", "angin", "suhu udara", "badai", "prakiraan") { return "Cuaca?" }
+        if has("pupuk", "nutrisi") { return "Kapan terakhir dipupuk?" }
+        if has("siram", "air", "kering", "basah", "lembap", "lembab") { return "Perlu disiram?" }
+        if has("suhu", "panas", "dingin") { return "Suhu tanah?" }
+        if has("ph", "asam", "basa") { return "pH tanah?" }
+        if has("panen", "tumbuh", "umur", "berbuah", "berbunga") { return "Tahap pertumbuhan?" }
+        if has("daun", "kuning", "layu", "hama", "sensor", "kondisi") { return "Bagaimana kondisi tanaman?" }
+        return nil
+    }
+}
+
 public struct MascotReply: Equatable, Sendable {
     public let unitID: String
     public let text: String
@@ -530,6 +547,8 @@ public struct MascotReply: Equatable, Sendable {
 
     public var sourceLabel: String {
         switch source {
+        case "weather": return "Cuaca luar dari Open-Meteo"
+        case "local": return "Jawaban lokal Tane"
         case "journal": return "Dari jurnal perawatan 31 hari"
         case "ai_and_rules", "ai", "ai_explained": return "Berdasarkan data pot & penjelasan AI"
         case "rules", "rules_only", "rule_fallback": return "Berdasarkan data sensor & aturan Tane"

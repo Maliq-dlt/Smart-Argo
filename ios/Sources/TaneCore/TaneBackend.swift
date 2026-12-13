@@ -1,6 +1,13 @@
 import Foundation
 import Supabase
 
+// Keep cursor timestamps verbatim: rounding subsecond precision skips entries at page boundaries.
+public struct JournalCursor: Equatable, Sendable {
+    let snapshot: String
+    let observedAt: String
+    let id: UUID
+}
+
 public enum AccountState: Equatable, Sendable {
     case signedOut
     case needsTOTP(factorID: String)
@@ -439,12 +446,31 @@ public actor TaneBackend {
     }
 
     public func readCareJournal(unitID: String, limit: Int = 50) async throws -> [CareJournalEntry] {
+        let page = try await carePage(unitID: unitID, limit: limit)
+        return page.entries
+    }
+
+    public func carePage(unitID: String, before: JournalCursor? = nil, limit: Int = 50) async throws -> (entries: [CareJournalEntry], next: JournalCursor?) {
         try await begin()
         defer { finish() }
         _ = try await requireSignedIn()
-        struct Params: Encodable, Sendable { let p_unit_id: String; let p_limit: Int }
-        let data = try await rpc("read_my_care_journal", params: Params(p_unit_id: unitID, p_limit: max(1, min(100, limit))))
-        return try PayloadParsers.parseCareJournal(data)
+        struct Params: Encodable, Sendable {
+            let p_unit_id: String, p_limit: Int
+            let p_snapshot_as_of: String?, p_before_observed_at: String?, p_before_id: UUID?
+        }
+        struct Page: Decodable {
+            struct Cursor: Decodable { let observed_at: String; let id: UUID }
+            let snapshot_as_of: String
+            let next_cursor: Cursor?
+        }
+        let params = Params(p_unit_id: unitID, p_limit: max(1, min(100, limit)), p_snapshot_as_of: before?.snapshot,
+                            p_before_observed_at: before?.observedAt, p_before_id: before?.id)
+        let data = try await rpc("read_my_care_journal", params: params)
+        let page = try JSONDecoder().decode(Page.self, from: data)
+        guard before == nil || page.snapshot_as_of == before?.snapshot else { throw TaneError.invalidResponse }
+        let next = page.next_cursor.map { JournalCursor(snapshot: page.snapshot_as_of, observedAt: $0.observed_at, id: $0.id) }
+        guard next == nil || next != before else { throw TaneError.invalidResponse }
+        return (try PayloadParsers.parseCareJournal(data), next)
     }
 
     public func setAlertPreferences(emailEnabled: Bool, kinds: Set<String>) async throws -> AlertPreferences {
@@ -580,7 +606,10 @@ public actor TaneBackend {
         guard (1...500).contains(clean.count) else { throw TaneError.rejected(code: "invalid_question") }
         _ = try await requireSignedIn()
 
-        let lower = clean.lowercased()
+        guard let topic = MascotTopic.question(clean), topic != "Cuaca?" else {
+            throw TaneError.rejected(code: "invalid_question")
+        }
+        let lower = topic.lowercased()
         if lower.contains("pupuk") || lower.contains("pemupukan") || lower.contains("fertili") {
             struct JournalParams: Encodable, Sendable { let p_unit_id: String; let p_limit: Int }
             let data = try await rpc("read_my_care_journal", params: JournalParams(p_unit_id: unitID, p_limit: 100))
@@ -608,7 +637,7 @@ public actor TaneBackend {
             "unit_id": unitID,
             "device_id": deviceID,
             "request_id": UUID().uuidString.lowercased(),
-            "question": clean,
+            "question": topic,
         ]
         let responseData = try await edgeFunction("unit-explanation", body: body, timeout: 45)
         return try PayloadParsers.parseExplanation(responseData, unitID: unitID, deviceID: deviceID)
