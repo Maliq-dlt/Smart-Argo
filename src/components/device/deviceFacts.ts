@@ -29,7 +29,7 @@ export function labelsFor(mode: DeviceMode): LabelId[] {
 }
 
 const aria: Record<DeviceMode, string> = {
-  studio: 'Perangkat Tane berdiri di atas dua probe baja',
+  studio: 'Perangkat Tane berdiri di atas dua probe baja dan berputar perlahan',
   label: 'Perangkat Tane dengan penanda panel surya, LED baca, dan probe zona akar',
   tembus: 'Cangkang perangkat dibuat tembus pandang, memperlihatkan papan ESP32 dan baterai di dalamnya',
   tanah: 'Perangkat Tane tertancap di tanah, probe membaca zona akar',

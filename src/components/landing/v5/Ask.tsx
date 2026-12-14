@@ -1,5 +1,9 @@
 import { ArrowRight } from '@phosphor-icons/react'
-import { useId, useState, type CSSProperties } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
+import { gsap } from 'gsap'
+import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin'
+
+import { motionOk, revealHeadings } from './effects'
 import { ShallotPlant } from './GardenArt'
 import { ChiliPlant } from './PlantArt'
 import { askEngine, crops, dryShare, localeText, pickCase, ruleOf, thresholds } from '../../../lib/landingNarrative'
@@ -8,14 +12,34 @@ import type { StoryCrop } from '../../../lib/landingStory'
 /* "Ask the engine": pick a crop, slide the soil moisture, and read the advice and its reason, straight from the
  * simulator's rule engine with that crop's profile. The pot is drawn in PlantArt's 400 × 610 space (soil top at 368). */
 const SHALLOT = 1.3 // the garden scene's shallot, scaled to this pot
+gsap.registerPlugin(DrawSVGPlugin)
 
 export default function Ask() {
-  const slider = useId()
+  const root = useRef<HTMLElement>(null), plant = useRef<SVGGElement>(null), firstCrop = useRef(true), slider = useId()
   const [crop, setCrop] = useState<StoryCrop>('cabai'), [moisture, setMoisture] = useState(45)
   const decision = askEngine(crop, moisture), rule = ruleOf(decision), limit = thresholds(pickCase(crop, 'dry').data)
   const name = crops.find(c => c.id === crop)!.name
 
-  return <section id="tanya" className="v5-ask" tabIndex={-1} aria-labelledby="v5-ask-title">
+  useLayoutEffect(() => {
+    const host = root.current!
+    const ctx = gsap.context(() => { if (motionOk()) revealHeadings(host) }, host)
+    return () => ctx.revert()
+  }, [])
+
+  // A new crop draws itself into the pot the way the plants draw in the story above: outlines, then fills, then veins.
+  useLayoutEffect(() => {
+    if (firstCrop.current) { firstCrop.current = false; return }
+    if (!motionOk()) return
+    const ctx = gsap.context(() => {
+      gsap.timeline()
+        .from('.v5-draw-line', { drawSVG: '0%', duration: .7, ease: 'power2.out', stagger: { amount: .45 } }, 0)
+        .from('.v5-draw-fill', { fillOpacity: 0, duration: .4, stagger: { amount: .35 } }, .3)
+        .from('.v5-draw-vein', { drawSVG: '0%', duration: .3, stagger: { amount: .3 } }, .55)
+    }, plant)
+    return () => ctx.revert()
+  }, [crop])
+
+  return <section ref={root} id="tanya" className="v5-ask" tabIndex={-1} aria-labelledby="v5-ask-title">
     <div className="v5-ask-art v5-tone-sage">
       <svg viewBox="0 0 400 610" preserveAspectRatio="xMidYMax meet" role="img" aria-label={`Ilustrasi pot ${name.toLowerCase()} dengan probe di zona akar; lapisan tanah kering di atas menebal saat kelembapan turun`}>
         <defs><clipPath id="v5-ask-soil"><path d="M76 368H324L304 578H96Z" /></clipPath></defs>
@@ -26,7 +50,7 @@ export default function Ask() {
         {/* The device in the 3D model's proportions (deviceModel.ts): body 0.73 wide per unit of height, the lower
             quarter a graphite skirt, solar panel on a flat top, probes 0.8 of the body height, 0.24 of its width apart. */}
         <path className="v5-ask-probe" d="M261 366V428M275 366V428" />
-        <g>
+        <g ref={plant} key={crop}>
           {crop === 'cabai'
             ? <ChiliPlant />
             : <g transform={`translate(${200 - 912 * SHALLOT} ${368 - 632 * SHALLOT}) scale(${SHALLOT})`}><ShallotPlant /></g>}
@@ -42,7 +66,7 @@ export default function Ask() {
       </svg>
     </div>
     <div className="v5-ask-panel">
-      <h2 id="v5-ask-title">Tanya mesinnya.</h2>
+      <h2 id="v5-ask-title" data-split>Tanya mesinnya.</h2>
       <p>Geser kelembapan tanah. Saran dan alasannya datang dari mesin aturan yang sama dengan Tane.</p>
       {/* --i places the sliding thumb under the pressed crop. */}
       <div className="v5-ask-crops" role="group" aria-label="Tanaman" style={{ '--i': crops.findIndex(c => c.id === crop) } as CSSProperties}>
@@ -58,10 +82,13 @@ export default function Ask() {
         </div>
       </div>
       <div className="v5-ask-answer" data-tone={decision.decision === 'AMATI' ? 'calm' : 'act'} aria-live="polite">
-        <span className="v5-ask-rule">{rule.label}</span>
-        <h3>{decision.action}</h3>
-        <p>{localeText(decision.reason)}</p>
-        <small>Pemicu: {localeText(rule.criterion)}</small>
+        {/* Keyed by the answer, so a new answer fades in instead of the text swapping in place. */}
+        <div key={`${crop} ${decision.action}`} className="v5-ask-answer-body">
+          <span className="v5-ask-rule">{rule.label}</span>
+          <h3>{decision.action}</h3>
+          <p>{localeText(decision.reason)}</p>
+          <small>Pemicu: {localeText(rule.criterion)}</small>
+        </div>
       </div>
       <div className="v5-ask-actions">
         <a className="sa-btn sa-btn-dark" href="#statistik">Buka Tane<ArrowRight aria-hidden="true" /></a>
