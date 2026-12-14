@@ -46,12 +46,49 @@ function toneClass(tone: Tone): string {
   return 'tane-tone-muted'
 }
 
+const ROLL_MS = 400
+const rollEase = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+
+/**
+ * A number that rolls through the values between the old and the new one (400 ms ease-in-out, like Android's
+ * rollingNumber) instead of jumping. The first value shows at once; reduced motion and "—" jump.
+ */
+export function useRolling(value: number | null): number | null {
+  const still = useReducedMotion()
+  const [shown, setShown] = useState(value)
+  const current = useRef(value)
+  useEffect(() => {
+    const from = current.current
+    if (value === null || from === null || still || from === value) { current.current = value; setShown(value); return }
+    let frame = 0
+    const start = performance.now()
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - start) / ROLL_MS)
+      current.current = from + (value - from) * rollEase(t)
+      setShown(current.current)
+      if (t < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [value, still])
+  return shown
+}
+
+/**
+ * A number that rolls; [format] writes it (the final value is always exact). Rounded to whole numbers unless [exact],
+ * for decimals such as °C and pH that [format] rounds itself.
+ */
+export function Rolling({ value, format = n => String(n), empty = '—', exact = false }: { value: number | null; format?: (n: number) => string; empty?: string; exact?: boolean }) {
+  const shown = useRolling(value)
+  return <>{shown === null ? empty : format(exact ? shown : Math.round(shown))}</>
+}
+
 /** Fraunces big moisture percentage + "lembap" (HomeScreen.kt RollingPercent). */
 export function RollingPercent({ value }: { value: number | null }) {
   const spoken = value !== null ? `${Math.round(value)} persen lembap` : 'Belum ada bacaan lembap'
   return (
     <div className="tane-rolling-pct" aria-label={spoken}>
-      <span className="tane-rolling-num" aria-hidden="true">{value === null ? '—' : `${Math.round(value)}%`}</span>
+      <span className="tane-rolling-num" aria-hidden="true"><Rolling value={value} format={n => `${n}%`} /></span>
       {value !== null && <span className="tane-rolling-unit" aria-hidden="true">lembap</span>}
     </div>
   )
@@ -59,7 +96,7 @@ export function RollingPercent({ value }: { value: number | null }) {
 
 /** Exact integer for Sinar balances (Wallet.kt RollingCount). */
 export function RollingCount({ value, className = '' }: { value: number | null; className?: string }) {
-  return <span className={className}>{value === null ? '—' : grouped(Math.round(value))}</span>
+  return <span className={className}><Rolling value={value} format={grouped} /></span>
 }
 
 /** Sliding pill segmented control (Kit.kt Segmented) — smooth tween, zero overshoot. */

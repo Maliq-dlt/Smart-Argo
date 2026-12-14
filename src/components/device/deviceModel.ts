@@ -461,7 +461,7 @@ export function createDeviceScene(canvas: HTMLCanvasElement, context: WebGL2Rend
   const REST = -0.35
   let spin = REST, velocity = 0, dragging = false, lastX = 0, idleSince = 0, lastTime = 0
   const down = (e: PointerEvent) => { dragging = true; lastX = e.clientX; velocity = 0; canvas.setPointerCapture(e.pointerId) }
-  const move = (e: PointerEvent) => { if (!dragging) return; const delta = (e.clientX - lastX) * 0.01; spin += delta; velocity = Math.max(-.035, Math.min(.035, delta)); lastX = e.clientX }
+  const move = (e: PointerEvent) => { if (!dragging) return; velocity = (e.clientX - lastX) * 0.01; spin += velocity; lastX = e.clientX }
   const up = () => { dragging = false; idleSince = performance.now() }
   canvas.addEventListener('pointerdown', down)
   canvas.addEventListener('pointermove', move)
@@ -606,27 +606,26 @@ export function createDeviceScene(canvas: HTMLCanvasElement, context: WebGL2Rend
       rootGrow = approach(rootGrow, mode === 'tanah' ? Math.min(1, soilProgress / 0.85) : mode === 'angka' ? 1 : 0, k)
       mergedRootsGeo.setDrawRange(0, Math.floor(triCount * rootGrow) * 3)
 
-      // In 'label' and 'tembus', hold the three-quarter front view so the LED, Tane mark, probes, and ESP32 stay
+      // In 'label' and 'tembus', gently sway in three-quarter front view so the LED, Tane mark, probes, and ESP32 stay
       // clearly presented instead of turning their blank back to the reader (dragging still rotates 360° freely).
       const showcase = mode === 'label' || mode === 'tembus'
       const present = mode === 'angka' && highlight
         ? PRESENT[highlight]
         : showcase
-          ? REST
+          ? (reduced ? REST : REST + Math.sin(time * 0.0006) * 0.24)
           : null
       const smooth = mode === 'angka' ? 0.6 : showcase ? 0.45 : inSoil ? 0.22 : 0.35, step = Math.min(0.1, elapsed)
       if (snapNext && !dragging && present === null) { spin = REST; velocity = 0 }
       if (!dragging) {
-        const decay = Math.exp(-12 * dt)
-        spin += velocity * (1 - decay) * 5
-        velocity *= decay
+        velocity *= 0.92
+        spin += velocity
         const idle = performance.now() - idleSince
         if (present !== null && idle > 1200) {
           turn[0] = spin
           const to = present + TAU * Math.round((spin - present) / TAU)
           if (instant) { turn[0] = to; turnVel[0] = 0 } else damp(turn, turnVel, 0, to, smooth, step)
           spin = turn[0]
-        }
+        } else if (present === null && !reduced && idle > 2500) spin += 0.3 * dt
       } else turnVel[0] = 0
       device.rotation.y = spin
       device.updateMatrixWorld()

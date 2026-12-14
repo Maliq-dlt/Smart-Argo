@@ -130,7 +130,7 @@
 .tane-title3 {
   font-family: var(--font-ui);
   font-weight: 600;
-  font-size: 1.1875rem;
+  font-size: 1.25rem; /* Android T.title3 20 sp */
   line-height: 1.28;
   letter-spacing: -0.005em;
   color: var(--t-ink);
@@ -138,7 +138,7 @@
 .tane-headline {
   font-family: var(--font-ui);
   font-weight: 600;
-  font-size: 1rem;
+  font-size: 1.0625rem; /* Android T.headline 17 sp */
   line-height: 1.32;
   color: var(--t-ink);
 }
@@ -386,11 +386,6 @@ a.tane-cell:hover {
   border: 1px solid var(--t-separator);
   overflow: hidden;
   padding: clamp(1rem, 2vw, 1.875rem);
-  cursor: pointer;
-  transition: border-color 220ms var(--t-ease-calm), transform 180ms var(--t-ease-calm);
-}
-.tane-focus-card:hover {
-  border-color: color-mix(in srgb, var(--t-tint) 38%, var(--t-separator));
 }
 .tane-focus-top {
   position: relative;
@@ -629,7 +624,7 @@ a.tane-cell:hover {
   font: 600 0.875rem/1 var(--font-ui);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  transition: opacity 160ms var(--t-ease-calm);
+  transition: opacity 160ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
 }
 .tane-glass-icon {
   width: 2.35rem;
@@ -1184,3 +1179,7 @@ html[data-still=true] .tane-wallet-amount { animation: none; }
 @keyframes tane-trace-land { from { opacity: 0; transform: scale(.6); } }
 @media (prefers-reduced-motion: reduce) { .tane-trace-line, .tane-trace-area, .tane-trace-dot { animation: none; } }
 html[data-still=true] :is(.tane-trace-line, .tane-trace-area, .tane-trace-dot) { animation: none; }
+
+/* Account without any sensor reading yet (Today). */
+.tane-unwired { display: grid; gap: .6rem; justify-items: start; max-width: 40rem; }
+.tane-unwired > h2, .tane-unwired > p { margin: 0; }

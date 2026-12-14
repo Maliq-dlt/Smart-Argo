@@ -131,8 +131,8 @@ private fun <T> arrival() = spring<T>(dampingRatio = .6f, stiffness = 256f)
 
 private const val ARRIVAL_MS = 648
 // Keep both ends in the same place as the reading changes. The camera never takes a share of this target.
-internal val IslandWidth = 120.dp
-private val FoldedHeight = 30.dp
+internal val IslandWidth = 124.dp
+private val FoldedHeight = 32.dp
 private val TargetHeight = 48.dp
 private val CapsuleInset = 4.dp
 internal val IslandLabelTop = CapsuleInset + FoldedHeight
@@ -281,16 +281,34 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
     return bounds.center
 }
 
-@Composable internal fun islandCamera(): Offset? {
+/** The front camera in window pixels: its centre, and its lens diameter when the system draws the real hole. */
+internal class IslandCamera(val centre: Offset, val lens: Float?)
+
+/** The lens is only known from a hole-sized outline; a reserved square (often 40 dp) says nothing about it. */
+internal fun lensOf(bounds: Rect?, density: Float): Float? =
+    bounds?.takeIf { !it.isEmpty && it.width <= 24 * density && it.height <= 24 * density }?.let { min(it.width, it.height) }
+
+/**
+ * The folded capsule around a camera, as Dynamic Island hugs its sensors: about three lenses tall, at least 34 dp (the
+ * floor open-source island overlays such as islandroid use; iPhone's island is 37 pt) and 3.6 heights wide, never under
+ * the plain capsule's 124 dp. [step] is the user's own size from Akun › Tampilan, 2 dp of height each, and only a
+ * fallback: the lens comes from the system. Returns (height, width) in px.
+ */
+internal fun capsuleAround(lens: Float?, density: Float, step: Int): Pair<Float, Float> {
+    val h = (max((lens ?: (11 * density)) * 3.2f, 34 * density) + step * 2 * density).coerceIn(28 * density, 44 * density)
+    return h to max(h * 3.6f, 124 * density)
+}
+
+@Composable internal fun islandCamera(): IslandCamera? {
     val window = LocalWindowInfo.current.containerSize
     val density = LocalDensity.current
     if (window.width >= window.height || WindowInsets.displayCutout.getTop(density) == 0) return null
     val outline = WindowInsets.cutoutPath?.getBounds()
-    cameraCentre(outline, window.width, density.density)?.let { return it }
+    cameraCentre(outline, window.width, density.density)?.let { return IslandCamera(it, lensOf(outline, density.density)) }
     val cutout = ViewCompat.getRootWindowInsets(LocalView.current)?.displayCutout ?: return null
     val hole = cutout.boundingRects.singleOrNull() ?: return null
     val bounds = Rect(hole.left.toFloat(), hole.top.toFloat(), hole.right.toFloat(), hole.bottom.toFloat())
-    return cameraCentre(bounds, window.width, density.density)
+    return cameraCentre(bounds, window.width, density.density)?.let { IslandCamera(it, lensOf(bounds, density.density)) }
 }
 
 /** The island over the signed-in shell; its own clock, so the minute tick recomposes only the island. */
@@ -315,7 +333,6 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
     val density = LocalDensity.current
     val context = LocalContext.current
     val still = LocalReducedMotion.current
-    val haptics = rememberHaptics()
 
     // Closing a card hides it from the pile only; the pot, its data and the capsule stay. A key that goes away is
     // forgotten, so the same news coming back later is shown again.
@@ -347,11 +364,13 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
     // One gesture per arrival: gather, let go, ripple. Only news that came in by itself plays it (Maliq 13 Des): a tap
     // just opens, smoothly, so reading or opening a card never sets the page moving.
     // On Android 13+ the page under the island takes the gather and the ripple too (PageRipple), from the capsule's middle.
+    // Counted per arrival, never keyed to the front card: closing a card hands the capsule to the next one quietly.
     val phase = remember { Animatable(1f) }
     val ripple = LocalPageRipple.current
     val anchor = remember { FloatArray(1) }
-    LaunchedEffect(open, automatic, news.key, single, still) {
-        if (open && automatic && !still) {
+    var arrivals by remember { mutableIntStateOf(0) }
+    LaunchedEffect(arrivals, still) {
+        if (arrivals > 0 && !still) {
             phase.snapTo(0f)
             if (ripple?.supported == true) launch { ripple.play(Offset(view.width / 2f, anchor[0])) }
             launch { delay(PageRipple.IN.toLong()); UiSounds.play(context, UiSounds.Cue.Ripple) }
@@ -367,6 +386,7 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
         if (enabled && !open && active.any { it !in seen }) {
             open = true
             automatic = true
+            arrivals++
         }
         seen = known
         if (!enabled || (automatic && active.isEmpty())) close()
@@ -393,12 +413,14 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
     with(density) {
         val top = safeTop.roundToPx()
         val inset = CapsuleInset.roundToPx()
-        val h0 = (if (camera == null) FoldedHeight else 24.dp).roundToPx()
-        val w0 = IslandWidth.roundToPx()
+        val around = camera?.let { capsuleAround(it.lens, density.density, Appearance.islandSize) }
+        val h0 = around?.first?.roundToInt() ?: FoldedHeight.roundToPx()
+        val w0 = around?.second?.roundToInt() ?: IslandWidth.roundToPx()
         val h1 = CardHeight.roundToPx()
-        val shift = camera?.let { it.x - windowWidth / 2f } ?: 0f
+        val shift = camera?.let { it.centre.x - windowWidth / 2f } ?: 0f
+        // Centred on the lens, so the camera sits in the middle of the black.
         val foldedTop = camera?.let {
-            (it.y + Appearance.cameraOffset.dp.toPx() - h0 / 2f).roundToInt().coerceIn(0, top)
+            (it.centre.y + Appearance.cameraOffset.dp.toPx() - h0 / 2f).roundToInt().coerceIn(0, top)
         } ?: (top + inset)
         anchor[0] = foldedTop + h0 / 2f
         val r1 = 33.dp.toPx()
@@ -429,7 +451,7 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
             // The island's own gesture is the press feedback, so no ripple (it would also spill over the unseen strip).
             .clickable(enabled = enabled, interactionSource = null, indication = null, role = Role.Button,
                 onClickLabel = when { !open -> "Lihat kabar"; single -> "Buka pot"; else -> "Tutup kabar" }) {
-                haptics.tick()
+                // A plain tap only opens, smoothly: no buzz, no gather (Maliq 14 Des). Only arriving news reacts.
                 when {
                     !open -> open = true
                     single -> select(news.unit)
@@ -454,8 +476,7 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
                 val h = (h0 + (h1 - h0) * k).roundToInt()
                 // Clear system icons before the wide card and its text appear.
                 val folded = (1f - k / .32f).coerceAtLeast(0f)
-                val width = if (camera == null) constraints.maxWidth else
-                    (104.dp.toPx() + (constraints.maxWidth - 104.dp.toPx()) * (1 - folded)).roundToInt()
+                val width = constraints.maxWidth
                 val placeable = measurable.measure(Constraints.fixed(width, h))
                 layout(constraints.maxWidth, constraints.maxHeight) {
                     placeable.place((constraints.maxWidth - width) / 2 + (shift * folded).roundToInt(),
@@ -492,11 +513,11 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
                 alpha = (1f - k * 1.65f).coerceIn(0f, 1f)
                 scaleX = 1f - .33f * k; scaleY = scaleX
                 transformOrigin = TransformOrigin(.5f, (h0 / 2f) / size.height.coerceAtLeast(1f))
-            }.padding(horizontal = if (camera == null) 12.dp else 8.dp).height(FoldedHeight),
+            }.padding(horizontal = (h0 * .4f).toDp()).height(h0.toDp()),
                 verticalAlignment = Alignment.CenterVertically) {
-                IslandGlyph(news.kind, inkOf(news), 16.dp)
+                IslandGlyph(news.kind, inkOf(news), if (camera == null) 16.dp else 18.dp)
                 Spacer(Modifier.weight(1f))
-                Text(news.value, modifier = if (camera == null) Modifier else Modifier.widthIn(max = 34.dp),
+                Text(news.value, modifier = if (camera == null) Modifier else Modifier.widthIn(max = ((w0 - h0) / 2.4f).toDp()),
                     style = T.caption.copy(fontFamily = IslandFont, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum",
                     fontSize = capped(if (news.value.length > 4) 11 else 12, 1.2f), lineHeight = capped(16, 1.2f)),
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -517,12 +538,12 @@ internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
                 .padding(start = 12.dp, end = 12.dp, top = safeTop + TargetHeight + 2.dp)
                 .widthIn(max = CardWidth)
                 .onGloballyPositioned { pile = it.boundsInRoot() },
-                onFront = { listing = true; touched++; haptics.press(); UiSounds.play(context, UiSounds.Cue.Spread) },
+                onFront = { listing = true; touched++; UiSounds.play(context, UiSounds.Cue.Spread) },
                 onLess = { listing = false; touched++; UiSounds.play(context, UiSounds.Cue.Fold) },
                 onClear = { dismissed = dismissed + cards.map { it.key }; close() },
                 onSelect = ::select,
                 onTouch = { touched++ },
-                onDismiss = { item -> dismissed = dismissed + item.key; touched++; haptics.tick(); UiSounds.play(context, UiSounds.Cue.Dismiss) })
+                onDismiss = { item -> dismissed = dismissed + item.key; touched++; UiSounds.play(context, UiSounds.Cue.Dismiss) })
         }
     }
 }

@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 /**
  * Appearance preference matching Android Appearance.kt:
  * 'auto' follows system prefers-color-scheme, 'light' and 'dark' pin the theme.
@@ -26,6 +27,31 @@ export function resolvedTheme(choice: AppearanceChoice): 'light' | 'dark' {
 }
 
 let fade: ViewTransition | undefined
+let page: ViewTransition | undefined
+let latest: () => void = () => {}
+
+/**
+ * A change of screen or pot dissolves the old frame into the new one (View Transitions, styled in styles.css), so no
+ * frame is blank or half drawn. Reduced motion, still mode, a theme fade in progress and browsers without the API swap
+ * at once.
+ */
+export function crossFade(update: () => void) {
+  const root = document.documentElement
+  const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (!document.startViewTransition || reduce || root.dataset.still === 'true' || 'themeTransition' in root.dataset) {
+    update()
+    return
+  }
+  // Quick taps never wait for a snapshot: a change during a dissolve ends it and lands at once. A skipped dissolve
+  // still runs its callback later, so the callback always applies the newest change, never an older one.
+  latest = update
+  if (page) { page.skipTransition(); update(); return }
+  root.dataset.pageTransition = ''
+  const next = document.startViewTransition(() => flushSync(() => latest()))
+  page = next
+  void next.ready.catch(() => {})
+  void next.finished.finally(() => { page = undefined; delete root.dataset.pageTransition })
+}
 
 export function applyAppearance(choice: AppearanceChoice) {
   const root = document.documentElement

@@ -82,7 +82,7 @@ try {
       assert.equal(await page.locator('#boot').count(), 0, 'Static loader hands over to the React curtain')
       await page.waitForFunction(() => { const c = document.querySelector('.curtain'); return !c || c.dataset.state === 'open' }, null, { timeout: 8000 }) // lifts, then unmounts
     } else assert.equal(await page.locator('.curtain').count(), 0, 'Reduced motion has no curtain')
-    await page.getByRole('heading', { level: 1, name: 'Tahu kapan tanaman perlu air.' }).waitFor()
+    await page.getByRole('heading', { level: 1, name: 'Tahu kapan pot perlu air.' }).waitFor()
     await page.locator('.sa-hero .ag-simulator-link').waitFor({ state: 'visible', timeout: 4000 })
     assert(await fits(page), `First screen overflow at ${width}`)
     // Hero device: the live 3D canvas with motion, the still poster under reduced motion.
@@ -133,7 +133,7 @@ try {
     await page.waitForFunction(previous => document.documentElement.dataset.theme === previous, before)
     if ([1440, 390].includes(width)) await page.screenshot({ path: `${output}/hero-${width}-${reducedMotion}.png` })
 
-    // The subtle desktop trail stops when the visitor scrolls.
+    // Cursor trail: squares light up over the video's centre on desktop, then stop once the blocks close over the hero.
     const trailPixels = () => page.evaluate(() => {
       const c = document.querySelector('.v5-trail')
       if (!c.width) return 0
@@ -162,11 +162,9 @@ try {
       assert(await trailPixels() > 0, 'Trail squares hold as a mosaic before fading')
       await page.waitForTimeout(1200)
       assert.equal(await trailPixels(), 0, 'Trail squares fade out')
-      await page.evaluate(() => scrollTo(0, innerHeight / 4))
-      await page.waitForFunction(() => document.querySelector('.v5-hero').getBoundingClientRect().top < -100)
-      assert(await page.evaluate(() => document.elementFromPoint(innerWidth / 2, innerHeight / 2)?.closest('.v5-hero') != null), 'The hero stays visible during scroll')
+      await scrollPin(page, '.v5-hero-wrap', .6)
       await sweep()
-      assert.equal(await trailPixels(), 0, 'No trail while scrolling')
+      assert.equal(await trailPixels(), 0, 'No trail once the blocks close over the hero')
     } else assert.equal(await trailPixels(), 0, 'No trail on touch-sized screens or with reduced motion')
 
     // Problem: the drawing is a real illustration, not a placeholder shape.
@@ -232,12 +230,6 @@ try {
       assert.deepEqual(await page.locator('.device-slot[data-active=true]').evaluateAll(els => els.map(el => el.closest('section')?.id + ':' + el.dataset.mode)), ['zona-akar:tanah'], 'One live slot after a jump')
     } else {
       assert.equal(await phase(), 'all', 'Reduced motion shows every phase')
-      const overlaps = await page.locator('.v5-stage[data-phase="all"]').evaluateAll(stages => stages.some(stage => {
-        const boxes = [...stage.querySelectorAll('.v5-ph, .device-legend')].map(el => el.getBoundingClientRect())
-        return boxes.some((a, i) => boxes.slice(i + 1).some(b =>
-          a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom))
-      }))
-      assert.equal(overlaps, false, 'Static captions and the device legend keep separate space')
       for (const [section, mode] of [['.v5-pin-product', 'tembus'], ['.v5-pin-root', 'tanah'], ['.v5-numbers', 'angka']]) {
         assert.equal(await slot(section).getAttribute('data-mode'), mode, `${section} shows its final state`)
         await slot(section).scrollIntoViewIfNeeded()

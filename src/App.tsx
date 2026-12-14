@@ -29,7 +29,8 @@ import AlertPreferences from './components/AlertPreferences'
 import { parseCarePlants, type OverviewPlant } from './lib/overview'
 import { parseRewardWorkspace } from './lib/productRewardClient'
 import { parseEnergyWorkspace } from './lib/productEnergyClient'
-import { applyAppearance, readAppearance } from './lib/appearance'
+import { applyAppearance, crossFade, readAppearance } from './lib/appearance'
+import { playGlide } from './lib/uiSound'
 import {
   attentionOf,
   liveCondition,
@@ -178,6 +179,9 @@ function TaneWorkspace() {
   const [notice, setNotice] = useState('')
   const [switchSlotId, setSwitchSlotId] = useState<string | null>(null)
   const [page, setPage] = useState(pageFromHash)
+  // The tab lights up on the tap itself; the page under it may still be dissolving (crossFade).
+  const [navPage, setNavPage] = useState(page)
+  useEffect(() => setNavPage(page), [page])
   const laptop = useLaptop()
   const [hash, setHash] = useState(() => location.hash)
   const account = useAccount()
@@ -555,6 +559,7 @@ function TaneWorkspace() {
       // Keep the current screen visible while a lazy product module loads.
       const swap = () => { setPage(next); setHash(nextHash) }
       if (next === 'ecosystem') startTransition(swap)
+      else if (next !== from) { setNavPage(next); crossFade(swap) }
       else swap()
     }
     window.addEventListener('hashchange', navigate)
@@ -577,6 +582,10 @@ function TaneWorkspace() {
   }, [page])
 
   useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer) } }, [notice])
+  // The toast keeps its last words while it dissolves (an empty box fading out would blink), and arrives with a soft rise.
+  const [toastText, setToastText] = useState('')
+  if (notice && notice !== toastText) setToastText(notice)
+  useEffect(() => { if (notice) playGlide(587, 784, 160, 0.022) }, [notice])
 
   const { signedIn, notice: accountNotice, setNotice: clearAccountNotice } = account
   useEffect(() => {
@@ -624,7 +633,13 @@ function TaneWorkspace() {
     }} />
   }
 
-  const openPot = (pot: TanePot) => { setSelectedPotId(pot.id); location.hash = '#tanaman' }
+  // On the pot page the hash stays the same, so the pot itself dissolves into the next one.
+  const openPot = (pot: TanePot) => {
+    if (page === 'plant') { crossFade(() => setSelectedPotId(pot.id)); return }
+    setSelectedPotId(pot.id)
+    location.hash = '#tanaman'
+  }
+  const selectPot = (pot: TanePot) => crossFade(() => setSelectedPotId(pot.id))
   // W: log watering for the open pot, or for the pot that needs water most when no pot is open.
   const waterShortcut = () => {
     const pot = page === 'plant' && activePot ? activePot : activePots.find(p => p.attention === 'needs_water') ?? activePot ?? activePots[0]
@@ -673,7 +688,7 @@ function TaneWorkspace() {
     <>
       <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Lewati ke konten</a>
       <div className="app-shell">
-        <NavCapsule tabs={navTabs} active={laptop && page === 'wallet' ? 'wallet' : TAB_OF[page] ?? page} onAdd={() => setAddSheetOpen(true)}
+        <NavCapsule tabs={navTabs} active={laptop && navPage === 'wallet' ? 'wallet' : TAB_OF[navPage] ?? navPage} onAdd={() => setAddSheetOpen(true)}
           pots={activePots} openPotId={page === 'plant' ? activePot?.id ?? null : null}
           onOpenPot={openPot} onSearch={() => setPaletteOpen(true)}>
           {page !== 'delete' && <FloatingNagi pot={activePot} onAsk={() => setAskSheet({ open: true, speaker: 'nagi', question: null })} />}
@@ -718,7 +733,7 @@ function TaneWorkspace() {
                   careEntries={careEntries.filter(e => e.unitId === (activePot.unitId ?? activePot.id))}
                   pendingUndoWater={pendingWaterUndo?.potId === activePot.id}
                   onBack={() => { location.hash = '#statistik' }}
-                  onSelectPot={pot => setSelectedPotId(pot.id)}
+                  onSelectPot={selectPot}
                   onRenamePot={handleRenamePot}
                   onLogWater={(pot, ml, note) => handleLogCare(pot, 'watering', ml, note)}
                   onUndoWater={handleUndoWater}
@@ -741,7 +756,7 @@ function TaneWorkspace() {
                 <ActivityScreen
                   pots={activePots}
                   selectedPot={activePot}
-                  onSelectPot={pot => setSelectedPotId(pot.id)}
+                  onSelectPot={selectPot}
                   historyOf={historyOf}
                   careEntries={careEntries}
                   onLogCare={handleLogCare}
@@ -820,7 +835,7 @@ function TaneWorkspace() {
         </DialogContent>
       </Dialog>
 
-      <div className={`toast ${notice ? 'visible' : ''}`} role="status">{notice}</div>
+      <div className={`toast ${notice ? 'visible' : ''}`} role="status" aria-hidden={notice ? undefined : true}>{toastText}</div>
       <Dialog open={gardenDialog === 'add'} onOpenChange={open => { if (!open) setGardenDialog(null) }}><DialogContent showCloseButton={false}><SlotWizard today={today()} account={!!server} onCreate={createFromWizard} onClose={() => setGardenDialog(null)} /></DialogContent></Dialog>
       <Dialog open={gardenDialog === 'switch' && !!selectedSlot} onOpenChange={open => { if (!open) setGardenDialog(null) }}><DialogContent showCloseButton={false}>{selectedSlot && <SwitchPlantDialog slotName={selectedSlot.name} today={today()} onSwitch={switchSlotPlant} onClose={() => setGardenDialog(null)}
         current={(() => { const cycle = activeCycle(selectedSlot), sp = cycle && speciesByCode(cycle.speciesId); return cycle && sp ? { nickname: cycle.nickname, speciesName: sp.name, plantedOn: cycle.plantedOn } : null })()} />}</DialogContent></Dialog>

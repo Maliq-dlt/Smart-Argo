@@ -31,6 +31,7 @@ import {
 } from '../../lib/taneDomain'
 import { useIsDarkTheme } from '../../lib/taneHooks'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
+import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '../ui/select'
 import { Ritsu } from './Mascots'
 import YearCare from './YearCare'
 import { Landscape3D, RhythmHeatmap, SensorTraceCard, TaneSegmented, ZoneDonut, ZoneRings } from './TaneCharts'
@@ -222,13 +223,21 @@ export default function ActivityScreen({
 
         <div className="tane-header-right">
           {pots.length > 1 && pot && (
-            <select
-              aria-label="Pilih pot"
-              value={pot.id}
-              onChange={e => { const found = pots.find(p => p.id === e.target.value); if (found) onSelectPot(found) }}
-            >
-              {pots.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
-            </select>
+            // The pot capsule (Android's pot chip): a status dot and the name; the menu grows out of it.
+            <Select value={pot.id} onValueChange={id => { const found = pots.find(p => p.id === id); if (found) onSelectPot(found) }}>
+              <SelectTrigger aria-label="Pilih pot" className="tane-pot-picker" data-attention={pot.attention}>
+                <i aria-hidden="true" /><SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectGroup>
+                  {pots.map(p => (
+                    <SelectItem key={p.id} value={p.id} data-attention={p.attention}>
+                      {p.name}{p.moisture !== null ? ` · ${Math.round(p.moisture)}%` : ''}
+                    </SelectItem>
+                  ))}
+                </SelectGroup>
+              </SelectContent>
+            </Select>
           )}
           {pot && (
             <button type="button" className="tane-btn tane-btn-primary" onClick={() => setCareOpen(true)} style={{ minHeight: '2.35rem', padding: '0 0.95rem' }}>

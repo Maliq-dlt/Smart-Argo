@@ -1,6 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { MagnifyingGlass, Plus, type Icon } from '@phosphor-icons/react'
 import BrandMark from '../tane/BrandMark'
+import { Rolling } from '../tane/TaneCharts'
 import type { TanePot } from '../../lib/taneDomain'
 
 export interface NavTab { id: string; hash: string; label: string; icon: Icon }
@@ -72,7 +73,7 @@ export default function NavCapsule({
                   onClick={() => onOpenPot(pot)} aria-label={`${pot.name}, ${POT_STATE[pot.attention]}${pot.moisture != null ? `, ${Math.round(pot.moisture)} persen lembap` : ''}`}>
                   <i aria-hidden="true" />
                   <span>{pot.name}</span>
-                  <b aria-hidden="true">{pot.moisture != null ? `${Math.round(pot.moisture)}%` : '–'}</b>
+                  <b aria-hidden="true"><Rolling value={pot.moisture ?? null} format={n => `${n}%`} empty="–" /></b>
                 </button>
               </li>
             ))}

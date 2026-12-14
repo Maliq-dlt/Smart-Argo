@@ -107,6 +107,16 @@ class IslandTest {
         assertEquals(null, cameraCentre(null, 390, 1f))
     }
 
+    @Test fun capsuleIsSizedFromTheLensNotTheReservedSquare() {
+        assertEquals(10f, lensOf(Rect(190f, 13f, 200f, 23f), 1f))
+        assertEquals(null, lensOf(Rect(175f, 0f, 215f, 40f), 1f)) // a 40 dp reservation says nothing about the lens
+        assertEquals(34f to 124f, capsuleAround(10f, 1f, 0))
+        val (h, w) = capsuleAround(12f * 3, 3f, 0)
+        assertEquals(115.2f, h, .01f); assertEquals(h * 3.6f, w, .01f)
+        assertEquals(40f, capsuleAround(10f, 1f, 3).first)
+        assertEquals(28f, capsuleAround(4f, 1f, -3).first) // the user may go down to 28 dp
+    }
+
     @Test fun cameraAlignmentIsLocalAndBounded() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         Appearance.setCameraAlignment(context, false, -50)
@@ -133,7 +143,7 @@ class IslandTest {
         // The path centre is at y=18, distinct from the 40 dp reservation and the touch target.
         val ink = (0..39).filter { image.getPixel(195, it) == android.graphics.Color.BLACK }
         assertEquals(18, (ink.first() + ink.last() + 1) / 2)
-        assertTrue(ink.size in 22..24)
+        assertTrue("capsule ${ink.size} px tall", ink.size in 33..35)
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
         val align = compose.onNodeWithText("Sejajarkan dengan kamera")
         align.performScrollTo().assertIsOn()

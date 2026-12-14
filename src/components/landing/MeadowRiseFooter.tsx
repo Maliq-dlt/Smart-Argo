@@ -24,7 +24,7 @@
 // styles are a scoped <style> where every rule is .mrf- prefixed, and nothing
 // is fetched: faces come from the host page or the fallback stacks.
 
-import { useReducedMotion } from '../../lib/motionPreference'
+import { prefersStill } from '../../lib/motionPreference'
 import * as React from "react"
 
 export interface MeadowPalette {
@@ -1320,7 +1320,6 @@ export default function MeadowRiseFooter({
 
   const opts = React.useRef({ mist, drift, interactive, scrollParallax })
   opts.current = { mist, drift, interactive, scrollParallax }
-  const reduced = useReducedMotion()
   const key = [seed, colors.sky.join(), colors.haze, colors.glow, colors.ground, colors.night ? 1 : 0, hills.map((h) => h.join()).join()].join("|")
 
   // "auto" follows a .dark class on the page, the way 21st and shadcn theme.
@@ -1345,6 +1344,7 @@ export default function MeadowRiseFooter({
     const ctx = canvas.getContext("2d")
     if (!ctx) return
 
+    const reduced = prefersStill()
     const rgb = (c: string, fb: number[]) => mrfHex(c) || fb
     const sky0 = rgb(colors.sky[0], [244, 244, 239])
     const sky1 = rgb(colors.sky[1], [233, 236, 227])
@@ -1709,7 +1709,7 @@ export default function MeadowRiseFooter({
       window.removeEventListener("resize", onScroll)
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, reduced])
+  }, [key])
 
   // Draw the eye along to the pill: it leans toward the pointer a little.
   const onCtaMove = (e: React.PointerEvent<HTMLAnchorElement>) => {
@@ -1719,7 +1719,7 @@ export default function MeadowRiseFooter({
     const fy = e.clientY - r.top
     el.style.setProperty("--fx", fx + "px")
     el.style.setProperty("--fy", fy + "px")
-    if (!interactive || reduced) return
+    if (!interactive || prefersStill()) return
     el.style.setProperty("--mx", ((fx / r.width - 0.5) * 10).toFixed(2) + "px")
     el.style.setProperty("--my", ((fy / r.height - 0.5) * 8).toFixed(2) + "px")
   }

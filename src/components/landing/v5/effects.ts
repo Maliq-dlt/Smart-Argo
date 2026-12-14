@@ -1,8 +1,51 @@
 import { prefersStill } from '../../../lib/motionPreference'
+import { gsap } from 'gsap'
+import { ScrollTrigger } from 'gsap/ScrollTrigger'
+import { SplitText } from 'gsap/SplitText'
+
+gsap.registerPlugin(ScrollTrigger, SplitText)
 
 export const motionOk = () => !prefersStill()
 
-/* Subtle mosaic behind the sensor copy, for fine pointers only. */
+/** Characters fade in one by one in random order, as on the Farm Minerals promo. Returns a paused timeline;
+ * its `data` is the SplitText, which must be reverted before the element's text is replaced (a new split on the
+ * same element would otherwise restore the original text first). */
+export function charReveal(el: HTMLElement, duration = .4) {
+  const split = SplitText.create(el, { type: 'words,chars' })
+  gsap.set(split.chars, { autoAlpha: 0 })
+  return gsap.timeline({ paused: true, data: split }).to(split.chars, { autoAlpha: 1, duration, ease: 'power2.out', stagger: { each: .018, from: 'random' } })
+}
+
+/** Every [data-split] inside scope reveals once when it enters the lower edge of the screen. Call inside a gsap.context. */
+export function revealHeadings(scope: HTMLElement) {
+  scope.querySelectorAll<HTMLElement>('[data-split]').forEach(el => {
+    const tl = charReveal(el)
+    ScrollTrigger.create({ trigger: el, start: 'top 90%', once: true, onEnter: () => tl.play() })
+  })
+}
+
+/** Grid size for the block transition: large blocks in two rows, as on the Farm Minerals promo. */
+export const stairGrid = () => (matchMedia('(max-width: 760px)').matches ? { cols: 3, rows: 2 } : { cols: 6, rows: 2 })
+
+/* Block transition, scrubbed by scroll. Blocks fill the screen along a diagonal front from the bottom-left
+ * corner to the top-right, so the edge reads as a staircase. The row-plus-column stagger follows "Chess Grid
+ * Transition" by hyperiux on 21st.dev; here it is driven by scroll instead of a click, each block grows upward
+ * rather than sliding in, and the cover completes at 85 % so no block is still moving when the stage unsticks. */
+export function stairCover(blocks: HTMLElement[], cols: number, rows: number, trigger: Element, start: string, end: string) {
+  const tl = gsap.timeline({ defaults: { ease: 'power1.inOut' }, scrollTrigger: { trigger, start, end, scrub: 1 } })
+  blocks.forEach((block, i) => {
+    const col = i % cols, rowFromBottom = rows - 1 - Math.floor(i / cols)
+    const at = .62 * (col / Math.max(1, cols - 1)) + .38 * (rowFromBottom / Math.max(1, rows - 1))
+    tl.fromTo(block, { scaleY: 0 }, { scaleY: 1, duration: .3 }, at * .55)
+  })
+  tl.to({}, { duration: .15 }, .85)
+  return tl
+}
+
+/* Cursor trail over the hero video, after the Farm Minerals promo. A grid of 5vw squares lights up under the pointer in
+ * two layers: the square first flashes in the sage gradient (coloured by column), then dissolves into a coarse mosaic
+ * of the video beneath it, tinted toward the same gradient, which keeps playing until the square fades. Desktop with a
+ * fine pointer only, and it stops spawning once the block transition has begun to cover the hero. */
 const TILES = 6 // mosaic tiles across one square
 const STOPS: [number, number[]][] = [[0, [195, 223, 149]], [.45, [111, 150, 86]], [1, [47, 90, 60]]]
 const IN = 70, SOLID = 160, DISSOLVE = 260, HOLD = 520, OUT = 520 // ms
@@ -23,13 +66,13 @@ export function pixelTrail(section: HTMLElement, canvas: HTMLCanvasElement, sour
     const r = section.getBoundingClientRect()
     dpr = Math.min(2, window.devicePixelRatio || 1)
     canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr)
-    cell = r.width * .032; cols = Math.ceil(r.width / cell)
+    cell = r.width * .05; cols = Math.ceil(r.width / cell)
     mosaic.width = cols * TILES; mosaic.height = Math.ceil(r.height / cell) * TILES
     tint = mctx.createLinearGradient(0, 0, mosaic.width, 0)
     STOPS.forEach(([at]) => tint!.addColorStop(at, colorAt(at)))
     ctx.imageSmoothingEnabled = false // resizing a canvas resets its state
   }
-  // The device as it is shown (object-fit: cover), shrunk to TILES per square, with more contrast,
+  // The video as it is shown (object-fit: cover, zoomed by the scroll), shrunk to TILES per square, with more contrast,
   // then soft-lit by the gradient: the mosaic keeps the video's light and shade but leans lime on the left, moss on the right.
   // One small draw of the whole frame per animation frame; each square then copies its own tiles.
   const paintMosaic = () => {
@@ -64,17 +107,18 @@ export function pixelTrail(section: HTMLElement, canvas: HTMLCanvasElement, sour
       const col = index % cols, row = Math.floor(index / cols), x = col * cell * dpr, y = row * cell * dpr
       const fade = age < IN ? age / IN : Math.min(1, 1 - (age - SOLID - DISSOLVE - HOLD) / OUT)
       const solid = age < SOLID ? 1 : Math.max(0, 1 - (age - SOLID) / DISSOLVE)
-      ctx.globalAlpha = fade * .32
+      ctx.globalAlpha = fade
       ctx.drawImage(mosaic, col * TILES, row * TILES, TILES, TILES, x, y, side, side)
-      if (solid > 0) { ctx.globalAlpha = fade * solid * .1; ctx.fillStyle = colorAt(col / Math.max(1, cols - 1)); ctx.fillRect(x, y, side, side) }
+      if (solid > 0) { ctx.globalAlpha = fade * solid; ctx.fillStyle = colorAt(col / Math.max(1, cols - 1)); ctx.fillRect(x, y, side, side) }
     }
     ctx.globalAlpha = 1
     raf = requestAnimationFrame(frame)
   }
+  const wrap = section.parentElement
   const move = (e: PointerEvent) => {
-    const r = section.getBoundingClientRect()
-    if (r.top < 0) return
-    const col = Math.floor((e.clientX - r.left) / cell), row = Math.floor((e.clientY - r.top) / cell)
+    // Past the first third of the sticky scroll the blocks are closing over the hero: no new squares.
+    if (wrap && -wrap.getBoundingClientRect().top > (wrap.offsetHeight - section.offsetHeight) / 3) return
+    const r = section.getBoundingClientRect(), col = Math.floor((e.clientX - r.left) / cell), row = Math.floor((e.clientY - r.top) / cell)
     if (col < 0 || row < 0 || col >= cols || e.clientY > r.bottom) return
     const index = row * cols + col, now = performance.now(), born = lit.get(index)
     // Passing over a square that is still lit keeps it in its mosaic phase instead of restarting the flash.

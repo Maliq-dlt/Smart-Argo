@@ -98,7 +98,17 @@ object Appearance {
         prefs(context).edit().putBoolean("alignCamera", align).putInt("cameraOffset", cameraOffset).apply()
     }
 
+    /** The capsule's own size around the camera, in 2 dp steps of height (−3…3), as island apps let you tune it. */
+    var islandSize by mutableIntStateOf(0)
+        private set
+
+    fun setIslandSize(context: Context, step: Int) {
+        islandSize = step.coerceIn(-3, 3)
+        prefs(context).edit().putInt("islandSize", islandSize).apply()
+    }
+
     fun load(context: Context) {
+        islandSize = prefs(context).getInt("islandSize", 0).coerceIn(-3, 3)
         alignCamera = prefs(context).getBoolean("alignCamera", true)
         cameraOffset = prefs(context).getInt("cameraOffset", 0).coerceIn(-6, 6)
         island = prefs(context).getBoolean("island", true)
