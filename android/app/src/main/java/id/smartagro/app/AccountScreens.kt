@@ -254,12 +254,33 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun AppearanceGroup() {
     SectionTitle("Tampilan")
     Group(footer = "Otomatis mengikuti mode gelap HP. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
     val context = LocalContext.current
-    Group(footer = "Pot yang paling butuh perhatian tampil di sekitar kamera depan. Ketuk untuk melihat ringkasannya.") {
+    val camera = islandCamera()
+    val aligned = camera != null && Appearance.island && Appearance.alignCamera
+    Group(footer = if (aligned) "Ketuk garis di bawah kamera untuk membuka kabar. Sesuaikan posisi jika kamera belum pas di tengah."
+        else "Ketuk kapsul untuk melihat pot yang paling butuh perhatian.") {
         ToggleCell("Kabar di sekitar kamera", Appearance.island, { Appearance.setIsland(context, it) })
+        if (camera != null && Appearance.island) {
+            val offset = Appearance.cameraOffset
+            ToggleCell("Sejajarkan dengan kamera", Appearance.alignCamera, { Appearance.setCameraAlignment(context, it, offset) },
+                subtitle = when {
+                    !aligned -> null
+                    offset < 0 -> "${-offset} langkah ke atas"
+                    offset > 0 -> "$offset langkah ke bawah"
+                    else -> "Posisi otomatis"
+                })
+            if (aligned) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    PlainButton("Naik", { Appearance.setCameraAlignment(context, true, offset - 1) }, enabled = offset > -6)
+                    PlainButton("Atur ulang", { Appearance.setCameraAlignment(context, true, 0) }, enabled = offset != 0)
+                    PlainButton("Turun", { Appearance.setCameraAlignment(context, true, offset + 1) }, enabled = offset < 6)
+                }
+            }
+        }
     }
 }
 

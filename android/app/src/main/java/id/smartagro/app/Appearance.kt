@@ -87,7 +87,20 @@ object Appearance {
         prefs(context).edit().putBoolean("island", on).apply()
     }
 
+    var alignCamera by mutableStateOf(true)
+        private set
+    var cameraOffset by mutableIntStateOf(0)
+        private set
+
+    fun setCameraAlignment(context: Context, align: Boolean, offset: Int) {
+        alignCamera = align
+        cameraOffset = offset.coerceIn(-6, 6)
+        prefs(context).edit().putBoolean("alignCamera", align).putInt("cameraOffset", cameraOffset).apply()
+    }
+
     fun load(context: Context) {
+        alignCamera = prefs(context).getBoolean("alignCamera", true)
+        cameraOffset = prefs(context).getInt("cameraOffset", 0).coerceIn(-6, 6)
         island = prefs(context).getBoolean("island", true)
         choice = prefs(context).getInt("choice", 0).coerceIn(0, 2)
         syncSystemNightMode(context, choice)

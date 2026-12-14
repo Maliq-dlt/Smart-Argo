@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.cutoutPath
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -78,6 +79,8 @@ import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.core.view.ViewCompat
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -270,6 +273,26 @@ private class RimShape(private val radius: Float, private val rim: () -> Float?)
         WindowInsets.tappableElement.getTop(this)).toDp()
 }
 
+// A vendor may reserve a 40 dp square around a 10 dp lens. Only use its centre, never its radius.
+internal fun cameraCentre(bounds: Rect?, width: Int, density: Float): Offset? {
+    if (bounds == null || bounds.isEmpty || bounds.width > 52 * density || bounds.height > 52 * density ||
+        abs(bounds.center.x - width / 2f) > 6 * density || bounds.center.y !in 8 * density..32 * density ||
+        bounds.width > bounds.height * 2f) return null
+    return bounds.center
+}
+
+@Composable internal fun islandCamera(): Offset? {
+    val window = LocalWindowInfo.current.containerSize
+    val density = LocalDensity.current
+    if (window.width >= window.height || WindowInsets.displayCutout.getTop(density) == 0) return null
+    val outline = WindowInsets.cutoutPath?.getBounds()
+    cameraCentre(outline, window.width, density.density)?.let { return it }
+    val cutout = ViewCompat.getRootWindowInsets(LocalView.current)?.displayCutout ?: return null
+    val hole = cutout.boundingRects.singleOrNull() ?: return null
+    val bounds = Rect(hole.left.toFloat(), hole.top.toFloat(), hole.right.toFloat(), hole.bottom.toFloat())
+    return cameraCentre(bounds, window.width, density.density)
+}
+
 /** The island over the signed-in shell; its own clock, so the minute tick recomposes only the island. */
 @Composable internal fun BoxScope.ShellIsland(state: AppState, taps: State<Pair<Long, Offset>>, onOpen: (PlantUnit) -> Unit) {
     // Turned off or on in Akun › Tampilan, it fades rather than vanishing in one frame.
@@ -364,13 +387,20 @@ private class RimShape(private val radius: Float, private val rim: () -> Float?)
     BackHandler(open) { if (listing) listing = false else close() }
 
     val safeTop = islandSafeTop()
+    val camera = if (Appearance.alignCamera) islandCamera() else null
+    val windowWidth = LocalWindowInfo.current.containerSize.width
+    val handle = palette.secondary
     with(density) {
         val top = safeTop.roundToPx()
         val inset = CapsuleInset.roundToPx()
-        val h0 = FoldedHeight.roundToPx()
+        val h0 = (if (camera == null) FoldedHeight else 24.dp).roundToPx()
         val w0 = IslandWidth.roundToPx()
         val h1 = CardHeight.roundToPx()
-        anchor[0] = top + inset + h0 / 2f
+        val shift = camera?.let { it.x - windowWidth / 2f } ?: 0f
+        val foldedTop = camera?.let {
+            (it.y + Appearance.cameraOffset.dp.toPx() - h0 / 2f).roundToInt().coerceIn(0, top)
+        } ?: (top + inset)
+        anchor[0] = foldedTop + h0 / 2f
         val r1 = 33.dp.toPx()
         val shape = remember(h0, r1) { islandShape(h0 / 2f, r1) { grow.value } }
         val wave = 4.dp.toPx()
@@ -410,10 +440,27 @@ private class RimShape(private val radius: Float, private val rim: () -> Float?)
                 contentDescription = if (cards.size > 1) "${cards.size} kabar, ${news.spoken}"
                     else (if (news.nagi) "Nagi, " else "Ritsu, ") + news.spoken
             }
+            // Android owns status-bar touches. Keep the 48 dp button and its visible handle below it.
+            .drawBehind {
+                if (camera != null) {
+                    val y = 12.dp.toPx()
+                    val half = 10.dp.toPx()
+                    drawLine(handle.copy(alpha = .65f * shown() * (1f - grow.value)), Offset(center.x - half, y),
+                        Offset(center.x + half, y), strokeWidth = 3.dp.toPx(), cap = StrokeCap.Round)
+                }
+            }
             .layout { measurable, constraints ->
-                val h = (h0 + (h1 - h0) * grow.value).roundToInt()
-                val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, h))
-                layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, inset) }
+                val k = grow.value
+                val h = (h0 + (h1 - h0) * k).roundToInt()
+                // Clear system icons before the wide card and its text appear.
+                val folded = (1f - k / .32f).coerceAtLeast(0f)
+                val width = if (camera == null) constraints.maxWidth else
+                    (104.dp.toPx() + (constraints.maxWidth - 104.dp.toPx()) * (1 - folded)).roundToInt()
+                val placeable = measurable.measure(Constraints.fixed(width, h))
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.place((constraints.maxWidth - width) / 2 + (shift * folded).roundToInt(),
+                        inset + ((foldedTop - top - inset) * folded).roundToInt())
+                }
             }
             // The crest and the clear rim sit outside the squeezed layer: the camera opening, garden and insets never scale.
             .drawBehind {
@@ -445,11 +492,12 @@ private class RimShape(private val radius: Float, private val rim: () -> Float?)
                 alpha = (1f - k * 1.65f).coerceIn(0f, 1f)
                 scaleX = 1f - .33f * k; scaleY = scaleX
                 transformOrigin = TransformOrigin(.5f, (h0 / 2f) / size.height.coerceAtLeast(1f))
-            }.padding(horizontal = 12.dp).height(FoldedHeight),
+            }.padding(horizontal = if (camera == null) 12.dp else 8.dp).height(FoldedHeight),
                 verticalAlignment = Alignment.CenterVertically) {
                 IslandGlyph(news.kind, inkOf(news), 16.dp)
                 Spacer(Modifier.weight(1f))
-                Text(news.value, style = T.caption.copy(fontFamily = IslandFont, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum",
+                Text(news.value, modifier = if (camera == null) Modifier else Modifier.widthIn(max = 34.dp),
+                    style = T.caption.copy(fontFamily = IslandFont, fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum",
                     fontSize = capped(if (news.value.length > 4) 11 else 12, 1.2f), lineHeight = capped(16, 1.2f)),
                     color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }

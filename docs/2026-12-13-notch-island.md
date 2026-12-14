@@ -148,6 +148,16 @@ Dribbble menampilkan 36 karya per pencarian Popular yang dibaca. Berikut angka s
 
 **Dicabut 14 Desember 2026 · Claude.** Cincin dan leher kamera dihapus. Di HP Maliq (kamera lubang tengah, tangkapan WhatsApp 14 Des) `DisplayCutout.boundingRects` melaporkan kotak ±40 dp, jauh lebih besar dari lensa ±10 dp, sehingga cincin tampil sebagai bulatan hitam besar yang menindih bilah status dan tangkai kaku ke kapsul. Ukuran potongan dari pabrikan tidak bisa dipercaya untuk hiasan sepresisi ini, jadi kapsul kembali berdiri sendiri 4 dp di bawah area sistem (ukuran 120 × 30 dp dan sasaran ketuk 48 dp tetap).
 
+## Penyelarasan kamera tengah
+
+**14 Desember 2026 · Codex · build lokal sesudah v0.2.7**
+
+Pada layar tegak dengan satu lubang kamera di tengah, Tane memakai titik tengah jalur potongan dari Android. Jika jalur tak tersedia, Tane memakai pusat kotak potongan. Kapsul berukuran 104 × 24 dp. Kamera sudut, poni lebar, orientasi mendatar dan perangkat tanpa informasi potongan tetap memakai kapsul di bawah bilah status. Tampilan ini hanya aktif di dalam Tane.
+
+Di **Akun → Tampilan**, aktifkan **Kabar di sekitar kamera** dan **Sejajarkan dengan kamera**. Naik dan Turun menggeser posisi 1 dp per ketuk hingga 6 dp dari posisi otomatis, dengan batas tepi atas layar. Pengaturan disimpan di HP. Atur ulang mengembalikan posisi otomatis. Ketuk garis di bawah kamera untuk membuka kabar. Sasaran sentuh setinggi 48 dp berada di bawah bilah status karena Android menangani ketukan pada bilah itu.
+
+`IslandTest` di Robolectric API 34 memeriksa titik tengah gambar pada 18 dp untuk area cadangan setinggi 40 dp, posisi sasaran ketuk dan kontrol penyelarasan di Akun. Periksa posisi lensa, ruang ikon jaringan dan akses ketuk di HP fisik sebelum menerbitkan pembaruan.
+
 ## Verifikasi dan bukti
 
 | Pemeriksaan 13 Desember | Hasil |

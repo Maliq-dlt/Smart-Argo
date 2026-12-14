@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
 import androidx.core.graphics.Insets
+import android.view.DisplayCutout
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -13,6 +14,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertTopPositionInRootIsEqualTo
 import androidx.compose.ui.test.assertWidthIsEqualTo
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -96,7 +99,62 @@ class IslandTest {
         assertEquals(mapOf("case-0" to -6.0, "case-3" to -6.0), rates)
     }
 
-    /** The stem hangs only from a small hole in the middle; corner holes and wide notches keep the capsule on its own. */
+    @Test fun cameraUsesTheCentreOfTheReservedAreaWithoutGrowingToItsSize() {
+        assertEquals(Offset(195f, 20f), cameraCentre(Rect(175f, 0f, 215f, 40f), 390, 1f))
+        assertEquals(Offset(586f, 48f), cameraCentre(Rect(568f, 30f, 604f, 66f), 1170, 3f))
+        assertEquals(null, cameraCentre(Rect(8f, 4f, 24f, 20f), 390, 1f))
+        assertEquals(null, cameraCentre(Rect(96f, 0f, 294f, 32f), 390, 1f))
+        assertEquals(null, cameraCentre(null, 390, 1f))
+    }
+
+    @Test fun cameraAlignmentIsLocalAndBounded() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        Appearance.setCameraAlignment(context, false, -50)
+        Appearance.load(context)
+        assertTrue(!Appearance.alignCamera)
+        assertEquals(-6, Appearance.cameraOffset)
+        Appearance.setCameraAlignment(context, true, 0)
+    }
+
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun centreCameraKeepsTouchBelowStatusBar() {
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        compose.runOnIdle {
+            val top = android.graphics.Insets.of(0, 40, 0, 0)
+            val bounds = android.graphics.Rect(175, 0, 215, 40)
+            val path = android.graphics.Path().apply { addCircle(195f, 18f, 5f, android.graphics.Path.Direction.CW) }
+            val cutout = DisplayCutout.Builder().setSafeInsets(top).setBoundingRectTop(bounds).setCutoutPath(path).build()
+            val insets = android.view.WindowInsets.Builder().setDisplayCutout(cutout)
+                .setInsets(android.view.WindowInsets.Type.statusBars(), top).build()
+            compose.activity.findViewById<View>(android.R.id.content).dispatchApplyWindowInsets(insets)
+        }
+        val button = compose.onNodeWithTag("island")
+        button.assertTopPositionInRootIsEqualTo(40.dp).assertHeightIsEqualTo(48.dp)
+        val image = shot("kamera")
+        // The path centre is at y=18, distinct from the 40 dp reservation and the touch target.
+        val ink = (0..39).filter { image.getPixel(195, it) == android.graphics.Color.BLACK }
+        assertEquals(18, (ink.first() + ink.last() + 1) / 2)
+        assertTrue(ink.size in 22..24)
+        compose.onNode(hasText("Akun") and hasClickAction()).performClick()
+        val align = compose.onNodeWithText("Sejajarkan dengan kamera")
+        align.performScrollTo().assertIsOn()
+        compose.onNode(hasScrollToNodeAction()).performSemanticsAction(SemanticsActions.ScrollBy) { it(0f, 280f) }
+        compose.onNodeWithText("Naik").performClick()
+        compose.onNodeWithText("1 langkah ke atas").assertExists()
+        val shifted = shot("posisi")
+        assertEquals(android.graphics.Color.BLACK, shifted.getPixel(195, ink.first() - 1))
+        compose.onNodeWithText("Turun").performClick()
+        compose.onNodeWithText("Posisi otomatis").assertExists()
+        compose.onNodeWithText("Turun").performClick()
+        compose.onNodeWithText("1 langkah ke bawah").assertExists()
+        compose.onNodeWithText("Atur ulang").performClick()
+        compose.onNodeWithText("Posisi otomatis").assertExists()
+        align.performClick().assertIsOff()
+        compose.onNodeWithText("Naik").assertDoesNotExist()
+        align.performClick().assertIsOn()
+        button.performTouchInput { click(center) }
+        compose.onNodeWithTag("island-stack").assertIsDisplayed()
+    }
+
     @Test fun interfaceSoundsAreShortQuietAndEndInSilence() {
         for (cue in UiSounds.Cue.entries) {
             val pcm = UiSounds.tone(cue)
@@ -199,5 +257,6 @@ class IslandTest {
         val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888).also { view.draw(Canvas(it)) }
         val folder = File(requireNotNull(System.getProperty("smartagro.screenshots")), "island").apply { mkdirs() }
         File(folder, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap
     }
 }
