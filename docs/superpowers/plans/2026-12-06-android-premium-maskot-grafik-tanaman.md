@@ -136,6 +136,7 @@ Di luar lingkup sesi ini: video iklan (Maliq akan konsultasi terpisah setelah se
 | 13 Des · Maliq | Rombak dashboard web, tapi satu keluarga dengan Android: tema sama, berbeda seperlunya agar tidak jenuh, fitur setara supaya tidak ada platform yang ditinggal. | 31 (prinsip + tabel paritas) |
 | 13 Des · Maliq (kritik) | Riak/tarikan island hanya saat kabar baru masuk, bukan setiap ketuk. Mode latihan perlu pemicu kabar yang masuk akal untuk demo (bukan tombol "kirim notifikasi"). | 29n · Riak hanya saat kabar masuk |
 | 13 Des · Maliq (sore) | Selesaikan implementasi terakhir (31g), cek kehalusan web (tanpa kedip/pantulan berlebih yang memicu mabuk gerak), cari bug mayor/minor web dan aplikasi, lalu push semua perubahan ke GitHub. Hasil: tes landing usang diperbaiki (tirai kini dilepas setelah terangkat; tema memudar, jadi warna dibaca setelah pudar selesai). `motion/` (video 133 MB, melebihi batas GitHub 100 MB) tidak ikut dikomit. | 31g → 31f → 32 (cek bug) → push |
+| 14 Des · Maliq | Analisis bug mayor/minor web, iOS, Android lalu perbaiki; cek semua file env; push ke GitHub + rilis; commit kerja Codex dengan co-author Codex agar kontribusinya bertambah | 33 (selesai 14 Des: merge rilis v0.2.5, perbaikan gateway/lint/merge, env lengkap, rilis Android v0.2.6) |
 
 ## Keputusan pengguna
 
