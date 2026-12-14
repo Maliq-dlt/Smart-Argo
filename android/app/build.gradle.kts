@@ -67,7 +67,7 @@ android {
 }
 kotlin { compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) } }
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2026.04.01"))
+    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
     implementation("dev.chrisbanes.haze:haze:1.6.10")
     // Liquid Glass refraction (LiquidGlass.kt). 1.0.6 is the newest that fits this toolchain (Kotlin 2.3 metadata, which our
