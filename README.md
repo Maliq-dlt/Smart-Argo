@@ -278,6 +278,16 @@ Please do not report vulnerabilities in public issues. [SECURITY.md](SECURITY.md
 
 Tane builds on open fonts, open media and open-source components; see [docs/ACKNOWLEDGMENTS.md](docs/ACKNOWLEDGMENTS.md). Weather data by [Open-Meteo](https://open-meteo.com/).
 
+### AI contributors
+
+Maliq Athaya Rinaldi leads the project. Three AI coding agents work with him, each in its own area; what each one added is listed in [docs/ACKNOWLEDGMENTS.md](docs/ACKNOWLEDGMENTS.md#development-assistance).
+
+| Agent | Main areas |
+| --- | --- |
+| Claude (Anthropic, Claude Code) | Mobile and web UI, motion, Notch Island, Sinar wallet, debugging and releases |
+| Codex (OpenAI) | Security, backend, Edge Functions, iOS foundation and release checks |
+| Gemini (Google, Antigravity) | Android Apple-style screens, launch and login animation, Three.js tuning, Tane rebrand, security hardening with Turnstile, iOS screens 1:1 with Android |
+
 ## License
 
 The repository does not declare a project-wide open-source license, so all rights are reserved by the authors. Font licenses accompany the font files in `public/fonts/`, and third-party components keep their own licenses.

@@ -2,6 +2,19 @@
 
 ## Development assistance
 
+### Gemini (Google Antigravity)
+
+Gemini, working in Google Antigravity, added:
+
+- **Android, Apple-style screens (17 Nov 2026).** The rest of the A4 screens and flows: species catalog, learning mode and check-in, unit and device workflows, idempotent requests, and QR for two-step sign-in.
+- **Garden concept in Compose (19 Nov 2026).** Adaptive launcher icon, welcome sky in four times of day, Liquid Glass logo reveal (AGSL on Android 13+), the stacked plant cards, the mascot's six moods and the peak chart with touch scrubbing.
+- **Bug sweep and Tane rebrand of the docs (6 Dec 2026).** Nagi looks before walking home, plant interest for Nagi, layout fixes on Detail and in practice mode, documents renamed to Tane.
+- **Loading, login and Tane web rebrand, [534a86a](https://github.com/Maliq-dlt/Smart-Argo/commit/534a86a) (7 Dec 2026).** Launch and login animations with five Nagi and Ritsu playsets, no flash between dark and light, lighter Three.js device model (first open about 1.4 s down to 0.28 s), the new Ruang tanam and the full Tane name and logo on the web.
+- **Security hardening, [d152801](https://github.com/Maliq-dlt/Smart-Argo/commit/d152801) (8 Dec 2026).** Weather rate limit in Postgres, stricter 2FA step-up, RLS and index fixes, harder Edge Functions, and opt-in Cloudflare Turnstile on web and Android.
+- **iOS 1:1 with Android (9 Dec 2026).** Grew Codex's iOS foundation into full SwiftUI screens: plant stage renders, introduction, garden views, highlights in Activity, care notifications, Dynamic Island and the home widget.
+
+### OpenAI Codex
+
 [OpenAI Codex](https://openai.com/codex/) assisted with the Supabase production-origin configuration, Cloudflare Pages deployment workflow, release checks, and deployment documentation in [commit d059896](https://github.com/Maliq-dlt/Smart-Argo/commit/d059896f27ec989678af479a40d78d1f76d32aa2).
 
 Landing imagery and component credits: [public/landing/CREDITS.md](../public/landing/CREDITS.md). Typography: Fraunces under the included SIL Open Font License and General Sans under the [ITF Free Font License](../public/fonts/FONTSHARE-LICENSE.md); files and licenses are in `public/fonts/`. Smooth scrolling on the landing uses [Lenis](https://github.com/darkroomengineering/lenis) 1.3.27 (MIT). Icons: [Phosphor Icons](https://phosphoricons.com/) via `@phosphor-icons/react` 2.1.10 (MIT).
