@@ -104,6 +104,7 @@ export default function TodayScreen({
   const rest = useMemo(() => visiblePots.filter(p => p.id !== focus?.id), [visiblePots, focus])
 
   const focusRef = focus ? referenceFor(focus.speciesId) : null
+  const unwired = signedIn && pots.length > 0 && pots.every(p => p.moisture === null && p.measuredAt === null)
   const focusReadings = useMemo(() => (focus ? historyOf(focus) : []), [focus, historyOf])
   const focusTrace = useMemo(
     () => (focus ? dayTrace(focusReadings) : null),
@@ -127,7 +128,7 @@ export default function TodayScreen({
   const focusWord = focus ? potMoistureWord(focus, focusRef) : null
   const focusTempWord = focus ? temperatureWord(focus.temperature, focusRef) : null
   const focusPhWord = focus ? phWord(focus.ph, focusRef) : null
-  const focusSentence = focus ? statusSentence(focus.attention, focus.wet, allFine, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null) : ''
+  const focusSentence = !focus ? '' : focus.moisture === null && focus.measuredAt === null ? 'Menunggu bacaan pertama dari sensor.' : statusSentence(focus.attention, focus.wet, allFine, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null)
   const focusMeasured = focus?.measuredAt ? (focus.demo ? 'Contoh bacaan terakhir' : `Diukur ${relativeTimeLabel(focus.measuredAt, now.getTime())}`) : focus?.moisture != null ? 'Waktu belum tersedia' : 'Belum ada bacaan'
   const showQuickWater = focus !== null && (focus.attention === 'needs_water' || pendingWaterPotId === focus.id)
   const undoingFocus = focus !== null && pendingWaterPotId === focus.id
@@ -174,6 +175,17 @@ export default function TodayScreen({
           )}
         </div>
       </header>
+
+      {/* An account whose pots have never sent a reading would otherwise look broken (every figure "—"); say why. */}
+      {unwired && (
+        <section className="tane-card tane-arrive tane-arrive-1 tane-unwired" aria-labelledby="tane-unwired-title">
+          <h2 id="tane-unwired-title" className="tane-title3">Belum ada sensor yang mengirim data</h2>
+          <p className="tane-subhead">
+            Angka dan grafik akan terisi setelah perangkat di pot mengirim bacaan pertama. Sambil menunggu, Anda tetap bisa mencatat siraman.
+          </p>
+          <a className="tane-btn tane-btn-primary" href="#ekosistem">Hubungkan perangkat</a>
+        </section>
+      )}
 
       {/* Place filter chips when user has multiple sites */}
       {places.length > 1 && (
@@ -255,14 +267,14 @@ export default function TodayScreen({
                 {focus.temperature !== null && (
                   <span className="tane-chip">
                     <Thermometer size={15} weight="bold" aria-hidden="true" />
-                    <span>{valueWithUnit('temperature', focus.temperature)}</span>
+                    <span><Rolling value={focus.temperature} exact format={n => valueWithUnit('temperature', n)} /></span>
                     {focusTempWord && <span className={`tane-caption ${toneClass(focusTempWord.tone)}`}>· {focusTempWord.text}</span>}
                   </span>
                 )}
                 {focus.ph !== null && (
                   <span className="tane-chip">
                     <Flask size={15} weight="bold" aria-hidden="true" />
-                    <span>pH {formatValue('ph', focus.ph)}</span>
+                    <span>pH <Rolling value={focus.ph} exact format={n => formatValue('ph', n)} /></span>
                     {focusPhWord && <span className={`tane-caption ${toneClass(focusPhWord.tone)}`}>· {focusPhWord.text}</span>}
                   </span>
                 )}
@@ -304,7 +316,7 @@ export default function TodayScreen({
             <section className="tane-card tane-arrive tane-arrive-2" aria-label="Ringkasan kebun" style={{ display: 'grid', gap: '0.85rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <span className="tane-headline">Ringkasan kebun</span>
-                <span className="tane-footnote">{summaryStats.needWater === 0 ? 'Semua tenang' : `${summaryStats.needWater} perlu perhatian`}</span>
+                <span className="tane-footnote">{unwired ? 'Menunggu sensor' : summaryStats.needWater === 0 ? 'Semua tenang' : `${summaryStats.needWater} perlu perhatian`}</span>
               </div>
               <div className="tane-kpi-strip">
                 <div className="tane-kpi-cell">
@@ -347,7 +359,7 @@ export default function TodayScreen({
                 </div>
               ) : (
                 <p className="tane-footnote" style={{ margin: 0 }}>
-                  Belum ada pot yang kering. Buka Aktivitas untuk meninjau ritme kelembapan 7 hari.
+                  {unwired ? 'Ringkasan terisi setelah sensor mengirim bacaan.' : 'Belum ada pot yang kering. Buka Aktivitas untuk meninjau ritme kelembapan 7 hari.'}
                 </p>
               )}
             </section>

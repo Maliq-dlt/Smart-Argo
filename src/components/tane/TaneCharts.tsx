@@ -74,10 +74,13 @@ export function useRolling(value: number | null): number | null {
   return shown
 }
 
-/** Any rounded number that rolls; [format] writes it (the final value is always exact). */
-export function Rolling({ value, format = n => String(n), empty = '—' }: { value: number | null; format?: (n: number) => string; empty?: string }) {
+/**
+ * A number that rolls; [format] writes it (the final value is always exact). Rounded to whole numbers unless [exact],
+ * for decimals such as °C and pH that [format] rounds itself.
+ */
+export function Rolling({ value, format = n => String(n), empty = '—', exact = false }: { value: number | null; format?: (n: number) => string; empty?: string; exact?: boolean }) {
   const shown = useRolling(value)
-  return <>{shown === null ? empty : format(Math.round(shown))}</>
+  return <>{shown === null ? empty : format(exact ? shown : Math.round(shown))}</>
 }
 
 /** Fraunces big moisture percentage + "lembap" (HomeScreen.kt RollingPercent). */

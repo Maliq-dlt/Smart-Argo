@@ -45,7 +45,7 @@ import { SKY_SPEC, skyFor } from '../../lib/taneHooks'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import PlantRenderStage from './PlantRenderStage'
 import { SkyBackdrop, WeatherPill } from './SkyBackdrop'
-import { CareStrip, DayRuler, DrawnCheck, MoistureBarCard, RollingPercent, SensorTraceCard, TaneSegmented, ZoneDonut } from './TaneCharts'
+import { CareStrip, DayRuler, DrawnCheck, MoistureBarCard, Rolling, RollingPercent, SensorTraceCard, TaneSegmented, ZoneDonut } from './TaneCharts'
 import { PracticeCapsule } from './SinarWalletScreen'
 
 const WATER_PRESETS = [
@@ -233,13 +233,13 @@ export default function PlantDetailScreen({
               <li data-at="nw" className="tane-arrive tane-arrive-1">
                 <button type="button" onClick={() => setChartSensor('temperature')}>
                   <Thermometer size={16} weight="bold" aria-hidden="true" />
-                  <span><small>Suhu tanah</small><b>{pot.temperature !== null ? valueWithUnit('temperature', pot.temperature) : '—'}</b><em>{tempWord?.text ?? 'Belum terbaca'}</em></span>
+                  <span><small>Suhu tanah</small><b><Rolling value={pot.temperature} exact format={n => valueWithUnit('temperature', n)} /></b><em>{tempWord?.text ?? 'Belum terbaca'}</em></span>
                 </button>
               </li>
               <li data-at="sw" className="tane-arrive tane-arrive-2">
                 <button type="button" onClick={() => setChartSensor('ph')}>
                   <Flask size={16} weight="bold" aria-hidden="true" />
-                  <span><small>pH tanah</small><b>{pot.ph !== null ? formatValue('ph', pot.ph) : '—'}</b><em>{phW?.text ?? 'Belum diukur'}</em></span>
+                  <span><small>pH tanah</small><b><Rolling value={pot.ph} exact format={n => formatValue('ph', n)} /></b><em>{phW?.text ?? 'Belum diukur'}</em></span>
                 </button>
               </li>
               <li data-at="ne" className="tane-arrive tane-arrive-2">
@@ -379,7 +379,7 @@ export default function PlantDetailScreen({
                   <span className="tane-cell-title">Suhu tanah</span>
                   <span className="tane-cell-sub">{tempWord?.text ?? 'Belum terbaca'}</span>
                 </span>
-                <span className="tane-cell-value">{pot.temperature !== null ? valueWithUnit('temperature', pot.temperature) : '—'}</span>
+                <span className="tane-cell-value"><Rolling value={pot.temperature} exact format={n => valueWithUnit('temperature', n)} /></span>
                 <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
               </button>
 
@@ -389,7 +389,7 @@ export default function PlantDetailScreen({
                   <span className="tane-cell-title">pH tanah</span>
                   <span className="tane-cell-sub">{phW?.text ?? 'Belum diukur'}</span>
                 </span>
-                <span className="tane-cell-value">{pot.ph !== null ? formatValue('ph', pot.ph) : '—'}</span>
+                <span className="tane-cell-value"><Rolling value={pot.ph} exact format={n => formatValue('ph', n)} /></span>
                 <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
               </button>
 
