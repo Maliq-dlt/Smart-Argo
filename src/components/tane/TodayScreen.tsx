@@ -26,7 +26,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dia
 import BrandMark from './BrandMark'
 import { SKY_SPEC, skyFor } from '../../lib/taneHooks'
 import PlantRenderStage from './PlantRenderStage'
-import { DayBars, RollingPercent } from './TaneCharts'
+import { DayBars, Rolling, RollingPercent } from './TaneCharts'
 import { PracticeCapsule, SinarCapsule, SinarMiniCard } from './SinarWalletScreen'
 
 function toneClass(tone: Tone | undefined): string {
@@ -220,11 +220,8 @@ export default function TodayScreen({
         /* Desktop Bento Hero: FocusCard (left 1.42fr) + Web-Only Ringkasan & Sinar (right 1fr) */
         <div className="tane-bento-hero">
           {/* 1:1 FocusCard from HomeScreen.kt */}
-          <article
-            className="tane-focus-card tane-arrive tane-arrive-1"
-            onClick={() => onOpenPot(focus)}
-            aria-label={focus.name}
-          >
+          {/* Reading the card never moves the page; only "Rincian" opens the pot (Maliq 14 Des). */}
+          <article className="tane-focus-card tane-arrive tane-arrive-1" aria-label={focus.name}>
             <div className="tane-focus-top">
               <div className="tane-focus-left">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
@@ -238,7 +235,7 @@ export default function TodayScreen({
                 {focus.forecast && <span className="tane-footnote">{focus.weather} · {Math.round(focus.forecast.tempC)} °C di luar</span>}
               </div>
 
-              <div className="tane-focus-plant" onClick={e => e.stopPropagation()}>
+              <div className="tane-focus-plant">
                 <PlantRenderStage
                   speciesId={focus.speciesId}
                   lightTint={focus.forecast ? SKY_SPEC[skyFor(Number(focus.forecast.at.slice(11, 13)), focus.weather, focus.outdoor)].light : undefined}
@@ -279,7 +276,7 @@ export default function TodayScreen({
               />
             )}
 
-            <div className="tane-focus-foot" onClick={e => e.stopPropagation()}>
+            <div className="tane-focus-foot">
               <span className="tane-footnote">{focusMeasured}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 {showQuickWater && (
@@ -311,17 +308,17 @@ export default function TodayScreen({
               </div>
               <div className="tane-kpi-strip">
                 <div className="tane-kpi-cell">
-                  <span className="tane-kpi-val">{summaryStats.total}</span>
+                  <span className="tane-kpi-val"><Rolling value={summaryStats.total} /></span>
                   <span className="tane-kpi-label">Total pot</span>
                 </div>
                 <div className="tane-kpi-cell">
                   <span className="tane-kpi-val" style={{ color: summaryStats.needWater > 0 ? 'var(--t-dry-ink)' : 'var(--t-tint)' }}>
-                    {summaryStats.needWater}
+                    <Rolling value={summaryStats.needWater} />
                   </span>
                   <span className="tane-kpi-label">Perlu air</span>
                 </div>
                 <div className="tane-kpi-cell">
-                  <span className="tane-kpi-val">{summaryStats.avgMoist !== null ? `${summaryStats.avgMoist}%` : '—'}</span>
+                  <span className="tane-kpi-val"><Rolling value={summaryStats.avgMoist} format={n => `${n}%`} /></span>
                   <span className="tane-kpi-label">Rata-rata lembap</span>
                 </div>
               </div>

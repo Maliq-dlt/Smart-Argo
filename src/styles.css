@@ -251,6 +251,17 @@ span.tane-phone-only { display: contents; }
 .ui-select-item svg { width: 1rem; height: 1rem; color: var(--primary); }
 .ui-select-scroll { display: grid; place-items: center; height: 1.5rem; color: var(--muted); }
 .ui-select-scroll svg { width: 1rem; height: 1rem; }
+/* Menus grow out of their trigger (220 ms ease-out from 96 %), never pop in. */
+.ui-select-content[data-state=open] { animation: ui-menu-in 220ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes ui-menu-in { from { opacity: 0; transform: scale(.96); } }
+@media (prefers-reduced-motion: reduce) { .ui-select-content[data-state=open] { animation: ui-menu-fade 150ms ease-out; } }
+@keyframes ui-menu-fade { from { opacity: 0; } }
+/* Aktivitas pot capsule (Android pot chip): status dot, name, caret. */
+.tane-pot-picker { gap: .5rem; padding-left: .875rem; min-width: 11rem; background: var(--t-cell); border-color: var(--t-separator); box-shadow: var(--shadow-sm); }
+.tane-pot-picker > i { flex: none; width: .5rem; height: .5rem; border-radius: 50%; background: var(--t-tint); }
+.tane-pot-picker[data-attention=needs_water] > i { background: var(--t-dry-ink); }
+.tane-pot-picker[data-attention=stale] > i, .tane-pot-picker[data-attention=learning] > i { background: var(--t-tertiary); }
+.tane-pot-picker > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
 
 /* Popover, dialog, sheet. */
 .ui-popover { z-index: 150; min-width: 15rem; padding: .5rem; border-radius: 1.25rem; background: var(--raised); color: var(--ink); border: 1px solid var(--line); box-shadow: var(--shadow-pop); transform-origin: var(--radix-popover-content-transform-origin); font-size: .875rem; }
@@ -1210,6 +1221,18 @@ html[data-theme-transition]::view-transition-group(root),
 html[data-theme-transition]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html[data-theme-transition]::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; animation: theme-out 220ms linear both; }
 @keyframes theme-out { to { opacity: 0; } }
+/* Screen and pot changes (crossFade): the whole viewport dissolves, old and new on the same 240 ms curve over the
+   default plus-lighter blend, so their sum never dips to the background. Not the page element itself: a tall, scrolled
+   page is only snapshotted near the viewport, which left half the screen empty for a frame. */
+html[data-page-transition]::view-transition-old(root), html[data-page-transition]::view-transition-new(root) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
+/* Fixed chrome (tab bar, Nagi in its portal, toast) does not dissolve with the page: each gets its own layer that shows
+   the live element only, so the tab lens slides and nothing ghosts. */
+html[data-page-transition] .nav-capsule { view-transition-name: tane-nav; }
+html[data-page-transition] .toast { view-transition-name: tane-toast; }
+html[data-page-transition] .tane-floating-layer { view-transition-name: tane-nagi; }
+html[data-page-transition]::view-transition-old(tane-nav), html[data-page-transition]::view-transition-old(tane-toast), html[data-page-transition]::view-transition-old(tane-nagi) { display: none; }
+html[data-page-transition]::view-transition-new(tane-nav), html[data-page-transition]::view-transition-new(tane-toast), html[data-page-transition]::view-transition-new(tane-nagi) { animation: none; }
+html[data-page-transition]::view-transition-group(tane-nav), html[data-page-transition]::view-transition-group(tane-toast), html[data-page-transition]::view-transition-group(tane-nagi) { animation: none; }
 .app-shell :is(button, a, [role="button"]) { -webkit-tap-highlight-color: transparent; }
 
 /* 31d · Ctrl+K: search button in the laptop rail, and the palette itself. */

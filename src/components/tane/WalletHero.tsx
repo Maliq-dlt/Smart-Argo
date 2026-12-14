@@ -16,6 +16,14 @@ const WALLET_ACTIONS: { label: string; icon: Icon; section: number }[] = [
 
 const TRAVEL_MS = 650, STAGGER_MS = 90
 const inOut = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2)
+/** The balance last seen on this device, so the light only flies for Sinar that came in since (Maliq 14 Des: not on
+ *  every visit). ponytail: one value per kind of wallet, not per account; key it by account if several share a browser. */
+const seenKey = (sample: boolean) => `tane.sinar.seen.${sample ? 'practice' : 'account'}`
+function lastSeen(sample: boolean): number | null {
+  try { const v = localStorage.getItem(seenKey(sample)); return v === null || !Number.isFinite(Number(v)) ? null : Number(v) } catch { return null }
+}
+function markSeen(sample: boolean, value: number) { try { localStorage.setItem(seenKey(sample), String(value)) } catch { /* private mode */ } }
+
 const dayLabel = (ms: number) => new Date(ms).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' })
 
 /**
@@ -36,7 +44,14 @@ export default function WalletHero({ balance, summary, sample, ledger, section, 
   const still = useReducedMotion()
   const target = balance?.available ?? null
   const today = summary?.days[summary.days.length - 1]
-  const [shown, setShown] = useState<number | null>(() => target === null ? null : sample && !still ? target - (today?.creditedPoints ?? 0) : target)
+  // First visit in practice: today's Sinar arrive once. Afterwards only a balance that grew since the last visit moves.
+  const [shown, setShown] = useState<number | null>(() => {
+    if (target === null || still) return target
+    const seen = lastSeen(sample)
+    if (seen !== null) return Math.min(seen, target)
+    return sample ? target - (today?.creditedPoints ?? 0) : target
+  })
+  useEffect(() => { if (shown !== null && shown === target) markSeen(sample, shown) }, [shown, target, sample])
   const heroRef = useRef<HTMLDivElement>(null), fromRef = useRef<HTMLSpanElement>(null), toRef = useRef<HTMLSpanElement>(null)
 
   // The light: a few points from today's panel along a soft arc into the balance's last digit, which steps up as they land.

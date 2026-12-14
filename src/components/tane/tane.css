@@ -386,11 +386,6 @@ a.tane-cell:hover {
   border: 1px solid var(--t-separator);
   overflow: hidden;
   padding: clamp(1rem, 2vw, 1.875rem);
-  cursor: pointer;
-  transition: border-color 220ms var(--t-ease-calm), transform 180ms var(--t-ease-calm);
-}
-.tane-focus-card:hover {
-  border-color: color-mix(in srgb, var(--t-tint) 38%, var(--t-separator));
 }
 .tane-focus-top {
   position: relative;
