@@ -251,6 +251,20 @@ span.tane-phone-only { display: contents; }
 .ui-select-item svg { width: 1rem; height: 1rem; color: var(--primary); }
 .ui-select-scroll { display: grid; place-items: center; height: 1.5rem; color: var(--muted); }
 .ui-select-scroll svg { width: 1rem; height: 1rem; }
+/* 35f · element motion matching Android. Dialogs grow from 96 % (300 ms), the side sheet slides in 24 px, popovers grow
+   from their trigger (220 ms); every close dissolves in place in 150 ms and never moves. Ease-out, no overshoot. */
+.ui-overlay[data-state=open] { animation: ui-fade-in 300ms cubic-bezier(.22, 1, .36, 1); }
+.ui-overlay[data-state=closed] { animation: ui-fade-out 150ms ease-out forwards; }
+.ui-dialog[data-state=open] { animation: ui-grow-in 300ms cubic-bezier(.22, 1, .36, 1); }
+.ui-dialog.ui-sheet[data-state=open] { animation: ui-sheet-in 300ms cubic-bezier(.22, 1, .36, 1); }
+.ui-dialog[data-state=closed], .ui-popover[data-state=closed] { animation: ui-fade-out 150ms ease-out forwards; }
+.ui-popover[data-state=open] { animation: ui-menu-in 220ms cubic-bezier(.22, 1, .36, 1); }
+@keyframes ui-fade-in { from { opacity: 0; } }
+@keyframes ui-fade-out { to { opacity: 0; } }
+@keyframes ui-grow-in { from { opacity: 0; transform: scale(.96); } }
+@keyframes ui-sheet-in { from { opacity: 0; transform: translateX(24px); } }
+/* Press feedback (Android Kit press: 0.97 in 100 ms, back on release). */
+.tane-btn:active:not(:disabled), .tane-glass-btn:active:not(:disabled), .tane-capsule:active, .tane-pot-picker:active { transform: scale(.97); transition-duration: 100ms; }
 /* Menus grow out of their trigger (220 ms ease-out from 96 %), never pop in. */
 .ui-select-content[data-state=open] { animation: ui-menu-in 220ms cubic-bezier(.22, 1, .36, 1); }
 @keyframes ui-menu-in { from { opacity: 0; transform: scale(.96); } }
@@ -359,8 +373,8 @@ span.tane-phone-only { display: contents; }
 .profile-form .button.primary { justify-self: start; }
 
 /* Toast and banners. */
-.toast { position: fixed; bottom: 1.5rem; left: 50%; z-index: 90; display: flex; align-items: center; gap: .625rem; max-width: min(34rem, calc(100% - 2rem)); padding: .75rem 1.25rem; border-radius: 1.5rem; background: var(--ink); color: var(--bg); font-size: .875rem; box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; translate: -50% 0; transition: opacity 160ms ease-out; }
-.toast.visible { opacity: 1; }
+.toast { position: fixed; bottom: 1.5rem; left: 50%; z-index: 90; display: flex; align-items: center; gap: .625rem; max-width: min(34rem, calc(100% - 2rem)); padding: .75rem 1.25rem; border-radius: 1.5rem; background: var(--ink); color: var(--bg); font-size: .875rem; box-shadow: var(--shadow-pop); opacity: 0; pointer-events: none; translate: -50% 0; transform: translateY(8px) scale(.92); transition: opacity 150ms ease-out, transform 0s 150ms; }
+.toast.visible { opacity: 1; transform: none; transition: opacity 220ms cubic-bezier(.22, 1, .36, 1), transform 400ms cubic-bezier(.22, 1, .36, 1); } /* arrives like the island; leaves by dissolving where it is */
 .toast svg { width: 1.125rem; height: 1.125rem; color: var(--accent); }
 .error-banner, .storage-error { display: flex; align-items: center; gap: .75rem; flex-wrap: wrap; margin-bottom: 1rem; padding: .75rem .75rem .75rem 1.25rem; border-radius: var(--r-tile); background: var(--warn-soft); color: var(--warn); font-weight: 500; }
 .error-banner > span, .storage-error > p { flex: 1; min-width: 12rem; }
@@ -1221,10 +1235,13 @@ html[data-theme-transition]::view-transition-group(root),
 html[data-theme-transition]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html[data-theme-transition]::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; animation: theme-out 220ms linear both; }
 @keyframes theme-out { to { opacity: 0; } }
-/* Screen and pot changes (crossFade): the whole viewport dissolves, old and new on the same 240 ms curve over the
-   default plus-lighter blend, so their sum never dips to the background. Not the page element itself: a tall, scrolled
-   page is only snapshotted near the viewport, which left half the screen empty for a frame. */
-html[data-page-transition]::view-transition-old(root), html[data-page-transition]::view-transition-new(root) { animation-duration: 240ms; animation-timing-function: cubic-bezier(.22, 1, .36, 1); }
+/* Screen and pot changes (crossFade): the whole viewport dissolves in 240 ms. The old frame holds still underneath
+   and the new one fades in over it with a normal blend, so every frame is an exact mix of the two: never darker (a dip
+   to the background) and never brighter (the default plus-lighter sum overshot for a frame). Not the page element
+   itself: a tall, scrolled page is only snapshotted near the viewport, which left half the screen empty. */
+html[data-page-transition]::view-transition-image-pair(root) { isolation: auto; }
+html[data-page-transition]::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
+html[data-page-transition]::view-transition-new(root) { animation: ui-fade-in 240ms cubic-bezier(.22, 1, .36, 1) both; mix-blend-mode: normal; }
 /* Fixed chrome (tab bar, Nagi in its portal, toast) does not dissolve with the page: each gets its own layer that shows
    the live element only, so the tab lens slides and nothing ghosts. */
 html[data-page-transition] .nav-capsule { view-transition-name: tane-nav; }

@@ -30,6 +30,7 @@ import { parseCarePlants, type OverviewPlant } from './lib/overview'
 import { parseRewardWorkspace } from './lib/productRewardClient'
 import { parseEnergyWorkspace } from './lib/productEnergyClient'
 import { applyAppearance, crossFade, readAppearance } from './lib/appearance'
+import { playGlide } from './lib/uiSound'
 import {
   attentionOf,
   liveCondition,
@@ -581,6 +582,10 @@ function TaneWorkspace() {
   }, [page])
 
   useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer) } }, [notice])
+  // The toast keeps its last words while it dissolves (an empty box fading out would blink), and arrives with a soft rise.
+  const [toastText, setToastText] = useState('')
+  if (notice && notice !== toastText) setToastText(notice)
+  useEffect(() => { if (notice) playGlide(587, 784, 160, 0.022) }, [notice])
 
   const { signedIn, notice: accountNotice, setNotice: clearAccountNotice } = account
   useEffect(() => {
@@ -830,7 +835,7 @@ function TaneWorkspace() {
         </DialogContent>
       </Dialog>
 
-      <div className={`toast ${notice ? 'visible' : ''}`} role="status">{notice}</div>
+      <div className={`toast ${notice ? 'visible' : ''}`} role="status" aria-hidden={notice ? undefined : true}>{toastText}</div>
       <Dialog open={gardenDialog === 'add'} onOpenChange={open => { if (!open) setGardenDialog(null) }}><DialogContent showCloseButton={false}><SlotWizard today={today()} account={!!server} onCreate={createFromWizard} onClose={() => setGardenDialog(null)} /></DialogContent></Dialog>
       <Dialog open={gardenDialog === 'switch' && !!selectedSlot} onOpenChange={open => { if (!open) setGardenDialog(null) }}><DialogContent showCloseButton={false}>{selectedSlot && <SwitchPlantDialog slotName={selectedSlot.name} today={today()} onSwitch={switchSlotPlant} onClose={() => setGardenDialog(null)}
         current={(() => { const cycle = activeCycle(selectedSlot), sp = cycle && speciesByCode(cycle.speciesId); return cycle && sp ? { nickname: cycle.nickname, speciesName: sp.name, plantedOn: cycle.plantedOn } : null })()} />}</DialogContent></Dialog>

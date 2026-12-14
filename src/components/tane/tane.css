@@ -624,7 +624,7 @@ a.tane-cell:hover {
   font: 600 0.875rem/1 var(--font-ui);
   backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
-  transition: opacity 160ms var(--t-ease-calm);
+  transition: opacity 160ms var(--t-ease-calm), transform 160ms var(--t-ease-calm);
 }
 .tane-glass-icon {
   width: 2.35rem;
