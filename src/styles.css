@@ -124,13 +124,18 @@ span.tane-phone-only { display: contents; }
   .nav-pot[data-state=stale] > i, .nav-pot[data-state=learning] > i { background: var(--t-tertiary); }
   .nav-pot:hover { background: var(--t-fill); color: var(--ink); }
   .nav-pot[aria-current=true] { background: var(--raised); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-sm); }
-  .nav-tools { margin: 0; padding: .5rem 0 0; border-left: 0; border-top: 1px solid var(--line); }
   .app-content { width: min(84rem, 100%); padding: 1.5rem 2.5rem 2.5rem; }
   /* The rail already carries the mark, "Tambah pot" and the way back. */
   .tane-phone-only { display: none !important; }
 }
 @media (min-width: 70rem) and (prefers-reduced-motion: reduce) { .nav-lens, .nav-pot { transition: none; } }
 .nav-tools { display: flex; align-items: center; gap: .25rem; margin-left: .125rem; padding-left: .25rem; border-left: 1px solid var(--line); }
+.nav-tools:empty { display: none; }
+.nav-ask { display: none; }
+@media (min-width: 70rem) {
+  .nav-tools { flex: none; margin: auto 0 0; padding: .5rem 0 0; border-left: 0; border-top: 1px solid var(--line); }
+  .nav-ask { display: block; border: 0; background: transparent; color: var(--t-tint); font: 600 .94rem var(--font-ui); padding: .7rem; }
+}
 .nav-tools .icon-button { width: 2.75rem; height: 2.75rem; border-color: transparent; background: none; box-shadow: none; }
 .nav-tools .account-trigger { width: 2.75rem; height: 2.75rem; }
 
@@ -1091,12 +1096,13 @@ a.menu-item { text-decoration: none; }
 }
 /* Phone: the capsule moves to the bottom edge, as on Android, and its tabs share the width equally. */
 @media (max-width: 47.99rem) {
-  .nav-capsule { position: fixed; top: auto; bottom: max(.75rem, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; margin: 0; width: calc(100% - 24px); max-width: 28rem; padding: 5px; gap: 4px; }
+  .nav-capsule { position: fixed; top: auto; bottom: max(.75rem, env(safe-area-inset-bottom)); left: 50%; translate: -50% 0; margin: 0; width: calc(100% - 24px); max-width: 28rem; padding: 5px; gap: 4px; background: color-mix(in srgb, var(--surface) 96%, transparent); }
   .nav-mark { display: none; }
   .nav-tabs { flex: 1; }
   .nav-tab { flex-direction: column; justify-content: center; gap: .125rem; min-height: 3.25rem; padding: .25rem; font-size: .75rem; container-type: inline-size; }
   .nav-tab > svg { width: 20px; height: 20px; flex: none; }
-  .nav-tools { border-left: 0; padding-left: 0; margin-left: 0; gap: 4px; }
+  .nav-tools { order: -1; border-left: 0; padding: 0; margin: 0; flex: none; }
+  .nav-add { width: 44px; height: 44px; }
   .nav-tools :is(.icon-button, .account-trigger) { width: 44px; height: 44px; flex: none; }
   .app-content { padding: 1rem 1rem 6.5rem; }
   .toast { bottom: 5.5rem; }
@@ -1104,7 +1110,7 @@ a.menu-item { text-decoration: none; }
   .plant-back { display: none; }
 }
 /* A tab too narrow for its word (the largest text sizes) shows the icon alone; the word stays for screen readers. */
-@container (max-width: 3.5rem) { .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
+@container (max-width: 3.25rem) { .nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; } }
 @media (max-width: 760px) {
   .analytics-metrics, .comparison-selectors, .session-comparison-grid, .device-statuses, .miro-form-two, .miro-form-three, .miro-sizing-results, .form-grid { grid-template-columns: minmax(0, 1fr); }
   .miro-kpi-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1141,7 +1147,7 @@ a.menu-item { text-decoration: none; }
   /* Global on purpose: the landing relies on it too (theme colours switch at once).
      `transition: none`, not a tiny duration: transition-property defaults to `all`, so a duration alone
      would make every property transition, e.g. html font-size lagging a text-size change. */
-  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition: none !important; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
   .button:active:not(:disabled), .icon-button:active:not(:disabled), .ui-select-trigger:active { transform: none; }
   .spotlight-card::after { content: none; }
 }
@@ -1198,6 +1204,12 @@ html[data-still="true"] *::before, html[data-still="true"] *::after {
   scroll-behavior: auto !important;
 }
 html:has(.app-shell) { overscroll-behavior-y: none; scroll-behavior: auto; }
+/* Keep the new palette opaque while the previous frame dissolves over it. */
+html[data-theme-transition] *, html[data-theme-transition] *::before, html[data-theme-transition] *::after { transition: none !important; }
+html[data-theme-transition]::view-transition-group(root),
+html[data-theme-transition]::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
+html[data-theme-transition]::view-transition-old(root) { z-index: 1; mix-blend-mode: normal; animation: theme-out 220ms linear both; }
+@keyframes theme-out { to { opacity: 0; } }
 .app-shell :is(button, a, [role="button"]) { -webkit-tap-highlight-color: transparent; }
 
 /* 31d · Ctrl+K: search button in the laptop rail, and the palette itself. */

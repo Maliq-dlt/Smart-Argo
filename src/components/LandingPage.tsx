@@ -1,6 +1,6 @@
 import { ArrowRight } from '@phosphor-icons/react'
 import BrandMark from './tane/BrandMark'
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 import { useReducedMotion } from '../lib/motionPreference'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
@@ -28,7 +28,6 @@ function useDocumentTheme() {
   useEffect(() => {
     const observer = new MutationObserver(() => setTheme(read()))
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    // ThemeToggle may already have written the attribute in its layout effect, before this observer existed.
     setTheme(read())
     return () => observer.disconnect()
   }, [])
@@ -42,23 +41,18 @@ export default function LandingPage() {
   const reduced = useReducedMotion()
   const lenis = useLenis(!reduced)
   const theme = useDocumentTheme()
-  const [scrolled, setScrolled] = useState(false)
 
   const goTo = useCallback((id: string) => {
     const target = document.getElementById(id)
     if (!target) return
     target.focus({ preventScroll: true })
-    if (lenis.current) lenis.current.scrollTo(target, { duration: 1.6, easing: t => 1 - Math.pow(1 - t, 4) })
+    if (lenis.current) lenis.current.scrollTo(target, {
+      immediate: Math.abs(target.getBoundingClientRect().top) > innerHeight * 1.5,
+      duration: .55, easing: t => 1 - Math.pow(1 - t, 3),
+    })
     else target.scrollIntoView({ behavior: 'instant' })
   }, [lenis])
   const jump = (id: string) => (event: React.MouseEvent) => { event.preventDefault(); goTo(id) }
-
-  useEffect(() => {
-    const onScroll = () => setScrolled(window.scrollY > 24)
-    onScroll()
-    window.addEventListener('scroll', onScroll, { passive: true })
-    return () => window.removeEventListener('scroll', onScroll)
-  }, [])
 
   // Sticky stages change height with the viewport and fonts; keep every trigger measured.
   useLayoutEffect(() => {
@@ -73,27 +67,28 @@ export default function LandingPage() {
 
   return <div ref={root} className="ag-landing sa v5">
     <a className="sa-skip" href="#masalah" onClick={jump('masalah')}>Lewati ke cerita</a>
-    <header className={`sa-nav${scrolled ? ' is-scrolled' : ''}`}>
+    <header className="sa-nav">
       <a className="sa-logo" href="#landing-main" onClick={jump('landing-main')}><BrandMark size={26} />Tane</a>
       <nav aria-label="Bagian halaman">
         <a href="#masalah" onClick={jump('masalah')}>Masalah</a><a href="#kenalan" onClick={jump('kenalan')}>Cara kerja</a><a href="#rawat" onClick={jump('rawat')}>Coba rawat</a><a href="#tanya" onClick={jump('tanya')}>Tanya mesin</a>
       </nav>
-      <div className="sa-nav-end"><ThemeToggle /><a className="sa-btn sa-btn-dark sa-nav-cta ag-simulator-link" href="#statistik" aria-label="Buka Tane"><span className="sa-xs-hide">Buka Tane</span><span className="sa-xs-show" aria-hidden="true">Tane</span><ArrowRight aria-hidden="true" /></a></div>
+      <div className="sa-nav-end"><ThemeToggle /><a className="sa-btn sa-btn-dark sa-nav-cta ag-simulator-link" href="#statistik" aria-label="Buka Tane">Buka Tane<ArrowRight aria-hidden="true" /></a></div>
     </header>
 
     <main id="landing-main" tabIndex={-1}>
-      <Hero onExplore={() => goTo('masalah')} />
-      <Problem />
-      <Product />
-      <RootZone />
-      <Numbers />
-      <LeafReveal />
+      <Fragment key={String(reduced)}>
+        <Hero onExplore={() => goTo('masalah')} />
+        <Problem />
+        <Product />
+        <RootZone />
+        <Numbers />
+        <LeafReveal />
+      </Fragment>
       <Grow />
       <Ask />
     </main>
 
     <MeadowRiseFooter
-      key={theme}
       palette={theme === 'dark' ? darkMeadow : lightMeadow}
       name="Tane"
       brandHref="#landing-main"

@@ -226,11 +226,6 @@ export default function ActivityScreen({
               aria-label="Pilih pot"
               value={pot.id}
               onChange={e => { const found = pots.find(p => p.id === e.target.value); if (found) onSelectPot(found) }}
-              style={{
-                minHeight: '2.35rem', borderRadius: 999, padding: '0 0.9rem',
-                border: '1px solid var(--t-separator)', background: 'var(--t-cell)', color: 'var(--t-ink)',
-                font: '500 0.875rem/1.2 var(--font-ui)',
-              }}
             >
               {pots.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
             </select>
@@ -255,7 +250,7 @@ export default function ActivityScreen({
       ) : (
         <>
           {/* Period Segmented */}
-          <div style={{ maxWidth: '20rem' }}>
+          <div className="tane-period">
             <TaneSegmented
               label="Rentang waktu aktivitas"
               options={['24 jam', '7 hari']}
@@ -279,7 +274,7 @@ export default function ActivityScreen({
                     key={r.sensor}
                     type="button"
                     className="tane-ring-row"
-                    aria-selected={i === selectedSensorIdx}
+                    aria-pressed={i === selectedSensorIdx}
                     onClick={() => setSelectedSensorIdx(i)}
                   >
                     <span className="tane-ring-dot" style={{ background: sensorDotColor(r.sensor) }} />

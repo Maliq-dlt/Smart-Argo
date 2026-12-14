@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { ChatCircleDots, X } from '@phosphor-icons/react'
 import { mascotLines, moodFace, potFactsFromPot, type TanePot } from '../../lib/taneDomain'
 import { Nagi } from './Mascots'
 import { useReducedMotion } from '../../lib/taneHooks'
 
-const NAGI_SIZE = 74
+const NAGI_SIZE = 44
 const MARGIN = 18
 
 /**
  * 1:1 port of android/app/src/main/java/id/smartagro/app/FloatingNagi.kt:
- * - Perched calmly at the bottom-right edge (clear of the glass dock)
+ * - A reserved spot in navigation keeps the assistant clear of readings and settings.
  * - Draggable anywhere in the viewport with gentle velocity lean & critically damped settle
  * - Single click opens calm SpeechBubble with "Tanya Nagi" button; double click opens AskSheet
  * - Zero bounce, zero blinking, respects prefers-reduced-motion.
@@ -32,22 +33,18 @@ export default function FloatingNagi({
   const lastTapRef = useRef(0)
   const bubbleTimerRef = useRef<number | null>(null)
 
-  const homeOf = useCallback(() => {
-    const w = typeof window !== 'undefined' ? window.innerWidth : 1200
-    const h = typeof window !== 'undefined' ? window.innerHeight : 800
-    const bottomPad = w < 860 ? 96 : 26
-    return { x: Math.max(MARGIN, w - NAGI_SIZE - 22), y: Math.max(MARGIN, h - NAGI_SIZE - bottomPad) }
-  }, [])
-
+  const home = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
-    setPos(homeOf())
-    const onResize = () => {
-      const next = homeOf()
-      setPos(next)
+    const dock = () => {
+      const { x, y } = home.current!.getBoundingClientRect()
+      setPos({ x, y })
     }
-    window.addEventListener('resize', onResize)
-    return () => window.removeEventListener('resize', onResize)
-  }, [homeOf])
+    dock()
+    const resize = new ResizeObserver(dock)
+    resize.observe(home.current!.closest('nav')!)
+    window.addEventListener('resize', dock)
+    return () => { resize.disconnect(); window.removeEventListener('resize', dock) }
+  }, [])
 
   const facts = useMemo(() => (pot ? potFactsFromPot(pot) : null), [pot])
   const lines = useMemo(() => mascotLines('nagi', facts), [facts])
@@ -65,21 +62,20 @@ export default function FloatingNagi({
     bubbleTimerRef.current = window.setTimeout(() => setBubbleLine(null), 7000)
   }
 
-  if (!pos) return null
-
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1200
   const bubbleWidth = 276
-  const bubbleLeft = Math.max(12, Math.min(vw - bubbleWidth - 12, pos.x - bubbleWidth + NAGI_SIZE + 8))
-  const bubbleBottom = (typeof window !== 'undefined' ? window.innerHeight : 800) - pos.y + 10
+  const bubbleLeft = Math.max(12, Math.min(window.innerWidth - bubbleWidth - 12, (pos?.x ?? 0) + NAGI_SIZE / 2 - bubbleWidth / 2))
 
-  return (
-    <div className="tane-floating-layer" aria-live="polite">
+  return <>
+    <span ref={home} style={{ width: NAGI_SIZE, height: NAGI_SIZE }} aria-hidden="true" />
+    <button type="button" className="nav-ask" aria-label="Tanya Nagi tentang kebun" onClick={() => { setBubbleLine(null); onAsk() }}>Tanya Nagi</button>
+    {pos && createPortal(<div className="tane-floating-layer" aria-live="polite">
       {bubbleLine && (
         <div
           className="tane-speech-popup"
           role="dialog"
           aria-label="Kabar dari Nagi"
-          style={{ left: bubbleLeft, bottom: Math.max(88, bubbleBottom), width: bubbleWidth }}
+          style={{ left: bubbleLeft, width: bubbleWidth,
+            ...(pos.y < 210 ? { top: pos.y + NAGI_SIZE + 10 } : { bottom: window.innerHeight - pos.y + 10 }) }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '0.5rem' }}>
             <p style={{ margin: 0 }}>{bubbleLine}</p>
@@ -139,7 +135,7 @@ export default function FloatingNagi({
           const nx = Math.max(MARGIN, Math.min(window.innerWidth - NAGI_SIZE - MARGIN, d.origX + dx))
           const ny = Math.max(MARGIN, Math.min(window.innerHeight - NAGI_SIZE - MARGIN, d.origY + dy))
           setPos({ x: nx, y: ny })
-          if (!still) setTilt(Math.max(-10, Math.min(10, stepX * 0.6)))
+          if (!still) setTilt(Math.max(-4, Math.min(4, stepX * 0.25)))
         }}
         onPointerUp={() => {
           const d = dragInfoRef.current
@@ -169,6 +165,6 @@ export default function FloatingNagi({
           draggable={false}
         />
       </div>
-    </div>
-  )
+    </div>, document.body)}
+  </>
 }

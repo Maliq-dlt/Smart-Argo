@@ -25,8 +25,26 @@ export function resolvedTheme(choice: AppearanceChoice): 'light' | 'dark' {
   return typeof matchMedia === 'function' && matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
 }
 
+let fade: ViewTransition | undefined
+
 export function applyAppearance(choice: AppearanceChoice) {
-  document.documentElement.dataset.theme = resolvedTheme(choice)
+  const root = document.documentElement
+  const theme = resolvedTheme(choice)
+  const paint = () => { root.dataset.theme = theme }
+  if (!root.dataset.theme || root.dataset.still === 'true' || !document.startViewTransition) {
+    paint()
+  } else if (root.dataset.theme !== theme || fade) {
+    fade?.skipTransition()
+    root.dataset.themeTransition = ''
+    const next = document.startViewTransition(paint)
+    fade = next
+    void next.ready.catch(() => {}) // Navigation or a second tap can skip the snapshot.
+    void next.finished.then(() => {
+      if (fade !== next) return
+      fade = undefined
+      delete root.dataset.themeTransition
+    })
+  }
   try {
     localStorage.setItem(APPEARANCE_KEY, choice)
     if (choice === 'auto') localStorage.removeItem(THEME_KEY)

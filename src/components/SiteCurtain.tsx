@@ -8,7 +8,7 @@ gsap.registerPlugin(DrawSVGPlugin)
 
 /* Site curtain: the loading screen on first visit and between the landing and the simulator.
  * Large blocks in two rows (the landing's block motif) cover the screen, a sprout draws itself and stays still while
- * the page or the simulator chunk loads, then the blocks lift away along a staircase. */
+ * the page or the simulator chunk loads, then the whole layer dissolves in place. */
 
 export type CurtainHandle = {
   /** Cover the screen. Resolves once the blocks have closed (immediately if already covered). */
@@ -80,9 +80,9 @@ const SiteCurtain = forwardRef<CurtainHandle, { boot: boolean; onCancel: () => v
       setCancellable(false)
       bar.current?.kill()
       const tl = gsap.timeline({ onComplete: () => { state.current = 'open'; host.dataset.state = 'open'; announce('open'); markRevealed(); resolve() } })
-      tl.to(host.querySelector('.curtain-bar i'), { scaleX: 1, duration: .3, ease: 'power2.out' })
-        .to(body(), { autoAlpha: 0, y: -18, duration: .45, ease: 'power2.in' }, .15)
-      blocks().forEach((block, i) => tl.fromTo(block, { scaleY: 1, transformOrigin: '50% 0%' }, { scaleY: 0, duration: .7, ease: 'power3.inOut' }, .4 + delay(i, true)))
+      tl.to(host.querySelector('.curtain-bar i'), { scaleX: 1, duration: .15, ease: 'power2.out' })
+        .to(host, { opacity: 0, duration: .3, ease: 'power1.inOut' }, .08)
+        .set(host, { clearProps: 'opacity' })
     }),
   }))
 

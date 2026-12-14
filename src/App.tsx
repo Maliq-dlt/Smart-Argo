@@ -542,10 +542,15 @@ function TaneWorkspace() {
   }
 
   const previousPage = useRef<typeof page | null>(null)
+  const tabScroll = useRef(new Map<string, number>())
 
   useEffect(() => {
+    const restore = history.scrollRestoration
+    history.scrollRestoration = 'manual'
     const navigate = () => {
       const next = pageFromHash()
+      const from = previousPage.current
+      if (from && from !== next && !TAB_OF[from]) tabScroll.current.set(from, window.scrollY)
       const nextHash = location.hash
       // Keep the current screen visible while a lazy product module loads.
       const swap = () => { setPage(next); setHash(nextHash) }
@@ -553,7 +558,10 @@ function TaneWorkspace() {
       else swap()
     }
     window.addEventListener('hashchange', navigate)
-    return () => window.removeEventListener('hashchange', navigate)
+    return () => {
+      history.scrollRestoration = restore
+      window.removeEventListener('hashchange', navigate)
+    }
   }, [])
 
   useEffect(() => {
@@ -565,7 +573,7 @@ function TaneWorkspace() {
     if (previousPage.current === page) return
     previousPage.current = page
     document.getElementById('main')?.focus({ preventScroll: true })
-    window.scrollTo({ top: 0, behavior: 'instant' })
+    window.scrollTo({ top: tabScroll.current.get(page) ?? 0, behavior: 'instant' })
   }, [page])
 
   useEffect(() => { if (notice) { const timer = setTimeout(() => setNotice(''), 5500); return () => clearTimeout(timer) } }, [notice])
@@ -667,7 +675,9 @@ function TaneWorkspace() {
       <div className="app-shell">
         <NavCapsule tabs={navTabs} active={laptop && page === 'wallet' ? 'wallet' : TAB_OF[page] ?? page} onAdd={() => setAddSheetOpen(true)}
           pots={activePots} openPotId={page === 'plant' ? activePot?.id ?? null : null}
-          onOpenPot={openPot} onSearch={() => setPaletteOpen(true)} />
+          onOpenPot={openPot} onSearch={() => setPaletteOpen(true)}>
+          {page !== 'delete' && <FloatingNagi pot={activePot} onAsk={() => setAskSheet({ open: true, speaker: 'nagi', question: null })} />}
+        </NavCapsule>
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} commands={commands} />
 
         <div className="app-content">
@@ -690,7 +700,7 @@ function TaneWorkspace() {
                   openSlots={openSlots}
                   pendingWaterPotId={pendingWaterUndo?.potId ?? null}
                   onRefresh={account.signedIn ? () => setLiveRefreshTick(n => n + 1) : undefined}
-                  onOpenPot={pot => { setSelectedPotId(pot.id); location.hash = '#tanaman' }}
+                  onOpenPot={openPot}
                   onQuickWater={pot => void handleLogCare(pot, 'watering', 250, 'Siram cepat dari Hari ini').then(error => { if (error) setNotice(error) })}
                   onUndoWater={handleUndoWater}
                   onOpenWallet={() => { location.hash = '#dompet' }}
@@ -774,13 +784,6 @@ function TaneWorkspace() {
         </div>
       </div>
 
-      {/* Floating Nagi + Tanya Nagi/Ritsu Chat Sheet */}
-      {page !== 'delete' && (
-        <FloatingNagi
-          pot={activePot}
-          onAsk={() => setAskSheet({ open: true, speaker: 'nagi', question: null })}
-        />
-      )}
       <AssistantSheet
         key={JSON.stringify([activePot?.id, activePot?.unitId, askSheet.speaker, askSheet.open])}
         server={server}

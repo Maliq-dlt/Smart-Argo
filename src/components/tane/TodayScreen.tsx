@@ -172,10 +172,6 @@ export default function TodayScreen({
               <ArrowsClockwise size={17} weight="bold" aria-hidden="true" />
             </button>
           )}
-          <button type="button" className="tane-btn tane-btn-tinted tane-phone-only" onClick={onAddPot} style={{ minHeight: '2.35rem', padding: '0 0.95rem' }}>
-            <Plus size={16} weight="bold" aria-hidden="true" />
-            <span>Tambah pot</span>
-          </button>
         </div>
       </header>
 
@@ -226,14 +222,10 @@ export default function TodayScreen({
           {/* 1:1 FocusCard from HomeScreen.kt */}
           <article
             className="tane-focus-card tane-arrive tane-arrive-1"
-            role="button"
-            tabIndex={0}
             onClick={() => onOpenPot(focus)}
-            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpenPot(focus) } }}
-            aria-label={`${focus.name}, ${focusSentence}. Buka rincian pot`}
+            aria-label={focus.name}
           >
             <div className="tane-focus-top">
-              <div className="tane-focus-glow" aria-hidden="true" />
               <div className="tane-focus-left">
                 <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
                   <span className="tane-title2">{focus.name}</span>
@@ -259,7 +251,7 @@ export default function TodayScreen({
               </div>
             </div>
 
-            <p className="tane-focus-sentence" style={{ margin: '0.35rem 0 0' }}>{focusSentence}</p>
+            <p className="tane-focus-sentence">{focusSentence}</p>
 
             {(focus.temperature !== null || focus.ph !== null) && (
               <div className="tane-focus-chips">
@@ -292,17 +284,17 @@ export default function TodayScreen({
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                 {showQuickWater && (
                   undoingFocus ? (
-                    <button type="button" className="tane-btn tane-btn-tinted" onClick={onUndoWater} style={{ minHeight: '2.35rem', padding: '0 0.95rem' }}>
+                    <button type="button" className="tane-btn tane-btn-tinted" onClick={onUndoWater}>
                       Urungkan
                     </button>
                   ) : (
-                    <button type="button" className="tane-btn tane-btn-primary" onClick={() => onQuickWater(focus)} style={{ minHeight: '2.35rem', padding: '0 1rem' }}>
+                    <button type="button" className="tane-btn tane-btn-primary" onClick={() => onQuickWater(focus)}>
                       <Drop size={16} weight="fill" aria-hidden="true" />
                       <span>Sudah disiram</span>
                     </button>
                   )
                 )}
-                <button type="button" className="tane-btn tane-btn-plain" onClick={() => onOpenPot(focus)} style={{ minHeight: '2.35rem' }}>
+                <button type="button" className="tane-btn tane-btn-plain" onClick={() => onOpenPot(focus)}>
                   <span>Rincian</span>
                   <CaretRight size={15} weight="bold" aria-hidden="true" />
                 </button>
@@ -345,11 +337,7 @@ export default function TodayScreen({
                         key={pot.id}
                         type="button"
                         onClick={() => onOpenPot(pot)}
-                        style={{
-                          display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.6rem',
-                          padding: '0.45rem 0.65rem', borderRadius: '0.75rem', border: 0,
-                          background: 'var(--t-canvas)', color: 'var(--t-ink)', textAlign: 'left', fontSize: '0.875rem',
-                        }}
+                        className="tane-priority"
                       >
                         <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pot.name}</span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flex: 'none' }}>

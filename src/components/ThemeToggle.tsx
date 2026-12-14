@@ -1,10 +1,9 @@
 import { Moon, Sun } from '@phosphor-icons/react'
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { applyAppearance, readAppearance, resolvedTheme, subscribeAppearance } from '../lib/appearance'
 
 export default function ThemeToggle() {
   const [theme, setTheme] = useState<'light' | 'dark'>(() => resolvedTheme(readAppearance()))
-  useLayoutEffect(() => { document.documentElement.dataset.theme = theme }, [theme])
   useEffect(() => subscribeAppearance(() => setTheme(resolvedTheme(readAppearance()))), [])
 
   function changeTheme() {

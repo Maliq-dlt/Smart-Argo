@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
 import { DrawSVGPlugin } from 'gsap/DrawSVGPlugin'
-import { charReveal, motionOk, revealHeadings } from './effects'
+import { motionOk } from './effects'
 import GardenArt from './GardenArt'
 import PlantArt from './PlantArt'
 import { formatNumber, pickCase, solarSizing, thresholds } from '../../../lib/landingNarrative'
@@ -12,18 +12,16 @@ import { setSlotProgress } from '../../device/deviceStage'
 
 gsap.registerPlugin(ScrollTrigger, DrawSVGPlugin)
 
-/** Splits a sticky stage into phases by scroll progress; headings marked data-split replay as their phase opens.
+/** Phase visibility is handled once by CSS, including when scrolling backwards.
  * `onScroll` (keep it stable) hears the phase and the scroll progress through the pin. */
 function usePhases(pin: React.RefObject<HTMLDivElement | null>, stage: React.RefObject<HTMLDivElement | null>, phases: number, onScroll?: (phase: number, progress: number) => void) {
   useLayoutEffect(() => {
     const host = stage.current!
     const ctx = gsap.context(() => {
       if (!motionOk()) { host.dataset.phase = 'all'; return }
-      const titles = Array.from({ length: phases }, (_, i) => Array.from(host.querySelectorAll<HTMLElement>(`.v5-ph-${i} [data-split], [data-split].v5-ph-${i}`)).map(el => charReveal(el)))
       let current = -1
       const set = (next: number) => {
         if (next === current) return
-        titles.forEach((list, i) => list.forEach(tl => (i === next ? tl.play() : i > next ? tl.reverse() : null)))
         current = next
         host.dataset.phase = String(next)
       }
@@ -48,15 +46,13 @@ export function Problem() {
     const ctx = gsap.context(() => {
       if (!motionOk()) { host.dataset.reduced = ''; return }
       host.querySelectorAll('.v5-line').forEach(line => {
-        gsap.fromTo(line.querySelector('.v5-inline-img'), { width: 0 }, {
-          width: () => (innerWidth < 760 ? 92 : Math.min(300, innerWidth * .2)), ease: 'none',
-          scrollTrigger: { trigger: line, start: 'top 88%', end: 'top 42%', scrub: 1, invalidateOnRefresh: true },
+        gsap.from(line.querySelector('.v5-inline-img'), {
+          opacity: .35, scale: .97, ease: 'none',
+          scrollTrigger: { trigger: line, start: 'top 94%', end: 'top 70%', scrub: true },
         })
       })
-      const a = charReveal(host.querySelector<HTMLElement>('.v5-draw-a')!), b = charReveal(host.querySelector<HTMLElement>('.v5-draw-b')!)
       const tl = gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: {
-        trigger: pin.current, start: 'top top', end: 'bottom bottom', scrub: 1,
-        onUpdate: self => { if (self.progress > .08) a.play(); else a.reverse(); if (self.progress > .58) b.play(); else b.reverse() },
+        trigger: pin.current, start: 'top top', end: 'bottom bottom', scrub: .25,
       } })
       // Outlines draw first, then leaves and pods fill, veins appear, roots grow, and the dry band rises.
       tl.from('.v5-draw-line', { drawSVG: '0%', duration: .3, stagger: .004 }, 0)
@@ -65,6 +61,7 @@ export function Problem() {
         .from('.v5-root-line', { drawSVG: '0%', duration: .2, stagger: .0012 }, .44)
         .fromTo('.v5-dry', { scaleY: 0 }, { scaleY: 1, duration: .2 }, .64)
         .from('.v5-crack', { drawSVG: '0%', duration: .08, stagger: .012 }, .8)
+        .from('.v5-draw-b', { opacity: .5, duration: .2 }, .42)
         .from('.v5-zone', { autoAlpha: 0, duration: .06 }, .88)
     }, host)
     return () => ctx.revert()
@@ -101,9 +98,9 @@ export function Product() {
     <div ref={pin} className="v5-pin v5-pin-product">
       <div ref={stage} className="v5-stage v5-tone-sage">
         <div className="v5-device-box"><DeviceSlot mode={mode} /></div>
-        <h2 id="v5-product-title" className="v5-ph v5-ph-0 v5-at-tl" data-split>Bagaimana kalau pot bisa memberi tahu sendiri?</h2>
+        <h2 id="v5-product-title" className="v5-ph v5-ph-0 v5-at-tl">Bagaimana kalau pot bisa memberi tahu sendiri?</h2>
         <div className="v5-ph v5-ph-1 v5-at-tr">
-          <h2 data-split>Kenalkan Tane.</h2>
+          <h2>Kenalkan Tane.</h2>
           <p>Sensor kecil bertenaga surya untuk satu pot.</p>
         </div>
         <ol className="v5-ph v5-ph-2 v5-flow">
@@ -123,7 +120,7 @@ export function RootZone() {
     <div ref={pin} className="v5-pin v5-pin-root">
       <div ref={stage} className="v5-stage v5-tone-cream">
         <div className="v5-device-box"><DeviceSlot slotRef={slot} mode="tanah" /></div>
-        <h2 id="v5-root-title" className="v5-at-tl v5-ph v5-ph-0 v5-keep" data-split>Tancapkan di zona akar.</h2>
+        <h2 id="v5-root-title" className="v5-at-tl v5-ph v5-ph-0 v5-keep">Tancapkan di zona akar.</h2>
         <p className="v5-ph v5-ph-1 v5-at-bl">Membaca tanah tempat akar minum.</p>
         <p className="v5-ph v5-ph-2 v5-at-br">Satu bacaan tiap 30 menit.</p>
       </div>
@@ -146,9 +143,8 @@ export function Numbers() {
     const host = root.current!
     const ctx = gsap.context(() => {
       if (!motionOk()) return
-      revealHeadings(host)
       gsap.utils.toArray<HTMLElement>('.v5-num').forEach((el, i) => {
-        gsap.from(el, { y: 60, autoAlpha: 0, duration: 1, ease: 'expo.out', scrollTrigger: { trigger: el, start: 'top 85%', once: true } })
+        gsap.from(el, { y: 8, autoAlpha: .6, duration: .3, ease: 'power2.out', scrollTrigger: { trigger: el, start: 'top 85%', once: true } })
         // The figure crossing the middle of the screen lights the device part it comes from (one at a time: the
         // figures touch, so the centre line is inside exactly one of them).
         ScrollTrigger.create({ trigger: el, start: 'top center', end: 'bottom center', onToggle: self => { if (self.isActive) setHighlight(NUMBER_PARTS[i]) } })
@@ -159,7 +155,7 @@ export function Numbers() {
   return <section ref={root} className="v5-numbers" aria-labelledby="v5-numbers-title">
     <div className="v5-numbers-media" aria-hidden="true"><DeviceSlot mode="angka" highlight={highlight} /></div>
     <div className="v5-numbers-list">
-      <h2 id="v5-numbers-title" data-split>Angka yang bisa dicek.</h2>
+      <h2 id="v5-numbers-title">Angka yang bisa dicek.</h2>
       <dl>
         {items.map(([value, unit, label]) => <div key={label} className="v5-num"><dt>{label}</dt><dd><b>{value}</b>{unit && <span>{unit}</span>}</dd></div>)}
       </dl>
@@ -174,24 +170,21 @@ export function LeafReveal() {
     const host = stage.current!
     const ctx = gsap.context(() => {
       if (!motionOk()) { host.dataset.reduced = ''; return }
-      const line = charReveal(host.querySelector<HTMLElement>('.v5-leaf-line')!)
       // The leaf grows, the rest of the frame fades in around it until the garden is the whole background, the two
       // plants draw themselves meanwhile, then the words arrive. Both mask layers are driven through custom properties.
       gsap.timeline({ defaults: { ease: 'none' }, scrollTrigger: {
-        trigger: pin.current, start: 'top top', end: 'bottom bottom', scrub: 1,
-        onUpdate: self => (self.progress > .68 ? line.play() : line.reverse()),
+        trigger: pin.current, start: 'top top', end: 'bottom bottom', scrub: .25,
         // The leaves sway only while the garden is on screen.
         onToggle: self => host.toggleAttribute('data-sway', self.isActive),
       } })
-        .to('.v5-leaf-row', { xPercent: -26, duration: .6 }, 0)
         .fromTo('.v5-leaf-img', { '--m': '9vmax' }, { '--m': '230vmax', duration: .58, ease: 'power2.in' }, 0)
         .fromTo('.v5-leaf-img', { '--fill': 0 }, { '--fill': 1, duration: .24, ease: 'power1.inOut' }, .36)
-        .fromTo('.v5-garden', { scale: 1.16 }, { scale: 1, duration: .7, ease: 'power1.out' }, 0)
         .from('.v5-garden .v5-draw-line', { drawSVG: '0%', duration: .3, stagger: .003 }, .08)
         .from('.v5-garden .v5-draw-fill', { fillOpacity: 0, duration: .14, stagger: .002 }, .3)
         .from('.v5-garden .v5-draw-vein', { drawSVG: '0%', duration: .1, stagger: .001 }, .42)
         .to('.v5-leaf-row', { autoAlpha: 0, duration: .14 }, .46)
-        .fromTo('.v5-leaf-cap', { autoAlpha: 0, y: 24 }, { autoAlpha: 1, y: 0, duration: .12 }, .74)
+        .from('.v5-leaf-line', { autoAlpha: 0, duration: .14 }, .6)
+        .fromTo('.v5-leaf-cap', { autoAlpha: 0, y: 8 }, { autoAlpha: 1, y: 0, duration: .12 }, .74)
     }, host)
     return () => ctx.revert()
   }, [])
