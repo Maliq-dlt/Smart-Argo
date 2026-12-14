@@ -170,3 +170,12 @@ Di **Akun → Tampilan**, aktifkan **Kabar di sekitar kamera** dan **Sejajarkan 
 | Batas | Belum ada pengujian notifikasi latar baru atau pengukuran native. Android, Swift, Docker dan keamanan tahap sebelumnya dilaporkan terpisah di [laporan mobile](2026-12-12-mobile-tane.md) serta [laporan layanan](2026-12-12-keamanan-asisten-cuaca.md). Tidak ada push atau deploy. |
 
 Setiap agen berikutnya perlu mencatat tanggal, perubahan, lingkup uji, hasil yang benar-benar dijalankan dan pekerjaan yang belum selesai di [HANDOFF](../HANDOFF.md) serta [rencana aktif](superpowers/plans/2026-12-06-android-premium-maskot-grafik-tanaman.md).
+
+## 34b · Ukuran dari lensa kamera (14 Desember, Claude)
+
+Riset kode aplikasi island open-source (islandroid, flota, louicastro/Android-dynamic-island, Imluckyluke/dynamic-island, abijithmr/dynamic-island, SmartIsland):
+
+- Semuanya membaca `DisplayCutout` (`boundingRectTop`/`boundingRects`) untuk pusat dan ukuran; tidak ada daftar ukuran per merek HP. islandroid: tinggi lipat `max(34 dp, lubang + 14 dp)`, berpusat di lubang. Imluckyluke: kotak lubang + 12 dp lebar, + 10 dp tinggi. Hampir semuanya tetap memberi geser/ukuran manual sebagai koreksi.
+- Mereka bisa diketuk di atas status bar karena berjalan sebagai jendela `TYPE_ACCESSIBILITY_OVERLAY`/`TYPE_APPLICATION_OVERLAY` (izin Aksesibilitas atau "tampil di atas aplikasi lain"). Di dalam aplikasi biasa, sentuhan di status bar milik sistem; Tane tidak meminta izin itu.
+
+Tane sekarang: lensa dari `cutoutPath` (bentuk lubang asli, Android 12+) bila ≤ 24 dp; kotak cadangan vendor (sering 40 dp) hanya dipakai pusatnya. Kapsul `max(lensa × 3,2; 34 dp)` tinggi, 3,6 × tinggi lebarnya (min 124 dp), berpusat di lensa. Akun › Tampilan: Naik/Turun dan Kecilkan/Besarkan (±3 × 2 dp) sebagai koreksi. Sentuhan: kapsul plus 48 dp di bawah status bar. Gerak sambutan (tarik, riak, suara riak) hanya sekali per kabar masuk; ketuk, ganti kartu, dan hapus kartu tidak memicunya dan tidak lagi bergetar.

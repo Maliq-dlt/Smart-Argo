@@ -261,7 +261,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     val context = LocalContext.current
     val camera = islandCamera()
     val aligned = camera != null && Appearance.island && Appearance.alignCamera
-    Group(footer = if (aligned) "Ketuk garis di bawah kamera untuk membuka kabar. Sesuaikan posisi jika kamera belum pas di tengah."
+    Group(footer = if (aligned) "Ketuk kapsul atau tepat di bawahnya untuk membuka kabar. Atur posisi dan ukuran bila kapsul belum pas dengan kamera."
         else "Ketuk kapsul untuk melihat pot yang paling butuh perhatian.") {
         ToggleCell("Kabar di sekitar kamera", Appearance.island, { Appearance.setIsland(context, it) })
         if (camera != null && Appearance.island) {
@@ -276,8 +276,14 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             if (aligned) {
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
                     PlainButton("Naik", { Appearance.setCameraAlignment(context, true, offset - 1) }, enabled = offset > -6)
-                    PlainButton("Atur ulang", { Appearance.setCameraAlignment(context, true, 0) }, enabled = offset != 0)
+                    PlainButton("Atur ulang", { Appearance.setCameraAlignment(context, true, 0); Appearance.setIslandSize(context, 0) },
+                        enabled = offset != 0 || Appearance.islandSize != 0)
                     PlainButton("Turun", { Appearance.setCameraAlignment(context, true, offset + 1) }, enabled = offset < 6)
+                }
+                val size = Appearance.islandSize
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    PlainButton("Kecilkan", { Appearance.setIslandSize(context, size - 1) }, enabled = size > -3)
+                    PlainButton("Besarkan", { Appearance.setIslandSize(context, size + 1) }, enabled = size < 3)
                 }
             }
         }
