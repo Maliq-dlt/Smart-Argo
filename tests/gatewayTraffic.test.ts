@@ -46,7 +46,7 @@ test('one IPv6 /64 is one peer, IPv4 and mapped IPv4 stay per address', () => {
   assert.equal(peerKey('2001:0db8::1'), '2001:db8:0:0::/64')
   assert.equal(peerKey('::ffff:203.0.113.9'), '203.0.113.9')
   assert.equal(peerKey('203.0.113.9'), '203.0.113.9')
-  let clock = 0
+  const clock = 0
   const allow = createTrafficGuard({ now: () => clock })
   for (let i = 0; i < 10; i++) assert.equal(allow(`2001:db8:1:2::${i + 1}`, 'POST', '/auth/v1/token'), 0)
   assert.ok(allow('2001:db8:1:2::99', 'POST', '/auth/v1/token') > 0)
