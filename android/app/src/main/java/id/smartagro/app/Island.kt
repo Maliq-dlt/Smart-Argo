@@ -49,11 +49,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.core.view.ViewCompat
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import kotlinx.coroutines.flow.drop
@@ -274,24 +270,6 @@ private class RimShape(private val radius: Float, private val rim: () -> Float?)
         WindowInsets.tappableElement.getTop(this)).toDp()
 }
 
-/**
- * The front camera the capsule hangs from: a small hole at the top edge, within 12 dp of the middle. Android reports its
- * exact place on every phone (DisplayCutout), so nothing is measured per model. Corner holes, wide notches and phones
- * without a cutout get null, and the capsule simply stays under the status bar on its own.
- */
-internal fun centerCamera(holes: List<android.graphics.Rect>, windowWidth: Int, density: Float): android.graphics.Rect? =
-    holes.firstOrNull {
-        !it.isEmpty && it.top <= 24 * density && it.width() <= 64 * density && it.height() <= 64 * density &&
-            abs(it.exactCenterX() - windowWidth / 2f) <= 12 * density
-    }
-
-/** The cutout's rects in window pixels; reading the inset recomposes this when the cutout changes (rotation, emulation). */
-@Composable private fun rememberCutoutHoles(): List<android.graphics.Rect> {
-    val view = LocalView.current
-    val top = WindowInsets.displayCutout.getTop(LocalDensity.current)
-    return remember(view, top) { ViewCompat.getRootWindowInsets(view)?.displayCutout?.boundingRects.orEmpty() }
-}
-
 /** The island over the signed-in shell; its own clock, so the minute tick recomposes only the island. */
 @Composable internal fun BoxScope.ShellIsland(state: AppState, taps: State<Pair<Long, Offset>>, onOpen: (PlantUnit) -> Unit) {
     // Turned off or on in Akun › Tampilan, it fades rather than vanishing in one frame.
@@ -386,7 +364,6 @@ internal fun centerCamera(holes: List<android.graphics.Rect>, windowWidth: Int, 
     BackHandler(open) { if (listing) listing = false else close() }
 
     val safeTop = islandSafeTop()
-    val holes = rememberCutoutHoles()
     with(density) {
         val top = safeTop.roundToPx()
         val inset = CapsuleInset.roundToPx()
@@ -487,32 +464,6 @@ internal fun centerCamera(holes: List<android.graphics.Rect>, windowWidth: Int, 
                 }
             }
         }
-        // Where the camera is a small hole in the middle, a black ring hugs it and a short stem runs down into the capsule:
-        // the island seems to come out of the camera. Decoration only: the system keeps every touch up there.
-        if (holes.isNotEmpty()) Spacer(Modifier.matchParentSize().drawWithCache {
-            val cam = centerCamera(holes, size.width.roundToInt(), this.density)
-            val join = (top + inset).toFloat()
-            val outline = cam?.let {
-                val cx = it.exactCenterX(); val cy = it.exactCenterY()
-                val r = max(it.width(), it.height()) / 2f + 3.dp.toPx()
-                val n = r * .34f; val f = 7.dp.toPx(); val end = join + 3.dp.toPx()
-                val ring = Path().apply { addOval(Rect(Offset(cx, cy), r)) }
-                // The stem flares where it meets the capsule, like water about to join a pool.
-                val stem = Path().apply {
-                    moveTo(cx - n, cy); lineTo(cx - n, join - f); quadraticTo(cx - n, join, cx - n - f, join)
-                    lineTo(cx - n - f, end); lineTo(cx + n + f, end); lineTo(cx + n + f, join)
-                    quadraticTo(cx + n, join, cx + n, join - f); lineTo(cx + n, cy); close()
-                }
-                if (cy + r < join) Path.combine(PathOperation.Union, ring, stem) else ring
-            }
-            onDrawBehind {
-                val a = shown()
-                if (outline == null || a <= 0f) return@onDrawBehind
-                drawPath(outline, Color.Black.copy(alpha = a))
-                // The capsule's clear rim goes on round the ring, but never across the capsule itself.
-                clipRect(bottom = join) { drawPath(outline, Color.White.copy(alpha = .5f * a), style = rimStroke) }
-            }
-        })
         if (!single && (open || cards.isNotEmpty())) {
             IslandPile(cards, open, listing, still, Modifier.align(Alignment.TopCenter)
                 .padding(start = 12.dp, end = 12.dp, top = safeTop + TargetHeight + 2.dp)

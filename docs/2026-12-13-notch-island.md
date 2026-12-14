@@ -146,6 +146,8 @@ Dribbble menampilkan 36 karya per pencarian Popular yang dibaca. Berikut angka s
 
 **Uji.** `IslandTest.theCapsuleHangsOnlyFromASmallMiddleCamera` (tengah, pojok, poni lebar, kosong) dan ukuran 120 dp. Emulator API 35 dengan potongan "hole" bawaan (pojok kiri): kapsul tanpa leher, sesuai aturan. Emulator tidak punya simulasi lubang tengah, jadi gambar di atas memakai lubang tengah 60 px palsu di build pratinjau sementara (sudah dihapus). Belum diuji di HP fisik berkamera tengah.
 
+**Dicabut 14 Desember 2026 · Claude.** Cincin dan leher kamera dihapus. Di HP Maliq (kamera lubang tengah, tangkapan WhatsApp 14 Des) `DisplayCutout.boundingRects` melaporkan kotak ±40 dp, jauh lebih besar dari lensa ±10 dp, sehingga cincin tampil sebagai bulatan hitam besar yang menindih bilah status dan tangkai kaku ke kapsul. Ukuran potongan dari pabrikan tidak bisa dipercaya untuk hiasan sepresisi ini, jadi kapsul kembali berdiri sendiri 4 dp di bawah area sistem (ukuran 120 × 30 dp dan sasaran ketuk 48 dp tetap).
+
 ## Verifikasi dan bukti
 
 | Pemeriksaan 13 Desember | Hasil |

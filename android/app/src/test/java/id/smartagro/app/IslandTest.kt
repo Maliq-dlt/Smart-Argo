@@ -97,16 +97,6 @@ class IslandTest {
     }
 
     /** The stem hangs only from a small hole in the middle; corner holes and wide notches keep the capsule on its own. */
-    @Test fun theCapsuleHangsOnlyFromASmallMiddleCamera() {
-        val d = 2.75f; val w = 1080
-        fun hole(l: Int, t: Int, r: Int, b: Int) = android.graphics.Rect(l, t, r, b)
-        val middle = hole(510, 30, 570, 90)
-        assertEquals(middle, centerCamera(listOf(middle), w, d))
-        assertEquals(null, centerCamera(listOf(hole(60, 30, 120, 90)), w, d))
-        assertEquals(null, centerCamera(listOf(hole(290, 0, 790, 110)), w, d))
-        assertEquals(null, centerCamera(emptyList(), w, d))
-    }
-
     @Test fun interfaceSoundsAreShortQuietAndEndInSilence() {
         for (cue in UiSounds.Cue.entries) {
             val pcm = UiSounds.tone(cue)
