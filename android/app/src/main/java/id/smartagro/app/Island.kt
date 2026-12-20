@@ -151,8 +151,9 @@ internal object LiveIslandNotifications {
             .put("protocol", 1)
             .put("updatable", true)
             .put("enableFloat", false)
-            .put("aodTitle", "${news.unit.name} · $chip")
-            .put("ticker", "${news.unit.name}: ${news.headline}")
+            // The always-on display and ticker show on a locked phone: no pot name there, like the public version below.
+            .put("aodTitle", chip)
+            .put("ticker", "Kabar pot")
             .put("param_island", island)
         return JSONObject().put("param_v2", paramV2).toString()
     }
@@ -179,6 +180,9 @@ internal object LiveIslandNotifications {
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
+        // Lock screen: only "Tane · Kabar pot" until unlocked, as care notifications do (pot names stay private).
+        val locked = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_agro_mono)
+            .setContentTitle("Tane").setContentText("Kabar pot").build()
         val notification = if (Build.VERSION.SDK_INT >= 36) {
             // Android 16 official Live Updates: ongoing + promoted + short critical text + BigTextStyle (no RemoteViews/colorized).
             Notification.Builder(context, CHANNEL)
@@ -189,7 +193,8 @@ internal object LiveIslandNotifications {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(Notification.CATEGORY_STATUS)
-                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .setPublicVersion(locked)
                 .setContentIntent(open)
                 .setStyle(Notification.BigTextStyle().bigText(detail))
                 .build()
@@ -202,7 +207,8 @@ internal object LiveIslandNotifications {
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setPublicVersion(locked)
                 .setContentIntent(open)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
                 .build()
