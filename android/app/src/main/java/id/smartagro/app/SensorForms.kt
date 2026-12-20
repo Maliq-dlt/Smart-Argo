@@ -58,14 +58,16 @@ internal inline fun <T> slotLinks(segments: List<List<T>>, count: Int, index: (T
     return links
 }
 
+internal fun plotSlots(window: HistoryWindow) = if (Duration.between(window.from, window.to).toHours() > 36) 42 else 48
+
 @Composable internal fun SensorFormPlot(sensor: Sensor, segments: List<List<Reading>>, window: HistoryWindow,
     ref: Reference?, height: Dp, modifier: Modifier, pot: String, picked: Reading?, finger: State<Float>,
-    touching: Boolean, reveal: () -> Float = { 1f }) {
+    touching: Boolean, gap: Boolean = false, reveal: () -> Float = { 1f }) {
     val p = palette
     val still = LocalReducedMotion.current
     val soil = sensor == Sensor.Moisture
     val scale = scaleOf(sensor)
-    val count = if (Duration.between(window.from, window.to).toHours() > 36) 42 else 48
+    val count = plotSlots(window)
     val chart = rememberChartMorph(remember(segments, window, ref, sensor) {
         val slots = slotsOf(segments, window, count)
         val links = slotLinks(segments, count) { slotIndex(it.at, window, count) }
@@ -77,8 +79,13 @@ internal inline fun <T> slotLinks(segments: List<List<T>>, count: Int, index: (T
     val light = animateFloatAsState(if (touching) 1f else 0f,
         if (touching || still) snap() else Motion.fade(150), label = "Sorot suhu")
     val grain = remember(pot) { val random = Random(pot.hashCode()); FloatArray(80) { random.nextFloat() } }
-    val marker = picked?.let { slotIndex(it.at, window, count) }
-    val ink = picked?.value?.let { zoneInk(sensor, it, ref, p) }
+    var lastPick by remember(segments) { mutableStateOf<Reading?>(null) }
+    if (picked != null) SideEffect { lastPick = picked }
+    val cursor = picked ?: lastPick
+    val opacity = animateFloatAsState(if (picked == null) 0f else 1f,
+        if (still || gap || picked != null) snap() else Motion.fade(150), label = "Penunjuk")
+    val marker = cursor?.let { slotIndex(it.at, window, count) }
+    val ink = cursor?.value?.let { zoneInk(sensor, it, ref, p) }
     Spacer(modifier.fillMaxWidth().height(height).then(if (soil) Modifier.clip(RoundedCornerShape(12.dp)) else Modifier)
         .drawWithCache {
             val inset = 5.dp.toPx()
@@ -199,17 +206,22 @@ internal inline fun <T> slotLinks(segments: List<List<T>>, count: Int, index: (T
                     val pos = y(if (j == 0) chart.high(n, t) else chart.low(n, t))
                     drawLine(p.ink, Offset(0f, pos), Offset(w, pos), 1.dp.toPx(), pathEffect = dash, alpha = .34f * chart.alpha(n, t))
                 }
-                if (marker != null && ink != null) {
-                    val dot = Offset(inset + (marker + .5f) * step, y(requireNotNull(picked.value)))
-                    drawLine(p.secondary, Offset(dot.x, 0f), Offset(dot.x, h), alpha = .4f)
-                    drawCircle(p.cell, 4.dp.toPx(), dot)
-                    drawCircle(ink, 4.dp.toPx(), dot, style = water)
+                if (marker != null && ink != null && opacity.value > 0f) {
+                    val dot = Offset(inset + (marker + .5f) * step, y(requireNotNull(cursor.value)))
+                    drawLine(p.secondary, Offset(dot.x, 0f), Offset(dot.x, h), alpha = .4f * opacity.value)
+                    drawCircle(p.cell, 4.dp.toPx(), dot, alpha = opacity.value)
+                    drawCircle(ink, 4.dp.toPx(), dot, alpha = opacity.value, style = water)
                 }
             }
         })
 }
 
-@Composable internal fun PhRule(shares: DoubleArray, latest: Double, ref: Reference?, step: Int?, modifier: Modifier, reveal: () -> Float) {
+@Composable internal fun PhRule(shares: DoubleArray, latest: Double, ref: Reference?, step: Int?, modifier: Modifier,
+    shared: Boolean = false, reading: Double? = null, reveal: () -> Float) {
+    val still = LocalReducedMotion.current
+    val override = step?.let { 4.0 + it / 5.0 } ?: reading
+    val pointer = animateFloatAsState((override ?: latest).toFloat(),
+        if (still || override != null) snap() else Motion.fade(150), label = "Penunjuk pH")
     val p = palette
     val chart = rememberChartMorph(remember(shares, latest, ref) {
         Array(28) { when (it) {
@@ -240,7 +252,8 @@ internal inline fun <T> slotLinks(segments: List<List<T>>, count: Int, index: (T
                     alpha = if (step == null) .55f else if (i == step) 1f else .3f)
                 drawLine(p.secondary, Offset(pos, y + strip * .8f), Offset(pos, y + strip * .8f + if (i % 5 == 0) 6.dp.toPx() else 3.dp.toPx()), 1.dp.toPx(), alpha = .7f)
             }
-            val pos = step?.let { 12.dp.toPx() + it * dx } ?: (center.x + (x(chart.mean(26, t)) - center.x) * reveal())
+            if (shared && override == null) return@Canvas
+            val pos = center.x + (x(pointer.value.toDouble()) - center.x) * reveal()
             drawCircle(p.cell, 8.dp.toPx(), Offset(pos, y))
             drawCircle(p.ink, 8.dp.toPx(), Offset(pos, y), style = ring)
         }

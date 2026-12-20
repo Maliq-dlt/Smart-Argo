@@ -56,7 +56,7 @@ data class AppState(
     val rewards: RewardWorkspace? = null, val proofs: List<ChainProof> = emptyList(), val proofsLoaded: Boolean = false,
     val weather: WeatherSnapshot? = null, val weatherSiteId: String? = null, val weatherBusy: Boolean = false, val weatherMessage: String? = null,
     val explanation: UnitExplanation? = null, val explanationUnitId: String? = null, val explanationDeviceId: String? = null,
-    val explanationBusy: Boolean = false, val explanationMessage: String? = null,
+    val explanationBusy: Boolean = false, val askingAdvice: Boolean = false, val explanationMessage: String? = null,
     val garden: Garden? = null, val gardenPlant: GardenPlant? = null, val catalogLoaded: Boolean = false, val email: String = "", val demo: Boolean = false, val demoAdvice: Map<String, Pair<String, String>> = emptyMap(), val demoScenarios: Map<String, String> = emptyMap(),
     val archivedUnits: List<PlantUnit> = emptyList(), val devices: List<OwnedDevice> = emptyList(), val unitEvents: Map<String, List<UnitLifecycleEvent>> = emptyMap(),
     val deviceSetupReadings: DeviceSetupReadings? = null,
@@ -685,7 +685,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         run {
             if(state.selectedUnit?.id!=unitId || state.explanationDeviceId!=deviceId || state.demo) return@run
             require(text.length<=500) { "Pertanyaan maksimal 500 karakter." }
-            state=state.copy(explanationBusy=true,explanationMessage=null)
+            state=state.copy(explanationBusy=true,askingAdvice=true,explanationMessage=null)
             try {
                 val result=api.explain(unitId,deviceId,text)
                 if(state.selectedUnit?.id==unitId) state=state.copy(explanation=result)
@@ -693,7 +693,7 @@ class AgroViewModel @JvmOverloads internal constructor(
             catch(error: Exception) {
                 if(error is ApiFailure && error.expired) throw error
                 if(state.selectedUnit?.id==unitId) state=state.copy(explanationMessage="Penjelasan belum dapat disimpan. Coba lagi dengan pertanyaan yang sama untuk melanjutkan permintaan.")
-            } finally { state=state.copy(explanationBusy=false) }
+            } finally { state=state.copy(explanationBusy=false,askingAdvice=false) }
         }
     }
     fun loadProofs() = run {

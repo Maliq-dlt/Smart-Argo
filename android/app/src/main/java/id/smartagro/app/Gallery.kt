@@ -7,6 +7,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 
@@ -17,7 +18,8 @@ import androidx.compose.ui.unit.dp
     var share by rememberSaveable { mutableStateOf(true) }
     var sheet by rememberSaveable { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
-    TitledScreen("Komponen", subtitle = "Sistem desain A3 · hanya build debug", back = "Akun", onBack = onBack,
+    val link = remember { FirstLink() }
+    TitledScreen("Komponen", modifier = link.overlay(), subtitle = "Sistem desain A3 · hanya build debug", back = "Akun", onBack = onBack,
         actions = { BarButton(PhosphorPaths.PlusBold, "Tambah contoh", {}) }) {
         item { SectionTitle("Tombol") }
         item {
@@ -37,7 +39,10 @@ import androidx.compose.ui.unit.dp
         item { Box(Modifier.padding(horizontal = 16.dp)) { Segmented(listOf("24 jam", "7 hari", "30 hari"), range, { range = it }) } }
         item { SectionTitle("Daftar") }
         item {
-            Group(inset = 60.dp, footer = "Baris dengan simbol berwarna, nilai di kanan, dan chevron untuk membuka detail.") {
+            Group(link.group(true), inset = 60.dp, footer = "Baris dengan simbol berwarna, nilai di kanan, dan chevron untuk membuka detail.") {
+                Cell("Coba alat tersambung", Modifier.onGloballyPositioned { link.anchor = it },
+                    onClick = { link.play("gallery") }, chevron = false)
+                link.row("gallery")
                 Cell(Sensor.Moisture.label, glyph = PhosphorPaths.DropFill, glyphColor = p.water, value = reading(Sensor.Moisture, 62.0), onClick = {})
                 Cell("Suhu tanah", glyph = PhosphorPaths.Thermometer, glyphColor = p.sun, value = "27,4 °C", onClick = {})
                 Cell("pH tanah", glyph = PhosphorPaths.Flask, glyphColor = p.tint, value = "6,4")

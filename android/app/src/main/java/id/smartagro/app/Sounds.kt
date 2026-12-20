@@ -18,6 +18,7 @@ import kotlin.math.sin
 object UiSounds {
     enum class Cue(val from: Double, val to: Double, val ms: Int) {
         Open(587.33, 880.0, 110), Close(880.0, 587.33, 100), Press(1318.5, 1318.5, 28),
+        Linked(349.23, 698.46, 120),
         /** A chart rising into blocks (a low glide up a sixth), and settling flat again. */
         Rise(392.0, 659.25, 118), Settle(659.25, 392.0, 110),
         /** Notch Island: glass cards coming up under the capsule (a soft fourth up), */

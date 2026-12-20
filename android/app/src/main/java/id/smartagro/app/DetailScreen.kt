@@ -5,11 +5,9 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.LinearEasing
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -23,11 +21,6 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlin.math.abs
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -52,10 +45,6 @@ import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -539,7 +528,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                                     glyph = PhosphorPaths.WarningFill, glyphColor = p.warn, chevron = false)
                             }
                             device?.let { dev ->
-                                Cell("Perkiraan daya", value = dev.daysLeft?.let { "%.1f hari".format(it) } ?: "Belum cukup data", chevron = false)
+                                BatteryEstimate(dev.daysLeft, h.battery?.volts ?: dev.volts)
                                 Cell("Jeda kiriman", value = "${dev.gaps} dalam 7 hari", chevron = false)
                                 Cell("Kalibrasi kelembapan", value = dev.moistureAt?.let(::time) ?: "Belum dikalibrasi", chevron = false)
                                 Cell("Kalibrasi pH", value = dev.phAt?.let(::time) ?: "Belum dikalibrasi", chevron = false)
@@ -628,8 +617,14 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
     }
     if (renaming) RenameSheet(unit.name, state.busy, { renaming = false }) { model.renameUnit(it); renaming = false }
     if (why) AgroSheet("Kenapa?", { why = false }) {
-        ExplanationSection(state.explanation.takeIf { state.explanationUnitId == unit.id }, state.explanationBusy, state.explanationMessage,
-            model::loadExplanation, model::explain, state.explanationUnitId == unit.id && state.explanationDeviceId != null)
+        val same = state.explanationUnitId == unit.id
+        val result = state.explanation.takeIf { same }
+        AdviceProgress(state.explanationBusy && same, state.askingAdvice, h.samples.values.any { it.value != null },
+            state.weather != null && state.weatherSiteId != null && state.weatherSiteId == cycle?.siteId,
+            state.explanationMessage ?: result?.let { "${it.action}. ${it.reason}" }) {
+            ExplanationSection(result, state.explanationBusy, state.explanationMessage,
+                model::loadExplanation, model::explain, same && state.explanationDeviceId != null)
+        }
     }
     chart?.let { s -> ChartSheet(state, model, s, ref) { chart = null } }
     if (diagnostics) SensorDiagnosticsSheet(unit, h, state.demo, state.demoScenarios[unit.id]) { diagnostics = false }
@@ -688,9 +683,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                 Text(action, style = T.title3, color = fg, modifier = Modifier.semantics { heading() })
                 Text(reason.orEmpty(), style = T.subhead, color = fg2, modifier = Modifier.padding(top = 6.dp))
             }
-            state.explanationBusy -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActivityIndicator(color = fg2); Text("Memuat saran tersimpan…", style = T.body, color = fg2)
-            }
+            state.explanationBusy -> Text("Memuat saran tersimpan…", style = T.body, color = fg2)
             else -> Text(state.explanationMessage ?: "Belum ada saran tersimpan untuk tanaman ini. Minta saran dari bacaan terbaru.", style = T.body, color = fg2)
         }
         if (loggedAt != null) {
@@ -713,38 +706,6 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
             if (!state.demo) LinkButton(if (action == null) "Minta saran" else "Kenapa?", fg, onWhy)
         }
         // Practice is marked once per screen, by the Latihan capsule in the header.
-    }
-}
-
-private val Swell = CubicBezierEasing(.45f, 0f, .2f, 1f)
-
-/**
- * A label that comes in letter by letter, 250 ms each and 10 ms apart, as Liquid Glass UI's sweep writes "Deployed" (its
- * 10 px blur is left out: no blur on words being read). Whole when [play] is false.
- */
-@Composable private fun lettersIn(text: String, color: Color, play: Boolean): AnnotatedString {
-    val span = 250f + 10f * text.length
-    val shown = remember(text) { Animatable(if (play) 0f else span) }
-    LaunchedEffect(text) { if (shown.value < span) shown.animateTo(span, tween(span.toInt(), easing = LinearEasing)) }
-    return buildAnnotatedString {
-        text.forEachIndexed { i, letter ->
-            val a = ((shown.value - 10f * i) / 250f).coerceIn(0f, 1f)
-            withStyle(SpanStyle(color = color.copy(alpha = color.alpha * a * a * (3 - 2 * a)))) { append(letter) }
-        }
-    }
-}
-
-/** The check draws itself once (320 ms) to show the note was taken; it does not repeat. */
-@Composable private fun DrawnCheck(color: Color) {
-    val still = LocalReducedMotion.current
-    val draw = remember { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(still) { if (still) draw.snapTo(1f) else draw.animateTo(1f, tween(320, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))) }
-    Canvas(Modifier.size(22.dp)) {
-        val s = size.width / 24f
-        val full = Path().apply { moveTo(5f * s, 12.5f * s); lineTo(9.5f * s, 17f * s); lineTo(19f * s, 7.5f * s) }
-        val measure = PathMeasure().apply { setPath(full, false) }
-        val part = Path().also { measure.getSegment(0f, measure.length * draw.value, it, true) }
-        drawPath(part, color, style = Stroke(2.6f * s, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
 }
 

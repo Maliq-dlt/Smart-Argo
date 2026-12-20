@@ -1,5 +1,6 @@
 package id.smartagro.app
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExitTransition
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -650,6 +652,55 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         Icon(icon(if (error) PhosphorPaths.WarningFill else PhosphorPaths.Info), null, Modifier.size(20.dp), tint = accent)
         Text(text, style = T.subhead, color = p.ink)
+    }
+}
+
+@Composable internal fun Placeholder(modifier: Modifier) {
+    val p = palette
+    val still = LocalReducedMotion.current
+    val phase = remember { Animatable(0f) }
+    LaunchedEffect(still) {
+        if (!still) {
+            phase.snapTo(0f)
+            phase.animateTo(1f, infiniteRepeatable(tween(1800, easing = LinearEasing)))
+        }
+    }
+    Spacer(modifier.clip(RoundedCornerShape(12.dp)).background(p.separator.copy(alpha = .55f)).drawWithCache {
+        val light = (if (p.dark) p.ink else p.cell).copy(alpha = .08f)
+        val clear = light.copy(alpha = 0f)
+        val width = size.width * .65f
+        val band = Brush.horizontalGradient(listOf(clear, light, clear), 0f, width)
+        val strip = Size(width, size.height)
+        onDrawBehind {
+            if (!still) {
+                val left = phase.value * (size.width + width) - width
+                drawContext.transform.translate(left, 0f)
+                drawRect(band, size = strip)
+                drawContext.transform.translate(-left, 0f)
+            }
+        }
+    })
+}
+
+@Composable internal fun LoadingContent(loading: Boolean, description: String, shapes: @Composable () -> Unit,
+    content: @Composable () -> Unit) {
+    val still = LocalReducedMotion.current
+    var keep by remember { mutableStateOf(loading) }
+    val arrival = remember { Animatable(if (loading) 0f else 1f) }
+    LaunchedEffect(loading, still) {
+        if (loading) {
+            keep = true
+            arrival.snapTo(0f)
+        } else if (keep) {
+            arrival.animateTo(1f, Motion.fade(if (still) Motion.REDUCED_FADE else 220))
+            keep = false
+        }
+    }
+    Box(Modifier.fillMaxWidth().then(if (still) Modifier else Modifier.animateContentSize(Motion.element()))) {
+        if (loading || keep) Box((if (loading) Modifier else Modifier.matchParentSize())
+            .graphicsLayer { alpha = if (loading) 1f else (2f - 2f * arrival.value).coerceAtMost(1f); clip = true }
+            .clearAndSetSemantics { if (loading) contentDescription = description }) { shapes() }
+        if (!loading) Column(Modifier.fillMaxWidth().graphicsLayer { alpha = arrival.value }) { content() }
     }
 }
 

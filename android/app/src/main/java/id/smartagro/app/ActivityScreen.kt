@@ -283,6 +283,7 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
     var chart by rememberSaveable { mutableStateOf<Sensor?>(null) }
     var filter by rememberSaveable { mutableStateOf<Sensor?>(null) }
     var focus by rememberSaveable { mutableStateOf(Sensor.Moisture) }
+    var sharedMoment by remember(unit?.id, state.historyRange, state.history, filter) { mutableStateOf<Instant?>(null) }
     val appeared = remember { mutableSetOf<Sensor>() }
     val yearShown = remember { mutableStateOf(false) }
     val flowerShown = remember { mutableStateOf(false) }
@@ -362,7 +363,7 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
             item(key = "chart-${s.key}") {
                 val segments = remember(state.history, s, window) { plottedReadings(state.history, s, window) }
                 ChartCard(unit.id, appeared, s, segments, window, h, ref, axisFor(window, state.historyRange, !state.demo), chartEmptyText(state, s),
-                    state.historyRange == HistoryRange.Week) { chart = s }
+                    state.historyRange == HistoryRange.Week, sharedMoment, { if (s != Sensor.Ph) sharedMoment = it }) { chart = s }
             }
         }
 
@@ -477,8 +478,30 @@ private fun dayLabel(day: LocalDate): String = when (day) {
     }
 }
 
+internal fun splitMeasurement(text: String): Pair<String, String> {
+    val start = text.indexOfFirst { it.isDigit() || it == '-' || it == '−' }
+    if (start < 0) return text to ""
+    val end = text.indexOfLast { it.isDigit() } + 1
+    if (end <= start) return text to ""
+    return text.substring(start, end) to (text.take(start) + text.drop(end)).trim()
+}
+
+internal fun <R> nearestReading(readings: List<R>, moment: Instant, window: HistoryWindow, at: (R) -> Instant): R? {
+    val limit = Duration.between(window.from, window.to).dividedBy(plotSlots(window).toLong())
+    return readings.minByOrNull { Duration.between(at(it), moment).abs() }
+        ?.takeIf { Duration.between(at(it), moment).abs() <= limit }
+}
+
+internal fun chartTime(at: Instant?, week: Boolean) = when {
+    at == null -> "—"
+    week -> dayTime.format(at.atZone(ZoneId.systemDefault()))
+    else -> "Pukul ${hhmm(at)}"
+}
+
+internal fun chartHeader(label: String, at: Instant?, week: Boolean) = "$label · ${chartTime(at, week)}"
+
 @Composable private fun ChartCard(pot: String, appeared: MutableSet<Sensor>, sensor: Sensor, segments: List<List<Reading>>, window: HistoryWindow, h: Health, ref: Reference?,
-                                  axis: List<Pair<Float, String>>, emptyText: String, week: Boolean, onOpen: () -> Unit) {
+                                  axis: List<Pair<Float, String>>, emptyText: String, week: Boolean, sharedMoment: Instant?, onShared: (Instant?) -> Unit, onOpen: () -> Unit) {
     val p = palette
     val haptics = rememberHaptics()
     val still = LocalReducedMotion.current
@@ -498,7 +521,13 @@ private fun dayLabel(day: LocalDate): String = when (day) {
         val at = window.from.plusMillis(((x - inset) / (width - 2 * inset)).coerceIn(0f, 1f).let { (it * span).toLong() })
         return readings.minByOrNull { abs(Duration.between(it.at, at).toMillis()) }
     }
-    val value = step?.let { 4.0 + it / 5.0 } ?: picked?.value ?: h.value(sensor)
+    val share by rememberUpdatedState(onShared)
+    DisposableEffect(readings, window) {
+        onDispose { if (picked != null) share(null) }
+    }
+    val selected = picked ?: sharedMoment?.let { nearestReading(readings, it, window) { r -> r.at } }
+    val value = step?.let { 4.0 + it / 5.0 } ?: if (sharedMoment != null) selected?.value else h.value(sensor)
+    val label = value?.let { valueWithUnit(sensor, it) } ?: "—"
     val word = when (sensor) {
         Sensor.Moisture -> moistureWord(value, ref).takeIf { value != null }
         Sensor.Temperature -> temperatureWord(value, ref)
@@ -507,25 +536,36 @@ private fun dayLabel(day: LocalDate): String = when (day) {
     Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp).nagiInterest("chart-${sensor.key}").arrive().fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.cell)
         .clickable(role = Role.Button, onClickLabel = "Buka grafik", onClick = onOpen).padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 12.dp)
         .semantics(mergeDescendants = true) { }) {
-        Row(verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Column(Modifier.weight(1f)) {
+        val stack = largeText()
+        val timed = sharedMoment != null && step == null
+        val at = selected?.at
+        val bin = step
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Column(if (stack) Modifier.fillMaxWidth() else Modifier.weight(1f)) {
                 Text(sensor.label, style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
-                val at = picked?.at
-                val bin = step
                 if (bin != null && shares != null) Text("${(shares[bin] * 100).roundToInt()}% waktu", style = T.subhead, color = p.secondary)
-                else if (at != null) Text(if (week) dayTime.format(at.atZone(ZoneId.systemDefault())) else "Pukul ${hhmm(at)}",
-                    style = T.subhead.copy(fontWeight = FontWeight.Medium), color = p.secondary)
+                else if (timed) RollingText(chartTime(at, week), T.subhead.copy(fontWeight = FontWeight.Medium),
+                    p.secondary, Modifier.clearAndSetSemantics { })
                 else word?.let { Text(it.text, style = T.subhead.copy(fontWeight = FontWeight.Medium), color = toneColor(it.tone)) }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                RollingText(value?.let { if (step != null) valueWithUnit(sensor, it) else formatValue(sensor, it) } ?: "—", T.title3, p.ink)
+            Row(Modifier.clearAndSetSemantics {
+                contentDescription = if (timed) chartHeader(label, at, week) else label
+            }, verticalAlignment = Alignment.CenterVertically) {
+                val (number, unit) = splitMeasurement(label)
+                Row {
+                    if (sensor == Sensor.Ph && unit.isNotEmpty()) Text("$unit ", Modifier.alignByBaseline(), style = T.subhead, color = p.secondary)
+                    RollingText(number, T.title3, p.ink, Modifier.alignByBaseline())
+                    if (sensor != Sensor.Ph && unit.isNotEmpty()) Text(if (unit == "%") unit else " $unit",
+                        Modifier.alignByBaseline(), style = T.subhead, color = p.secondary)
+                }
                 Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.padding(start = 8.dp).size(14.dp), tint = p.tertiary)
             }
         }
         if (segments.isEmpty()) Text(emptyText, style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp))
         else {
             val plot = Modifier.padding(top = 12.dp).clearAndSetSemantics { }.nagiScrub().pointerInput(readings, window, sensor) {
-                horizontalTouch(end = { picked = null; step = null }) { at, _ ->
+                horizontalTouch(end = { picked = null; step = null; share(null) }) { at, _ ->
                     finger.floatValue = at.x
                     if (sensor == Sensor.Ph) {
                         val edge = 12.dp.toPx()
@@ -533,13 +573,13 @@ private fun dayLabel(day: LocalDate): String = when (day) {
                         if (next != step) { haptics.tick(); step = next }
                     } else {
                         val found = nearest(at.x, size.width)
-                        if (found != picked) { haptics.tick(); picked = found }
+                        if (found != picked) { haptics.tick(); picked = found; share(found?.at) }
                     }
                 }
             }
-            if (shares != null) PhRule(shares, requireNotNull(readings.last().value), ref, step, plot) { reveal.value }
+            if (shares != null) PhRule(shares, requireNotNull(readings.last().value), ref, step, plot, sharedMoment != null, selected?.value) { reveal.value }
             else {
-                SensorFormPlot(sensor, segments, window, ref, 72.dp, plot, pot, picked, finger, picked != null) { reveal.value }
+                SensorFormPlot(sensor, segments, window, ref, 72.dp, plot, pot, selected, finger, picked != null, gap = sharedMoment != null && selected == null) { reveal.value }
                 AxisLabels(axis)
             }
         }

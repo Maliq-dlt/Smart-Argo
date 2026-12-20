@@ -12,6 +12,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
@@ -114,8 +116,9 @@ internal fun ProductsManageScreen(
         }
     }
 
+    val link = remember { FirstLink() }
     TitledScreen(
-        "Produk & kepemilikan",
+        "Produk & kepemilikan", modifier = link.overlay(),
         subtitle = "${state.products.size} produk · ${state.units.size} unit aktif",
         back = "Akun",
         onBack = model::back,
@@ -177,7 +180,7 @@ internal fun ProductsManageScreen(
                                     color = p.secondary,
                                 )
                                 Spacer(Modifier.height(10.dp))
-                                Group(Modifier.padding(horizontal = 0.dp)) {
+                                Group(link.group(devs.any { it.unitId == u.id && it.id == link.device })) {
                                     Cell("Ubah nama", glyph = PhosphorPaths.PencilSimple, glyphColor = p.tint, enabled = !state.busy, onClick = { renamingUnit = u })
                                     if (!state.demo) {
                                         Cell(
@@ -213,18 +216,34 @@ internal fun ProductsManageScreen(
                                         }
                                         if (placedHere && d.status == "active" && !state.demo) {
                                             val expanded = setupDeviceId == d.id
+                                            val check = remember(d.id) { mutableStateOf<LayoutCoordinates?>(null) }
                                             Cell(
                                                 if (expanded) "Tutup pemeriksaan" else "Periksa pemasangan",
+                                                Modifier.onGloballyPositioned { check.value = it },
                                                 subtitle = if (expanded) null else "Cek bacaan di ${u.name}",
                                                 glyph = PhosphorPaths.DropFill,
                                                 enabled = !state.busy,
                                                 onClick = {
                                                     setupDeviceId = if (expanded) null else d.id
+                                                    link.refresh = false
+                                                    link.anchor = check.value
                                                     if (!expanded) model.checkDeviceSetup(d)
                                                 },
                                             )
                                             if (expanded) {
                                                 val setup = state.deviceSetupReadings?.takeIf { it.device == d }
+                                                val ready = setup?.readings.orEmpty().filter {
+                                                    sensorStatus(it, now, stale = false, revoked = false) == SensorStatus.Ready
+                                                }.mapTo(mutableSetOf()) { it.sensor }
+                                                LaunchedEffect(d.id, ready, state.demo) {
+                                                    val prefs = context.getSharedPreferences("first-link", 0)
+                                                    firstLinkKey(d.id, state.demo, ready, prefs::contains)?.let {
+                                                        prefs.edit().putBoolean(it, true).apply()
+                                                        if (!link.refresh) link.anchor = check.value
+                                                        link.play(d.id)
+                                                    }
+                                                }
+                                                if (ready.containsAll(Sensor.entries)) link.row(d.id)
                                                 Sensor.entries.forEach { sensor ->
                                                     val sample = setup?.readings?.firstOrNull { it.sensor == sensor }
                                                     val status = sensorStatus(sample, now, stale = false, revoked = false)
@@ -240,7 +259,13 @@ internal fun ProductsManageScreen(
                                                         chevron = false,
                                                     )
                                                 }
-                                                Cell("Segarkan bacaan sensor", enabled = !state.busy, onClick = { model.checkDeviceSetup(d) })
+                                                val refresh = remember(d.id) { mutableStateOf<LayoutCoordinates?>(null) }
+                                                Cell("Segarkan bacaan sensor", Modifier.onGloballyPositioned { refresh.value = it },
+                                                    enabled = !state.busy, onClick = {
+                                                        link.refresh = true
+                                                        link.anchor = refresh.value
+                                                        model.checkDeviceSetup(d)
+                                                    })
                                             }
                                             Cell(
                                                 "Lepas perangkat dari unit ini",

@@ -133,7 +133,10 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             item(key = "appearance") { AppearanceGroup() }
             item(key = "about") { AboutGroup() }
             if (BuildConfig.DEBUG) item(key = "debug") {
-                Group { Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) }) }
+                Group {
+                    Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) })
+                    Cell("Galeri komponen (Debug)", glyph = PhosphorPaths.Swatches, glyphColor = p.secondary, onClick = { model.navigate(Screen.Gallery) })
+                }
             }
             // Ending practice is a destructive row at the end, like Sign Out in Settings, not a full-width red button.
             item(key = "demo-end") {
