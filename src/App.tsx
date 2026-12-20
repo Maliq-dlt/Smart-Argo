@@ -687,7 +687,7 @@ function TaneWorkspace() {
   return (
     <>
       <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Lewati ke konten</a>
-      <div className="app-shell">
+      <div className="app-shell" data-farm="true">
         <NavCapsule tabs={navTabs} active={laptop && navPage === 'wallet' ? 'wallet' : TAB_OF[navPage] ?? navPage} onAdd={() => setAddSheetOpen(true)}
           pots={activePots} openPotId={page === 'plant' ? activePot?.id ?? null : null}
           onOpenPot={openPot} onSearch={() => setPaletteOpen(true)}>

@@ -1,8 +1,8 @@
-/* ═══════════════════════════════════════════════════════════════════════════
- * Tane Mobile → Web Design System
+﻿/* â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•
+ * Tane Mobile â†’ Web Design System
  * Exact semantic palette from Android Theme.kt (Light Sage + Dark Radix Olive),
  * HIG typography (Fraunces Soft + General Sans), zero bounce, zero blink.
- * ═══════════════════════════════════════════════════════════════════════════ */
+ * â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â• */
 
 :root {
   --t-canvas: #ecefe7;
@@ -94,7 +94,7 @@
 .tane-mark-eyes { fill: var(--t-mark-eyes); }
 .tane-mark-brim { stroke: var(--t-mark-brim); }
 
-/* ─── HIG Typography & Primitives ───────────────────────────────────────── */
+/* â”€â”€â”€ HIG Typography & Primitives â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-screen {
   display: grid;
   gap: 1.25rem;
@@ -363,7 +363,7 @@ a.tane-cell:hover {
   transition: transform 220ms var(--t-ease-calm);
 }
 
-/* ─── Hari ini Bento Layout (1:1 Mobile + Desktop Bento) ────────────────── */
+/* â”€â”€â”€ Hari ini Bento Layout (1:1 Mobile + Desktop Bento) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-bento-hero {
   display: grid;
   gap: 1rem;
@@ -568,7 +568,7 @@ a.tane-cell:hover {
 .tane-tone-wet { color: var(--t-wet-ink); }
 .tane-tone-muted { color: var(--t-secondary); }
 
-/* ─── Detail Pot Screen (Apple Weather stage + Desktop 2-col) ───────────── */
+/* â”€â”€â”€ Detail Pot Screen (Apple Weather stage + Desktop 2-col) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-detail-layout {
   display: grid;
   gap: 1.25rem;
@@ -681,7 +681,7 @@ a.tane-cell:hover {
   color: var(--t-on-tint);
 }
 
-/* ─── Aktivitas Bento Grids ─────────────────────────────────────────────── */
+/* â”€â”€â”€ Aktivitas Bento Grids â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-charts-grid-2 {
   display: grid;
   gap: 1rem;
@@ -736,7 +736,7 @@ a.tane-cell:hover {
 .tane-ring-row[aria-pressed=true] { background: var(--t-fill); }
 .tane-ring-dot { width: 0.5625rem; height: 0.5625rem; border-radius: 50%; flex: none; }
 
-/* ─── Dompet Sinar ──────────────────────────────────────────────────────── */
+/* â”€â”€â”€ Dompet Sinar â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-wallet-grid {
   display: grid;
   gap: 1rem;
@@ -760,7 +760,7 @@ a.tane-cell:hover {
   transition: width 700ms var(--t-ease-emph);
 }
 
-/* ─── Welcome & Auth Flow (1:1 Mobile + Editorial Desktop Split) ────────── */
+/* â”€â”€â”€ Welcome & Auth Flow (1:1 Mobile + Editorial Desktop Split) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-auth-shell {
   min-height: 100dvh;
   background: var(--t-canvas);
@@ -865,7 +865,7 @@ a.tane-cell:hover {
   box-shadow: var(--shadow-sm);
 }
 
-/* ─── Introduction 5-Step Motion Stage ──────────────────────────────────── */
+/* â”€â”€â”€ Introduction 5-Step Motion Stage â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-intro-shell {
   min-height: 100dvh;
   background: var(--t-canvas);
@@ -906,7 +906,7 @@ a.tane-cell:hover {
   transition: width 260ms var(--t-ease-emph), background-color 220ms var(--t-ease-calm);
 }
 
-/* ─── Floating Nagi + Speech Bubble + Chat Sheet ────────────────────────── */
+/* â”€â”€â”€ Floating Nagi + Speech Bubble + Chat Sheet â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-floating-layer {
   position: fixed;
   inset: 0;
@@ -1022,7 +1022,7 @@ a.tane-cell:hover {
 }
 .tane-chat-send:disabled { background: var(--t-fill); color: var(--t-tertiary); }
 
-/* ─── Appearance Picker (3 mini-screens like iOS Settings) ──────────────── */
+/* â”€â”€â”€ Appearance Picker (3 mini-screens like iOS Settings) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-appearance-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1057,7 +1057,7 @@ a.tane-cell:hover {
   color: var(--t-on-tint);
 }
 
-/* ─── Account 2-column layout on wide screens ───────────────────────────── */
+/* â”€â”€â”€ Account 2-column layout on wide screens â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-account-grid {
   display: grid;
   gap: 1.25rem;
@@ -1092,7 +1092,7 @@ a.tane-cell:hover {
   .tane-ring-row { padding-inline: .4rem; gap: .4rem; }
 }
 
-/* ─── 31b Laptop: pot stage (readings orbit the plant) ─────────────────── */
+/* â”€â”€â”€ 31b Laptop: pot stage (readings orbit the plant) â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-stage-orbit { display: none; }
 @media (min-width: 70rem) {
   .tane-detail-layout { grid-template-columns: minmax(0, 1.3fr) minmax(20rem, 1fr); }
@@ -1123,13 +1123,13 @@ a.tane-cell:hover {
 }
 @media (min-width: 70rem) and (prefers-reduced-motion: reduce) { .tane-stage-orbit > li > :is(button, div) { transition: none; } }
 
-/* ─── 31c Setahun merawat ─────────────────────────────────────────────── */
+/* â”€â”€â”€ 31c Setahun merawat â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-year { display: grid; gap: .75rem; }
 .tane-year-head { display: flex; align-items: center; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
 .tane-year-head .tane-segmented { width: 11rem; }
 .tane-year-canvas { width: 100%; height: clamp(6rem, 20vw, 13rem); display: block; touch-action: pan-y; }
 
-/* ─── 31e Dompet: hero like Android section 30, wide layout on laptops ─────────── */
+/* â”€â”€â”€ 31e Dompet: hero like Android section 30, wide layout on laptops â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€ */
 .tane-wallet-hero { position: relative; display: grid; gap: .75rem; }
 .tane-wallet-token { display: flex; align-items: center; gap: .625rem; }
 .tane-wallet-token > div { flex: 1; min-width: 0; }
@@ -1170,7 +1170,7 @@ a.tane-cell:hover {
 @media (prefers-reduced-motion: reduce) { .tane-wallet-amount { animation: none; } .tane-wallet-actions > button > span { transition: none; } }
 html[data-still=true] .tane-wallet-amount { animation: none; }
 
-/* 31e · sensor traces arrive like a peak chart: line draws, area follows, dot lands on the latest reading. */
+/* 31e Â· sensor traces arrive like a peak chart: line draws, area follows, dot lands on the latest reading. */
 .tane-trace-line { stroke-dasharray: 1; animation: tane-trace-draw 700ms cubic-bezier(.22, 1, .36, 1) both; }
 .tane-trace-area { animation: tane-trace-fill 500ms 200ms cubic-bezier(.22, 1, .36, 1) both; }
 .tane-trace-dot { transform-box: fill-box; transform-origin: center; animation: tane-trace-land 300ms 600ms cubic-bezier(.22, 1, .36, 1) both; }
@@ -1183,3 +1183,1004 @@ html[data-still=true] :is(.tane-trace-line, .tane-trace-area, .tane-trace-dot) {
 /* Account without any sensor reading yet (Today). */
 .tane-unwired { display: grid; gap: .6rem; justify-items: start; max-width: 40rem; }
 .tane-unwired > h2, .tane-unwired > p { margin: 0; }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+ * Stardew Valley & Harvest Moon Cozy Farm RPG Theme (GLOBAL ACROSS ALL APP PAGES)
+ * Light mode: sunlit oak wood, warm parchment scroll, morning meadow.
+ * Dark mode:  cozy lantern cabin, deep cedar wood, starry moonlit twilight sky.
+ * Landing page stays untouched (lives outside .app-shell).
+ * ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Toggle day/night farm artwork cleanly without JS flicker */
+html:not([data-theme="dark"]) .is-night { display: none !important; }
+html[data-theme="dark"] .is-day { display: none !important; }
+
+/* ─── Global Semantic Tokens on .app-shell[data-farm="true"] & Modals ─── */
+.app-shell[data-farm="true"],
+body:has(.app-shell[data-farm="true"]) :is(.ui-dialog, .ui-popover, .ui-select-content, .toast) {
+  --fm-wood-dark: #2e1708;
+  --fm-wood-mid: #573115;
+  --fm-wood-light: #8a562a;
+  --fm-wood-hi: #bd8854;
+  --fm-parch-top: #f8ebc8;
+  --fm-parch-bot: #efdba9;
+  --fm-slot: #e6d1a0;
+  --fm-slot-deep: #d9c088;
+  --fm-ink: #3e210d;
+  --fm-muted: #6e4524;
+  --fm-green: #4f8f34;
+  --fm-green-hi: #83c953;
+  --fm-water: #3a8fc4;
+  --fm-water-hi: #7acdf5;
+  --fm-gold: #d9971e;
+  --fm-dry: #c95f24;
+  --fm-shadow: 0 5px 0 rgb(62 33 13 / .2), 0 12px 24px -12px rgb(62 33 13 / .34);
+
+  /* Classic app token overrides (used by Ecosystem, Forms, Dialogs, etc.) */
+  --bg: #dfcba0;
+  --bg-2: #d6be8c;
+  --surface: #efe0b4;
+  --raised: #f8ebc8;
+  --glass: rgb(248 235 200 / .88);
+  --ink: #3e210d;
+  --muted: #6e4524;
+  --faint: #8c623c;
+  --line: rgb(75 40 16 / .2);
+  --line-strong: #9c6633;
+  --primary: #4f8f34;
+  --primary-2: #6ab244;
+  --on-primary: #fff8e6;
+  --ring: rgb(79 143 52 / .28);
+
+  /* Tane component token overrides */
+  --t-canvas: #dfcba0;
+  --t-cell: #f5e5bc;
+  --t-raised: #f8ebc8;
+  --t-ink: #3e210d;
+  --t-secondary: #6e4524;
+  --t-tertiary: #8c623c;
+  --t-separator: rgb(75 40 16 / .18);
+  --t-fill: rgb(126 73 32 / .12);
+  --t-pressed: rgb(126 73 32 / .18);
+  --t-tint: #4f8f34;
+  --t-on-tint: #fff8e6;
+  --t-soft: #e6d1a0;
+  --t-on-soft: #3e210d;
+  --t-warn: #b84422;
+  --t-dry-ink: #a84214;
+  --t-ok-ink: #376d21;
+  --t-wet-ink: #246894;
+  --t-sun: #c88412;
+  --t-water: #3a8fc4;
+  --t-bar: rgb(248 235 200 / .88);
+  --t-bar-edge: #cf904b;
+  --t-shadow: rgb(62 33 13 / .28);
+
+  color: var(--fm-ink);
+}
+
+html[data-theme="dark"] .app-shell[data-farm="true"],
+html[data-theme="dark"] body:has(.app-shell[data-farm="true"]) :is(.ui-dialog, .ui-popover, .ui-select-content, .toast) {
+  --fm-wood-dark: #120903;
+  --fm-wood-mid: #3a2110;
+  --fm-wood-light: #694121;
+  --fm-wood-hi: #946338;
+  --fm-parch-top: #423022;
+  --fm-parch-bot: #35261a;
+  --fm-slot: #2d1f15;
+  --fm-slot-deep: #241810;
+  --fm-ink: #f7e4bc;
+  --fm-muted: #cfb486;
+  --fm-green: #69ad47;
+  --fm-green-hi: #9ae06e;
+  --fm-water: #55a4d6;
+  --fm-water-hi: #91d7f7;
+  --fm-gold: #e6ac3e;
+  --fm-dry: #e07b39;
+  --fm-shadow: 0 5px 0 rgb(10 5 2 / .42), 0 14px 26px -12px rgb(0 0 0 / .6);
+
+  --bg: #241913;
+  --bg-2: #1c130e;
+  --surface: #332419;
+  --raised: #423022;
+  --glass: rgb(53 38 26 / .9);
+  --ink: #f7e4bc;
+  --muted: #cfb486;
+  --faint: #b09367;
+  --line: rgb(247 228 188 / .16);
+  --line-strong: #8a5b2e;
+  --primary: #69ad47;
+  --primary-2: #88cc5e;
+  --on-primary: #1a2c0f;
+  --ring: rgb(224 172 68 / .3);
+
+  --t-canvas: #241913;
+  --t-cell: #3d2c1f;
+  --t-raised: #473324;
+  --t-ink: #f7e4bc;
+  --t-secondary: #cfb486;
+  --t-tertiary: #b09367;
+  --t-separator: rgb(247 228 188 / .14);
+  --t-fill: rgb(247 228 188 / .09);
+  --t-pressed: rgb(247 228 188 / .14);
+  --t-tint: #69ad47;
+  --t-on-tint: #1b2f10;
+  --t-soft: #2d1f15;
+  --t-on-soft: #f7e4bc;
+  --t-warn: #ef8a68;
+  --t-dry-ink: #f2aa6b;
+  --t-ok-ink: #9ed975;
+  --t-wet-ink: #84ccf2;
+  --t-sun: #f0be59;
+  --t-water: #6bb9e8;
+  --t-bar: rgb(53 38 26 / .9);
+  --t-bar-edge: #8a5b2e;
+  --t-shadow: rgb(0 0 0 / .52);
+}
+
+/* ─── App Background Canvas (Light Morning Meadow / Dark Starry Cabin) ─── */
+.app-shell[data-farm="true"] {
+  min-height: 100dvh;
+  background:
+    repeating-linear-gradient(0deg, rgb(92 54 24 / .028) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, #b8dc98 0%, #e6d7b0 22%, #dfcba0 100%);
+}
+html[data-theme="dark"] .app-shell[data-farm="true"] {
+  background:
+    radial-gradient(2px 2px at 14% 8%, rgb(255 244 204 / .55) 0 50%, transparent 55%),
+    radial-gradient(1.5px 1.5px at 38% 12%, rgb(255 244 204 / .42) 0 50%, transparent 55%),
+    radial-gradient(2px 2px at 72% 7%, rgb(255 244 204 / .5) 0 50%, transparent 55%),
+    radial-gradient(1.5px 1.5px at 88% 15%, rgb(255 244 204 / .38) 0 50%, transparent 55%),
+    repeating-linear-gradient(0deg, rgb(255 215 150 / .018) 0 2px, transparent 2px 6px),
+    linear-gradient(180deg, #1b2238 0%, #271f24 22%, #241913 100%);
+}
+
+/* ─── Mobile & Tablet Floating Wooden Toolbar ─── */
+@media (max-width: 69.999rem) {
+  .app-shell[data-farm="true"] .nav-capsule {
+    background:
+      repeating-linear-gradient(90deg, rgb(255 220 170 / .035) 0 3px, transparent 3px 16px),
+      linear-gradient(180deg, #5c3418 0%, #3d210e 100%);
+    border: 2.5px solid #261306;
+    box-shadow: inset 0 2px 0 #8c5a2f, 0 6px 18px -6px rgb(24 12 4 / .55);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: #faecc8;
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-capsule {
+    background: linear-gradient(180deg, #332014 0%, #21140b 100%);
+    border-color: #120903;
+    box-shadow: inset 0 2px 0 #664021, 0 8px 20px -6px rgb(0 0 0 / .7);
+  }
+  .app-shell[data-farm="true"] .nav-tab { color: #f2dfb3; }
+  .app-shell[data-farm="true"] .nav-tab[aria-current="page"] { color: #3f210c; font-weight: 700; }
+  .app-shell[data-farm="true"] .nav-lens {
+    background: linear-gradient(180deg, #faeec8 0%, #edd8a4 100%);
+    border: 1.5px solid #46240c;
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-lens {
+    background: linear-gradient(180deg, #d89f52 0%, #b57b33 100%);
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-tab[aria-current="page"] { color: #2a1506; }
+  .app-shell[data-farm="true"] .nav-add {
+    background: linear-gradient(180deg, #6ab244 0%, #4b872d 100%);
+    border: 2px solid #294c16;
+    color: #fff9e8;
+  }
+}
+
+/* ─── Laptop Edge-to-Edge Carved Cedar Sidebar ─── */
+@media (min-width: 70rem) {
+  .app-shell[data-farm="true"] {
+    grid-template-columns: 16rem minmax(0, 1fr);
+  }
+  .app-shell[data-farm="true"] .nav-capsule {
+    top: 0;
+    height: 100dvh;
+    margin: 0;
+    padding: 1rem .95rem;
+    border-radius: 0;
+    border: 0;
+    border-right: 3px solid #261306;
+    background:
+      repeating-linear-gradient(90deg, rgb(255 220 170 / .028) 0 3px, transparent 3px 18px),
+      linear-gradient(180deg, #5c3418 0%, #472811 55%, #381e0c 100%);
+    box-shadow: inset -3px 0 0 #8a562a, inset 0 0 0 2px rgb(255 218 160 / .1), 6px 0 22px -12px rgb(20 10 3 / .6);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    color: #faecc8;
+    gap: .55rem;
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-capsule {
+    border-right-color: #120903;
+    background:
+      repeating-linear-gradient(90deg, rgb(255 210 140 / .022) 0 3px, transparent 3px 18px),
+      linear-gradient(180deg, #332014 0%, #26170d 55%, #1b1008 100%);
+    box-shadow: inset -3px 0 0 #5e3c21, 6px 0 24px -12px rgb(0 0 0 / .72);
+  }
+  .app-shell[data-farm="true"] .nav-mark {
+    height: auto;
+    padding: .68rem .85rem;
+    border-radius: .65rem;
+    background: linear-gradient(180deg, #8a5629 0%, #693f1c 100%);
+    border: 2px solid #2b1507;
+    box-shadow: inset 0 2px 0 #b8814d, inset 0 -2px 0 #4d2c11, 0 4px 0 rgb(24 12 4 / .42);
+    justify-content: center;
+    gap: .55rem;
+    margin-bottom: .35rem;
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-mark {
+    background: linear-gradient(180deg, #5c391c 0%, #422813 100%);
+    border-color: #170b04;
+    box-shadow: inset 0 2px 0 #8a5d34, inset 0 -2px 0 #2b180a, 0 4px 0 rgb(0 0 0 / .5);
+  }
+  .app-shell[data-farm="true"] .nav-brand {
+    font-family: var(--font-display, 'Fraunces'), Georgia, serif;
+    font-weight: 700;
+    font-size: 1.4rem;
+    color: #fff5d8;
+    text-shadow: 0 2px 0 #4a260e;
+  }
+  .app-shell[data-farm="true"] .nav-search {
+    background: rgb(42 22 8 / .34);
+    border: 2px solid #965e2d;
+    border-radius: .55rem;
+    color: #f9eac4;
+    box-shadow: inset 0 2px 4px rgb(0 0 0 / .22);
+  }
+  .app-shell[data-farm="true"] .nav-search kbd {
+    background: #8c5527;
+    color: #fff1cc;
+    border: 1px solid #4a270e;
+    border-radius: .3rem;
+  }
+  .app-shell[data-farm="true"] .nav-tab {
+    color: #f5e2b8;
+    font-weight: 600;
+    border-radius: .55rem;
+  }
+  .app-shell[data-farm="true"] .nav-tab:hover { color: #fffaf0; }
+  .app-shell[data-farm="true"] .nav-tab[aria-current="page"] { color: #3f210c; font-weight: 700; }
+  .app-shell[data-farm="true"] .nav-lens {
+    background: linear-gradient(180deg, #faeec8 0%, #edd8a4 100%);
+    border: 2px solid #46240c;
+    border-radius: .55rem;
+    box-shadow: inset 0 2px 0 #fff9e6, inset 0 -2px 0 #c99d59, 0 3px 0 rgb(34 16 5 / .3);
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-lens {
+    background: linear-gradient(180deg, #d89f52 0%, #b57b33 100%);
+    border-color: #211005;
+    box-shadow: inset 0 2px 0 #f4cb87, inset 0 -2px 0 #7b4e1a, 0 3px 0 rgb(0 0 0 / .4);
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-tab[aria-current="page"] { color: #2a1506; }
+  .app-shell[data-farm="true"] .nav-add {
+    background: linear-gradient(180deg, #6ab244 0%, #4b872d 100%);
+    color: #fff9e8;
+    border: 2px solid #294c16;
+    border-radius: .55rem;
+    box-shadow: inset 0 2px 0 #9ee06f, inset 0 -2px 0 #35631f, 0 3px 0 rgb(34 16 5 / .35);
+  }
+  .app-shell[data-farm="true"] .nav-add:hover { filter: brightness(1.06); }
+  .app-shell[data-farm="true"] .nav-add:active { transform: translateY(2px); box-shadow: inset 0 1px 0 #9ee06f, 0 1px 0 rgb(34 16 5 / .35); }
+  .app-shell[data-farm="true"] .nav-pots { border-top: 2px solid rgb(235 190 120 / .24); }
+  .app-shell[data-farm="true"] .nav-pots h2 { color: #f0d39a; text-transform: uppercase; letter-spacing: .06em; font-size: .72rem; }
+  .app-shell[data-farm="true"] .nav-pot { color: #f7e8c6; border-radius: .5rem; border: 1px solid transparent; }
+  .app-shell[data-farm="true"] .nav-pot:hover { background: rgb(255 224 168 / .14); border-color: rgb(255 224 168 / .24); color: #ffffff; }
+  .app-shell[data-farm="true"] .nav-pot[aria-current="true"] {
+    background: linear-gradient(180deg, #faeec8 0%, #edd8a4 100%);
+    color: #3f210c;
+    border-color: #46240c;
+    box-shadow: 0 2px 0 rgb(34 16 5 / .28);
+  }
+  html[data-theme="dark"] .app-shell[data-farm="true"] .nav-pot[aria-current="true"] {
+    background: linear-gradient(180deg, #d89f52 0%, #b57b33 100%);
+    color: #2a1506;
+    border-color: #211005;
+  }
+  .app-shell[data-farm="true"] .nav-pot > i { border-radius: 2px; background: #87d257; box-shadow: 0 0 0 1px #2f4d1a; }
+  .app-shell[data-farm="true"] .nav-pot[data-state="needs_water"] > i { background: #f2a441; box-shadow: 0 0 0 1px #63300d; }
+  .app-shell[data-farm="true"] .nav-pot[data-state="needs_water"] > b { color: #ffd58a; }
+  .app-shell[data-farm="true"] .nav-pot[data-state="needs_water"][aria-current="true"] > b { color: #8c3309; }
+  .app-shell[data-farm="true"] .nav-tools { border-top: 2px solid rgb(235 190 120 / .24); }
+  .app-shell[data-farm="true"] .nav-ask { color: #fcebc2; }
+
+  /* Full-width content on Hari ini so scenic farm banner bleeds edge to edge; comfortable padding on other pages */
+  .app-shell[data-farm="true"] .app-content {
+    width: 100%;
+    max-width: none;
+    padding: 0 0 2.75rem;
+  }
+  .app-shell[data-farm="true"] .app-main:not(.page-statistics) {
+    width: min(82rem, 100%);
+    margin: 0 auto;
+    padding: 1.5rem 2.25rem 1.5rem;
+  }
+}
+
+/* ─── Global Wooden-Bevel Parchment Styling for ALL Shared Cards, Lists, Controls & Dialogs ─── */
+.app-shell[data-farm="true"] :is(.tane-card, .tane-focus-card, .tane-wallet-hero, .panel) {
+  border-radius: .85rem;
+  background:
+    repeating-linear-gradient(0deg, rgb(120 72 28 / .03) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow:
+    inset 0 0 0 2px var(--fm-wood-light),
+    inset 0 0 0 4px var(--fm-wood-mid),
+    var(--fm-shadow);
+  color: var(--fm-ink);
+}
+
+.app-shell[data-farm="true"] .tane-group {
+  border-radius: .75rem;
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), var(--fm-shadow);
+  overflow: hidden;
+}
+.app-shell[data-farm="true"] .tane-cell + .tane-cell {
+  border-top: 1.5px solid rgb(75 40 16 / .16);
+}
+html[data-theme="dark"] .app-shell[data-farm="true"] .tane-cell + .tane-cell {
+  border-top-color: rgb(247 228 188 / .12);
+}
+
+.app-shell[data-farm="true"] .tane-pot-tile {
+  border-radius: .75rem;
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), 0 4px 0 rgb(62 33 13 / .24);
+  color: var(--fm-ink);
+  transition: transform 150ms cubic-bezier(.22, 1, .36, 1), box-shadow 150ms;
+}
+.app-shell[data-farm="true"] .tane-pot-tile:hover {
+  transform: translateY(-2px);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-hi), 0 6px 0 rgb(62 33 13 / .24);
+}
+
+/* Global titles & headings */
+.app-shell[data-farm="true"] :is(.tane-large-title, .page-heading, .tane-title1, .tane-title2, .tane-title3, .tane-headline) {
+  font-family: var(--font-display, 'Fraunces'), Georgia, serif;
+  color: var(--fm-ink);
+}
+
+/* Global buttons */
+.app-shell[data-farm="true"] :is(.tane-btn, .button) {
+  border-radius: .5rem;
+  border: 2px solid var(--fm-wood-dark);
+  font-weight: 700;
+  box-shadow: inset 0 2px 0 rgb(255 250 232 / .42), inset 0 -2px 0 rgb(40 20 6 / .2), 0 3px 0 rgb(62 33 13 / .24);
+  transition: transform 90ms, filter 120ms;
+}
+.app-shell[data-farm="true"] :is(.tane-btn, .button):active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: inset 0 1px 0 rgb(255 250 232 / .35), 0 1px 0 rgb(62 33 13 / .24);
+}
+.app-shell[data-farm="true"] :is(.tane-btn-primary, .button-primary) {
+  background: linear-gradient(180deg, #6db547 0%, #4b872d 100%);
+  border-color: #264815;
+  color: #fff9e8;
+}
+.app-shell[data-farm="true"] :is(.tane-btn-tinted, .tane-btn-plain, .tane-btn-google, .button-secondary) {
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-slot) 100%);
+  color: var(--fm-ink);
+}
+.app-shell[data-farm="true"] .tane-btn-warn {
+  background: linear-gradient(180deg, #dc6942 0%, #ad3d1b 100%);
+  border-color: #541b0b;
+  color: #fff6ed;
+}
+
+/* Global chips, capsules, segmented controls, glass buttons */
+.app-shell[data-farm="true"] :is(.tane-chip, .tane-capsule) {
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  border-radius: .48rem;
+  color: var(--fm-ink);
+  font-weight: 600;
+}
+.app-shell[data-farm="true"] .tane-glass-btn {
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-slot) 100%);
+  border: 2px solid var(--fm-wood-dark);
+  border-radius: .55rem;
+  color: var(--fm-ink);
+  box-shadow: inset 0 2px 0 var(--fm-wood-hi), 0 2px 0 rgb(62 33 13 / .24);
+}
+.app-shell[data-farm="true"] .tane-segmented {
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-dark);
+  border-radius: .6rem;
+  box-shadow: inset 0 2px 4px rgb(62 33 13 / .18);
+  padding: 3px;
+}
+.app-shell[data-farm="true"] .tane-segmented > button[aria-selected="true"],
+.app-shell[data-farm="true"] .tane-segmented > button[aria-pressed="true"] {
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  color: var(--fm-ink);
+  border: 1.5px solid var(--fm-wood-mid);
+  border-radius: .42rem;
+  box-shadow: 0 2px 0 rgb(62 33 13 / .2);
+}
+
+/* PlantDetail orbiting sensor cards & stage sky */
+.app-shell[data-farm="true"] .tane-stage-orbit > li > :is(button, div) {
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2px solid var(--fm-wood-dark);
+  border-radius: .65rem;
+  box-shadow: inset 0 0 0 1.5px var(--fm-wood-light), 0 3px 0 rgb(62 33 13 / .26);
+  color: var(--fm-ink);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.app-shell[data-farm="true"] .tane-stage-orbit > li::after {
+  background: var(--fm-wood-light);
+  height: 2px;
+}
+.app-shell[data-farm="true"] .tane-stage-orbit > li > :is(button, div) > svg {
+  background: var(--fm-slot);
+  border: 1.5px solid var(--fm-wood-mid);
+  color: var(--fm-green);
+}
+
+/* Wallet hero & action circles */
+.app-shell[data-farm="true"] .tane-wallet-hero {
+  background:
+    repeating-linear-gradient(0deg, rgb(120 72 28 / .03) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, #faeec3 0%, #efd699 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px #d9a441, inset 0 0 0 4px #8c5c19, var(--fm-shadow);
+}
+html[data-theme="dark"] .app-shell[data-farm="true"] .tane-wallet-hero {
+  background: linear-gradient(180deg, #4b381e 0%, #3a2a15 100%);
+  box-shadow: inset 0 0 0 2px #c28e32, inset 0 0 0 4px #6b4c18, var(--fm-shadow);
+}
+.app-shell[data-farm="true"] .tane-wallet-actions > button > span {
+  background: var(--fm-slot);
+  color: var(--fm-ink);
+  border: 2px solid var(--fm-wood-dark);
+  border-radius: .65rem;
+  box-shadow: inset 0 2px 0 rgb(255 248 224 / .32), 0 3px 0 rgb(20 10 4 / .32);
+}
+.app-shell[data-farm="true"] .tane-wallet-actions > button:hover > span {
+  background: color-mix(in srgb, var(--fm-slot) 78%, var(--fm-wood-hi) 22%);
+  color: var(--fm-ink);
+}
+.app-shell[data-farm="true"] .tane-wallet-actions > button[aria-selected="true"] {
+  color: var(--fm-ink);
+  font-weight: 700;
+}
+.app-shell[data-farm="true"] .tane-wallet-actions > button[aria-selected="true"] > span {
+  background: linear-gradient(180deg, #6db547 0%, #4b872d 100%);
+  border-color: #264815;
+  color: #fff9e8;
+  box-shadow: inset 0 2px 0 #a3e474, inset 0 -2px 0 #33611d, 0 3px 0 rgb(20 12 4 / .38);
+}
+
+/* Inputs, selects, textareas across all pages & dialogs */
+:where(.app-shell[data-farm="true"], .ui-dialog, .ui-popover) :where(input:not([type=checkbox], [type=radio], [type=range], [type=file]), textarea, select) {
+  background-color: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  border-radius: .5rem;
+  color: var(--fm-ink);
+  box-shadow: inset 0 2px 4px rgb(62 33 13 / .14);
+}
+body:has(.app-shell[data-farm="true"]) :is(.ui-dialog, .ui-popover, .ui-select-content) {
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  border-radius: .85rem;
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), inset 0 0 0 4px var(--fm-wood-mid), 0 18px 40px -12px rgb(20 10 4 / .55);
+  color: var(--fm-ink);
+}
+body:has(.app-shell[data-farm="true"]) .toast {
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2px solid var(--fm-wood-dark);
+  border-radius: .65rem;
+  box-shadow: inset 0 0 0 1.5px var(--fm-wood-light), 0 4px 12px rgb(20 10 4 / .35);
+  color: var(--fm-ink);
+}
+
+/* ─── TodayScreen ("Hari ini") Scenic Uncropped Day/Night Banner ─── */
+.tane-farm {
+  position: relative;
+  gap: 1.25rem;
+  padding: 0 1.25rem 1.25rem;
+  color: var(--fm-ink);
+}
+@media (min-width: 70rem) {
+  .tane-farm { padding: 0 2rem 1.25rem; }
+}
+
+.tane-farm-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .85rem;
+  flex-wrap: wrap;
+  margin: 0 -1.25rem .15rem;
+  padding: 1.45rem 1.4rem 1.85rem;
+  min-height: 9.25rem;
+  overflow: hidden;
+  border-bottom: 3px solid var(--fm-wood-dark);
+  background: linear-gradient(180deg, #BBD4D8 0%, #D9E4DF 40%, #F6EAD0 100%);
+  box-shadow: inset 0 -3px 0 var(--fm-wood-light), 0 8px 18px -14px rgb(40 20 8 / .45);
+}
+html[data-theme="dark"] .tane-farm-hero {
+  background: linear-gradient(180deg, #1A2036 0%, #242E49 55%, #364660 100%);
+}
+@media (min-width: 70rem) {
+  .tane-farm-hero {
+    margin: 0 -2rem .15rem;
+    padding: 1.55rem 2rem 2.15rem;
+    min-height: 10.25rem;
+  }
+}
+
+/* Full-width compact panoramic strip showing slightly more farm ground below */
+.tane-farm-hero-bg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+.tane-farm-hero-bg.is-day {
+  object-position: center 78%;
+}
+.tane-farm-hero-bg.is-night {
+  object-position: center 62%;
+}
+
+/* Twinkling stars + crisp glowing crescent moon placed in open valley sky (clear of barn!) */
+.tane-farm-stars {
+  display: none;
+}
+html[data-theme="dark"] .tane-farm-stars {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  pointer-events: none;
+  background-image:
+    radial-gradient(2px 2px at 8% 22%, #fff3c4 0 50%, transparent 55%),
+    radial-gradient(1.5px 1.5px at 18% 40%, #ffe9a8 0 50%, transparent 55%),
+    radial-gradient(2.5px 2.5px at 28% 18%, #ffffff 0 50%, transparent 55%),
+    radial-gradient(1.5px 1.5px at 39% 32%, #fff3c4 0 50%, transparent 55%),
+    radial-gradient(2px 2px at 49% 16%, #ffe6a3 0 50%, transparent 55%),
+    radial-gradient(1.5px 1.5px at 63% 28%, #ffffff 0 50%, transparent 55%),
+    radial-gradient(2px 2px at 78% 14%, #fff3c4 0 50%, transparent 55%),
+    radial-gradient(1.5px 1.5px at 90% 22%, #ffe9a8 0 50%, transparent 55%);
+  animation: tane-star-twinkle 4.2s ease-in-out infinite alternate;
+}
+html[data-theme="dark"] .tane-farm-stars::after {
+  content: '';
+  position: absolute;
+  top: 12%;
+  left: 55%;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  box-shadow: -0.52rem 0.16rem 0 0 #fff2bd, -0.52rem 0.16rem 0.9rem 0 rgb(255 242 189 / .48);
+}
+@keyframes tane-star-twinkle {
+  0% { opacity: .68; }
+  100% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-theme="dark"] .tane-farm-stars { animation: none; }
+}
+
+.tane-farm-hero-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(246 234 208 / .24) 0%, transparent 45%, rgb(246 234 208 / .12) 100%);
+  pointer-events: none;
+}
+html[data-theme="dark"] .tane-farm-hero-scrim {
+  background: linear-gradient(90deg, rgb(20 26 44 / .32) 0%, transparent 50%, rgb(20 26 44 / .14) 100%);
+}
+
+.tane-farm-hero-left,
+.tane-farm-hud-group { position: relative; z-index: 1; }
+.tane-farm-hero-left { display: flex; align-items: center; gap: .55rem; flex-wrap: wrap; }
+
+.tane-farm-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .68rem 1.05rem;
+  border-radius: .75rem;
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), inset 0 0 0 4px var(--fm-wood-mid), var(--fm-shadow);
+}
+.tane-farm-sign-icon {
+  display: grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: .5rem;
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  box-shadow: inset 0 2px 3px rgb(75 40 16 / .15);
+  flex: none;
+}
+.tane-farm-title {
+  margin: 0;
+  font-family: var(--font-display, 'Fraunces'), Georgia, serif;
+  font-size: clamp(1.35rem, 2.2vw, 1.9rem);
+  font-weight: 700;
+  line-height: 1.08;
+  color: var(--fm-ink);
+  letter-spacing: -.015em;
+}
+.tane-farm-sub { margin: .15rem 0 0; font-size: .84rem; font-weight: 600; color: var(--fm-muted); }
+
+/* Classic Stardew Valley Top-Right Day & Clock HUD Box */
+.tane-farm-hud-group { display: flex; flex-direction: column; align-items: flex-end; gap: .5rem; }
+@media (max-width: 44rem) { .tane-farm-hud-group { align-items: flex-start; } }
+.tane-farm-hud {
+  min-width: 10.5rem;
+  border-radius: .65rem;
+  overflow: hidden;
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), var(--fm-shadow);
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  text-align: center;
+}
+.tane-farm-hud-top {
+  padding: .28rem .8rem;
+  background: linear-gradient(180deg, var(--fm-wood-light) 0%, var(--fm-wood-mid) 100%);
+  border-bottom: 2px solid var(--fm-wood-dark);
+  color: #fff6de;
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .02em;
+  text-shadow: 0 1px 0 #3f200b;
+}
+.tane-farm-hud-bottom {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  padding: .36rem .85rem;
+  font-variant-numeric: tabular-nums;
+  font-size: .92rem;
+  font-weight: 700;
+  color: var(--fm-ink);
+}
+.tane-farm-hud-period { display: inline-grid; place-items: center; color: #d4891a; }
+.tane-farm-hud-period[data-period="night"] { color: #8b9be8; }
+.tane-farm-hud-period[data-period="dusk"] { color: #d46926; }
+.tane-farm-hud-sep { color: var(--fm-muted); }
+.tane-farm-hud-label { font-size: .78rem; font-weight: 700; color: var(--fm-muted); }
+.tane-farm-hud-actions { display: flex; align-items: center; gap: .45rem; flex-wrap: wrap; }
+.tane-farm-hud-actions:empty { display: none; }
+.tane-farm-icon-btn {
+  display: grid;
+  place-items: center;
+  width: 2.35rem;
+  height: 2.35rem;
+  border-radius: .55rem;
+  border: 2px solid var(--fm-wood-dark);
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  color: var(--fm-ink);
+  box-shadow: inset 0 2px 0 var(--fm-wood-hi), inset 0 -2px 0 var(--fm-slot-deep), 0 3px 0 rgb(62 33 13 / .25);
+  cursor: pointer;
+  transition: transform 100ms, filter 120ms;
+}
+.tane-farm-icon-btn:hover { filter: brightness(1.04); }
+.tane-farm-icon-btn:active { transform: translateY(2px); box-shadow: inset 0 1px 0 var(--fm-wood-hi), 0 1px 0 rgb(62 33 13 / .25); }
+
+/* ─── Core Beveled Wood & Parchment Panel (TodayScreen) ─── */
+.tane-farm-panel {
+  position: relative;
+  display: grid;
+  gap: .95rem;
+  align-content: start;
+  padding: 1.25rem 1.3rem;
+  border-radius: .85rem;
+  background:
+    radial-gradient(circle at 12px 12px, #a86c32 0 2.5px, #4b2810 2.5px 3.5px, transparent 3.6px),
+    radial-gradient(circle at calc(100% - 12px) 12px, #a86c32 0 2.5px, #4b2810 2.5px 3.5px, transparent 3.6px),
+    radial-gradient(circle at 12px calc(100% - 12px), #a86c32 0 2.5px, #4b2810 2.5px 3.5px, transparent 3.6px),
+    radial-gradient(circle at calc(100% - 12px) calc(100% - 12px), #a86c32 0 2.5px, #4b2810 2.5px 3.5px, transparent 3.6px),
+    repeating-linear-gradient(0deg, rgb(120 72 28 / .03) 0 1px, transparent 1px 5px),
+    linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), inset 0 0 0 4px var(--fm-wood-mid), var(--fm-shadow);
+  color: var(--fm-ink);
+}
+.tane-farm-panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; flex-wrap: wrap; }
+.tane-farm-heading { margin: 0; font-family: var(--font-display, 'Fraunces'), Georgia, serif; font-size: 1.2rem; font-weight: 700; color: var(--fm-ink); line-height: 1.15; }
+.tane-farm-label { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--fm-muted); }
+.tane-farm-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: .18rem .58rem;
+  border-radius: .4rem;
+  background: var(--fm-slot);
+  border: 1.5px solid var(--fm-wood-mid);
+  font-size: .74rem;
+  font-weight: 700;
+  color: var(--fm-ink);
+}
+.tane-farm-tag[data-alert="true"] { background: #f5d2a4; border-color: #9e4819; color: #7c2d0b; }
+html[data-theme="dark"] .tane-farm-tag[data-alert="true"] { background: #613517; border-color: #d9823c; color: #ffd8a8; }
+.tane-farm-weather { padding: .24rem .62rem; border-radius: .4rem; background: var(--fm-slot); border: 1.5px solid var(--fm-wood-mid); font-size: .76rem; font-weight: 700; color: var(--fm-ink); }
+
+.tane-farm-tabs { display: flex; flex-wrap: wrap; gap: .45rem; }
+.tane-farm-tab {
+  padding: .42rem .9rem;
+  border-radius: .5rem;
+  border: 2px solid var(--fm-wood-dark);
+  background: var(--fm-slot);
+  color: var(--fm-ink);
+  font: 700 .8rem/1 var(--font-ui);
+  box-shadow: inset 0 2px 0 rgb(255 246 218 / .45), 0 2px 0 rgb(62 33 13 / .2);
+  cursor: pointer;
+  transition: transform 100ms, background-color 140ms;
+}
+.tane-farm-tab:hover { background: var(--fm-parch-top); }
+.tane-farm-tab[aria-pressed="true"] {
+  background: linear-gradient(180deg, #6cb245 0%, #4b872d 100%);
+  color: #fff8e6;
+  box-shadow: inset 0 2px 0 #a3e474, 0 2px 0 rgb(40 20 6 / .28);
+}
+
+.tane-farm-focus-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 1.15rem;
+  padding: .9rem;
+  border-radius: .65rem;
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  box-shadow: inset 0 3px 8px rgb(62 33 13 / .14);
+}
+@media (max-width: 34rem) { .tane-farm-focus-stage { grid-template-columns: 1fr; } }
+.tane-farm-focus-readout { display: grid; gap: .35rem; align-content: center; }
+.tane-farm-sentence { margin: .2rem 0 0; font-size: .92rem; font-weight: 500; line-height: 1.42; color: var(--fm-ink); }
+
+.tane-farm-meter-wrap { display: flex; align-items: center; gap: .45rem; margin-top: .15rem; max-width: 17rem; }
+.tane-farm-meter-icon {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 1.8rem;
+  border-radius: .4rem;
+  background: var(--fm-parch-top);
+  border: 2px solid var(--fm-wood-dark);
+  box-shadow: inset 0 1px 0 var(--fm-wood-hi);
+  flex: none;
+}
+.tane-farm-meter {
+  position: relative;
+  flex: 1;
+  height: 1.05rem;
+  border-radius: .35rem;
+  background: #3d2412;
+  border: 2px solid var(--fm-wood-dark);
+  box-shadow: inset 0 2px 3px rgb(0 0 0 / .45);
+  overflow: hidden;
+  padding: 2px;
+}
+.tane-farm-meter > i {
+  display: block;
+  height: 100%;
+  border-radius: .18rem;
+  background: linear-gradient(180deg, var(--fm-water-hi) 0%, var(--fm-water) 62%, #26648c 100%);
+  box-shadow: inset 0 2px 0 rgb(255 255 255 / .45);
+  transition: width 420ms cubic-bezier(.22, 1, .36, 1);
+}
+.tane-farm-meter > i[data-state="needs_water"] { background: linear-gradient(180deg, #f5b352 0%, var(--fm-dry) 72%, #8e3810 100%); }
+.tane-farm-meter > i[data-state="fine"] { background: linear-gradient(180deg, #86d959 0%, var(--fm-green) 68%, #34631e 100%); }
+
+/* Framed 4:3 pixel-art plot backdrop matching natural aspect ratio (no cropping!) */
+.tane-farm-plot-frame {
+  position: relative;
+  width: 11rem;
+  aspect-ratio: 4 / 3;
+  border-radius: .65rem;
+  overflow: hidden;
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), 0 4px 0 rgb(62 33 13 / .26);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: #a4d08c;
+}
+html[data-theme="dark"] .tane-farm-plot-frame { background: #1d2638; }
+.tane-farm-plot-frame > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center bottom; }
+.tane-farm-plot-pot { position: relative; z-index: 1; width: 7.4rem; height: 7.9rem; filter: drop-shadow(0 6px 8px rgb(20 12 4 / .36)); }
+
+.tane-farm-slots { display: grid; grid-template-columns: repeat(auto-fit, minmax(11.5rem, 1fr)); gap: .65rem; }
+.tane-farm-slot {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  padding: .58rem .75rem;
+  border-radius: .55rem;
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  box-shadow: inset 0 2px 4px rgb(62 33 13 / .14);
+}
+.tane-farm-slot-icon {
+  display: grid;
+  place-items: center;
+  width: 2.1rem;
+  height: 2.1rem;
+  border-radius: .4rem;
+  border: 2px solid var(--fm-wood-dark);
+  color: #fff8e6;
+  flex: none;
+}
+.tane-farm-slot-icon.is-temp { background: linear-gradient(180deg, #e07d3a 0%, #b54e1d 100%); }
+.tane-farm-slot-icon.is-ph { background: linear-gradient(180deg, #64a846 0%, #3f7828 100%); }
+.tane-farm-slot-label { display: block; font-size: .68rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--fm-muted); }
+.tane-farm-slot-val { font-size: .9rem; font-weight: 700; color: var(--fm-ink); font-variant-numeric: tabular-nums; }
+.tane-farm-chart-well { padding: .65rem .75rem .45rem; border-radius: .55rem; background: var(--fm-slot); border: 2px solid var(--fm-wood-mid); box-shadow: inset 0 2px 5px rgb(62 33 13 / .12); }
+
+.tane-farm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  padding: .52rem 1.05rem;
+  border-radius: .5rem;
+  border: 2px solid var(--fm-wood-dark);
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-slot) 100%);
+  color: var(--fm-ink);
+  font: 700 .84rem/1 var(--font-ui);
+  text-decoration: none;
+  box-shadow: inset 0 2px 0 rgb(255 250 232 / .55), inset 0 -2px 0 var(--fm-slot-deep), 0 3px 0 rgb(62 33 13 / .28);
+  cursor: pointer;
+  transition: transform 90ms, filter 120ms;
+}
+.tane-farm-btn:hover { filter: brightness(1.05); }
+.tane-farm-btn:active { transform: translateY(2px); box-shadow: inset 0 1px 0 rgb(255 250 232 / .5), 0 1px 0 rgb(62 33 13 / .28); }
+.tane-farm-btn.is-primary { background: linear-gradient(180deg, #6db547 0%, #4b872d 100%); border-color: #264815; color: #fff9e8; box-shadow: inset 0 2px 0 #a3e474, inset 0 -2px 0 #33611d, 0 3px 0 rgb(34 20 8 / .34); }
+.tane-farm-btn.is-water { background: linear-gradient(180deg, #56aee0 0%, #2f7cb0 100%); border-color: #194261; color: #f4fbff; box-shadow: inset 0 2px 0 #9ee0ff, inset 0 -2px 0 #21577d, 0 3px 0 rgb(22 36 48 / .34); }
+
+.tane-farm-kpi-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .55rem; }
+.tane-farm-kpi-slot {
+  display: grid;
+  justify-items: center;
+  gap: .15rem;
+  padding: .65rem .45rem;
+  border-radius: .55rem;
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  box-shadow: inset 0 2px 4px rgb(62 33 13 / .14);
+  text-align: center;
+}
+.tane-farm-kpi-slot[data-alert="true"] { background: #f5d6ac; border-color: #a84f1d; }
+html[data-theme="dark"] .tane-farm-kpi-slot[data-alert="true"] { background: #593218; border-color: #d9823c; }
+.tane-farm-kpi-val { font-family: var(--font-display, 'Fraunces'), Georgia, serif; font-size: 1.45rem; font-weight: 700; line-height: 1.05; color: var(--fm-ink); font-variant-numeric: tabular-nums; }
+.tane-farm-kpi-label { font-size: .7rem; font-weight: 700; color: var(--fm-muted); }
+
+.tane-farm-quest {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  padding: .56rem .72rem;
+  border-radius: .5rem;
+  background: var(--fm-slot);
+  border: 2px solid var(--fm-wood-mid);
+  color: var(--fm-ink);
+  font: inherit;
+  font-size: .86rem;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgb(62 33 13 / .18);
+  transition: transform 140ms cubic-bezier(.22, 1, .36, 1), background-color 140ms, border-color 140ms;
+}
+.tane-farm-quest:hover { transform: translateX(3px); background: var(--fm-parch-top); border-color: var(--fm-wood-light); }
+.tane-farm-quest-name { display: inline-flex; align-items: center; gap: .5rem; font-weight: 700; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tane-farm-quest-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: .3rem;
+  background: #d9971e;
+  color: #3a1f09;
+  border: 1.5px solid #4b2810;
+  font-size: .75rem;
+  font-weight: 900;
+  flex: none;
+}
+.tane-farm-quest-dot[data-state="needs_water"] { background: #e06b34; color: #fff6e6; }
+
+.tane-farm-sinar-wrap > .tane-card {
+  border-radius: .85rem;
+  background: repeating-linear-gradient(0deg, rgb(120 72 28 / .03) 0 1px, transparent 1px 5px), linear-gradient(180deg, #faeec3 0%, #efd699 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px #d9a441, inset 0 0 0 4px #8c5c19, var(--fm-shadow);
+  transition: transform 120ms, filter 140ms;
+}
+html[data-theme="dark"] .tane-farm-sinar-wrap > .tane-card {
+  background: linear-gradient(180deg, #4b381e 0%, #3a2a15 100%);
+  box-shadow: inset 0 0 0 2px #c28e32, inset 0 0 0 4px #6b4c18, var(--fm-shadow);
+}
+.tane-farm-sinar-wrap > .tane-card:hover { transform: translateY(-2px); filter: brightness(1.03); }
+
+.tane-farm-section-sign {
+  display: inline-flex;
+  align-items: center;
+  gap: .5rem;
+  margin-bottom: .75rem;
+  padding: .38rem .85rem;
+  border-radius: .5rem;
+  background: linear-gradient(180deg, #6e4523 0%, #4b2e16 100%);
+  border: 2px solid var(--fm-wood-dark);
+  box-shadow: inset 0 2px 0 #9e6b3d, 0 3px 0 rgb(30 16 6 / .32);
+  color: #fff6de;
+}
+.tane-farm-section-sign h2 { margin: 0; font-family: var(--font-display, 'Fraunces'), Georgia, serif; font-size: 1rem; font-weight: 700; text-shadow: 0 1px 0 #3f200b; }
+.tane-farm-section-sign span { font-size: .76rem; font-weight: 700; padding: .1rem .45rem; border-radius: .3rem; background: rgb(42 20 6 / .32); color: #fcebc4; }
+
+.tane-farm-crate {
+  display: grid;
+  gap: .55rem;
+  padding: .6rem;
+  border-radius: .7rem;
+  border: 2.5px solid var(--fm-wood-dark);
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), 0 4px 0 rgb(62 33 13 / .24);
+  color: var(--fm-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 150ms cubic-bezier(.22, 1, .36, 1), box-shadow 150ms, filter 150ms;
+}
+.tane-farm-crate:hover { transform: translateY(-3px); box-shadow: inset 0 0 0 2px var(--fm-wood-hi), 0 7px 0 rgb(62 33 13 / .24); filter: brightness(1.03); }
+.tane-farm-crate:active { transform: translateY(1px); box-shadow: inset 0 0 0 2px var(--fm-wood-light), 0 2px 0 rgb(62 33 13 / .24); }
+.tane-farm-crate[data-state="needs_water"] { border-color: #823510; box-shadow: inset 0 0 0 2px #e09148, 0 4px 0 rgb(100 38 12 / .28); }
+.tane-farm-crate-stage {
+  display: grid;
+  place-items: center;
+  border-radius: .45rem;
+  padding: .35rem 0 0;
+  background: linear-gradient(180deg, rgb(186 226 160 / .55) 0%, rgb(228 214 176 / .55) 70%, rgb(168 124 78 / .36) 100%);
+  border: 2px solid var(--fm-wood-mid);
+  box-shadow: inset 0 2px 5px rgb(62 33 13 / .14);
+}
+html[data-theme="dark"] .tane-farm-crate-stage {
+  background: linear-gradient(180deg, rgb(42 56 82 / .55) 0%, rgb(58 42 28 / .55) 72%, rgb(42 28 16 / .65) 100%);
+}
+.tane-farm-crate-meta { display: grid; gap: .3rem; padding: 0 .2rem .1rem; }
+.tane-farm-crate-name { font-weight: 700; font-size: .92rem; color: var(--fm-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tane-farm-crate-bar { height: .45rem; border-radius: .25rem; background: #3d2412; border: 1.5px solid var(--fm-wood-dark); overflow: hidden; padding: 1px; }
+.tane-farm-crate-bar > i { display: block; height: 100%; border-radius: .12rem; background: linear-gradient(180deg, var(--fm-water-hi) 0%, var(--fm-water) 100%); }
+.tane-farm-crate-bar > i[data-state="needs_water"] { background: linear-gradient(180deg, #f5b352 0%, var(--fm-dry) 100%); }
+.tane-farm-crate-bar > i[data-state="fine"] { background: linear-gradient(180deg, var(--fm-green-hi) 0%, var(--fm-green) 100%); }
+
+.tane-farm-links { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: .85rem; }
+.tane-farm-link-card {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  padding: .85rem 1rem;
+  border-radius: .7rem;
+  background: linear-gradient(180deg, var(--fm-parch-top) 0%, var(--fm-parch-bot) 100%);
+  border: 2.5px solid var(--fm-wood-dark);
+  box-shadow: inset 0 0 0 2px var(--fm-wood-light), 0 4px 0 rgb(62 33 13 / .22);
+  color: var(--fm-ink);
+  text-decoration: none;
+  transition: transform 130ms, filter 130ms;
+}
+.tane-farm-link-card:hover { transform: translateY(-2px); filter: brightness(1.03); }
+.tane-farm-link-icon { display: grid; place-items: center; width: 2.35rem; height: 2.35rem; border-radius: .45rem; border: 2px solid var(--fm-wood-dark); color: #fff8e6; flex: none; }
+.tane-farm-link-icon.is-water { background: linear-gradient(180deg, #56aee0 0%, #2f7cb0 100%); }
+.tane-farm-link-icon.is-gold { background: linear-gradient(180deg, #e3a736 0%, #b57914 100%); }
+
+@media (prefers-reduced-motion: reduce) {
+  .tane-farm-meter > i, .tane-farm-crate, .tane-farm-btn, .tane-farm-quest, .tane-farm-link-card { transition: none; }
+}
+html[data-still="true"] :is(.tane-farm-meter > i, .tane-farm-crate, .tane-farm-btn, .tane-farm-quest, .tane-farm-link-card) { transition: none; }
+html[data-still="true"] .tane-farm-stars { animation: none; }
