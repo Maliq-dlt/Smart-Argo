@@ -3,29 +3,38 @@ package id.smartagro.app
 import android.app.UiModeManager
 import android.content.Context
 import android.os.Build
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,15 +52,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -78,40 +82,28 @@ object Appearance {
     internal var capture: (suspend () -> ImageBitmap)? = null
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
-    /** Akun › Tampilan › "Kabar di sekitar kamera": the island (Island.kt) on or off. */
+    /** Akun › Tampilan › "Kabar pot aktif di bilah atas": native ongoing notification / HyperIsland on or off. */
     var island by mutableStateOf(true)
         private set
 
     fun setIsland(context: Context, on: Boolean) {
         island = on
         prefs(context).edit().putBoolean("island", on).apply()
+        if (!on) LiveIslandNotifications.cancel(context)
     }
 
-    var alignCamera by mutableStateOf(true)
-        private set
-    var cameraOffset by mutableIntStateOf(0)
-        private set
-
-    fun setCameraAlignment(context: Context, align: Boolean, offset: Int) {
-        alignCamera = align
-        cameraOffset = offset.coerceIn(-6, 6)
-        prefs(context).edit().putBoolean("alignCamera", align).putInt("cameraOffset", cameraOffset).apply()
-    }
-
-    /** The capsule's own size around the camera, in 2 dp steps of height (−3…3), as island apps let you tune it. */
-    var islandSize by mutableIntStateOf(0)
+    /** Whether the first-entry notification confirmation sheet has already been answered. */
+    var islandPromptAnswered by mutableStateOf(false)
         private set
 
-    fun setIslandSize(context: Context, step: Int) {
-        islandSize = step.coerceIn(-3, 3)
-        prefs(context).edit().putInt("islandSize", islandSize).apply()
+    fun markIslandPromptAnswered(context: Context, answered: Boolean = true) {
+        islandPromptAnswered = answered
+        prefs(context).edit().putBoolean("islandPromptAnswered", answered).apply()
     }
 
     fun load(context: Context) {
-        islandSize = prefs(context).getInt("islandSize", 0).coerceIn(-3, 3)
-        alignCamera = prefs(context).getBoolean("alignCamera", true)
-        cameraOffset = prefs(context).getInt("cameraOffset", 0).coerceIn(-6, 6)
         island = prefs(context).getBoolean("island", true)
+        islandPromptAnswered = prefs(context).getBoolean("islandPromptAnswered", false)
         choice = prefs(context).getInt("choice", 0).coerceIn(0, 2)
         syncSystemNightMode(context, choice)
     }
@@ -201,71 +193,154 @@ object Appearance {
     }
 }
 
-/** Tampilan: three small screens (follow the phone, light, dark) to pick from, like Settings › Display & Brightness. */
 @Composable internal fun AppearancePicker() {
     val p = palette
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 14.dp).selectableGroup(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        listOf("Otomatis", "Terang", "Gelap").forEachIndexed { i, label ->
-            val selected = Appearance.choice == i
-            Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp))
-                .selectable(selected, role = Role.RadioButton) { scope.launch { Appearance.choose(context, i) } }
-                .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                ScreenThumb(i, selected)
-                // Three columns cannot reflow, so the label grows only to 130 % (as a tab bar label does).
-                Text(label, Modifier.padding(top = 10.dp), style = T.subhead.copy(fontSize = capped(15, 1.3f), lineHeight = capped(20, 1.3f)),
-                    color = p.ink, maxLines = 1)
-                val still = LocalReducedMotion.current
-                val tick = animateFloatAsState(if (selected) 1f else 0f, if (still) snap() else Motion.element(), label = "Tema dipilih")
-                val fill by animateColorAsState(if (selected) p.tint else Color.Transparent, if (still) snap() else tween(240), label = "radio")
-                Box(Modifier.padding(top = 6.dp).size(22.dp).clip(CircleShape).background(fill)
-                    .border(1.5.dp, if (selected) p.tint else p.tertiary, CircleShape), contentAlignment = Alignment.Center) {
-                    Icon(icon(PhosphorPaths.CheckBold), null, Modifier.size(13.dp).graphicsLayer {
-                        alpha = tick.value
-                        scaleX = .72f + .28f * tick.value
-                        scaleY = scaleX
-                    }, tint = p.onTint)
-                    Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-                        listOf(Color.White.copy(alpha = .28f), Color.Transparent, p.shadow.copy(alpha = .08f)))))
+    val still = LocalReducedMotion.current
+    val phone = isSystemInDarkTheme()
+    val dark = Appearance.dark(phone)
+    var automatic by remember { mutableStateOf(Appearance.choice == 0) }
+    var selected by remember { mutableStateOf(dark) }
+    var position by remember { mutableFloatStateOf(if (dark) 1f else 0f) }
+    var settling by remember { mutableStateOf<Job?>(null) }
+    val haptics = rememberHaptics()
+    fun settle(night: Boolean, follow: Boolean = false) {
+        settling?.cancel()
+        automatic = follow
+        selected = night
+        settling = scope.launch {
+            val target = if (night) 1f else 0f
+            animate(position, target, animationSpec = if (still) Motion.fade(Motion.REDUCED_FADE) else Motion.screen()) { value, _ ->
+                position = value.coerceIn(0f, 1f)
+            }
+            if (!follow) {
+                withFrameNanos { }
+                Appearance.choose(context, if (night) 2 else 1)
+            }
+        }
+    }
+    LaunchedEffect(phone, Appearance.choice) {
+        if (automatic && Appearance.choice == 0) settle(phone, true)
+    }
+    val label = T.subhead.copy(fontSize = capped(15, 1.3f), lineHeight = capped(20, 1.3f))
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp)) {
+        Row(Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(22.dp)).selectableGroup()
+            .pointerInput(still) {
+                var origin = 0f
+                horizontalTouch(start = {
+                    settling?.cancel()
+                    origin = position
+                    automatic = false
+                }, end = { settle(position >= .5f) }) { _, delta ->
+                    // The sun crosses .59 of the width, so it stays under the finger that carries it.
+                    val x = (origin + delta.x / (size.width * .59f)).coerceIn(0f, 1f)
+                    val night = x >= .5f
+                    if (night != selected) haptics.tick()
+                    selected = night
+                    position = x
                 }
+            }.drawWithCache {
+                val w = size.width
+                val h = size.height
+                fun hill(left: Float, a: Float, b: Float, right: Float) = Path().apply {
+                    moveTo(0f, h * left)
+                    cubicTo(w * .34f, h * a, w * .64f, h * b, w, h * right)
+                    lineTo(w, h); lineTo(0f, h)
+                    close()
+                }
+                val ridge = hill(.74f, .5f, .74f, .5f)
+                val far = hill(.9f, .88f, .46f, .64f)
+                val near = hill(.66f, .56f, 1.02f, .9f)
+                // Each sky runs from its own colour to a pale horizon, so the light seems to come from behind the hills.
+                fun sky(top: Color, horizon: Color) = Brush.verticalGradient(listOf(top, horizon), endY = h * .86f)
+                val day = sky(lerp(Sky.Day.bottom, Color.White, .34f), lerp(LightPalette.canvas, Sky.Dawn.light, .5f))
+                val dusk = sky(Sky.Dusk.top, lerp(Sky.Dusk.bottom, Sky.Dusk.light, .45f))
+                val night = sky(Sky.Night.top, lerp(Sky.Night.bottom, Sky.Night.light, .12f))
+                val stars = floatArrayOf(.09f, .28f, .38f, .13f, .47f, .34f, .63f, .22f, .77f, .12f, .92f, .31f)
+                val body = h * .115f
+                val glow = h * .62f
+                val sunlight = Brush.radialGradient(0f to Sky.Day.light.copy(alpha = .9f), .3f to lerp(Sky.Day.light, LightPalette.sun, .25f).copy(alpha = .34f),
+                    1f to Color.Transparent, center = Offset.Zero, radius = glow)
+                val moonlight = Brush.radialGradient(listOf(Sky.Night.light.copy(alpha = .4f), Color.Transparent), Offset.Zero, glow * .8f)
+                val moon = Path.combine(PathOperation.Difference, Path().apply {
+                    addOval(Rect(Offset.Zero, h * .115f))
+                }, Path().apply { addOval(Rect(Offset(h * .055f, -h * .038f), h * .1f)) })
+                // Shoots along the near hill: where each stands across, how high the ground is there, and how tall it is.
+                val shoots = floatArrayOf(.1f, .655f, .13f, .24f, .68f, .1f, .56f, .85f, .12f, .86f, .93f, .14f)
+                val stem = Stroke(1.6.dp.toPx(), cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                val blade = Path()
+                fun DrawScope.land(t: Float) {
+                    drawRect(if (t <= .5f) day else dusk)
+                    drawRect(if (t <= .5f) dusk else night, alpha = if (t <= .5f) 2 * t else 2 * t - 1)
+                    val shine = (3 * t - 2).coerceIn(0f, 1f)
+                    if (shine > 0f) for (i in stars.indices step 2) {
+                        drawCircle(Sky.Day.light, (if (i % 4 == 0) 1.2f else .8f) * density,
+                            Offset(w * stars[i], h * stars[i + 1]), alpha = shine)
+                    }
+                    translate(w * (.22f + .59f * t), h * (.27f + .62f * t * t)) {
+                        drawCircle(sunlight, glow, Offset.Zero, alpha = 1f - .5f * t)
+                        drawCircle(lerp(Sky.Day.light, Sky.Dusk.light, t), body, Offset.Zero)
+                    }
+                    val v = 1f - t
+                    translate(w * (.23f - .11f * v), h * (.27f + .65f * v * v)) {
+                        drawCircle(moonlight, glow * .8f, Offset.Zero, alpha = t)
+                        drawPath(moon, Sky.Day.light)
+                    }
+                    // Nearer ground is deeper in colour; the farthest ridge is half lost in the haze of the sky.
+                    val haze = lerp(LightPalette.canvas, Sky.Night.bottom, t)
+                    val green = lerp(LightPalette.leaf2, lerp(Sky.Moss.top, Sky.Night.bottom, .35f), t)
+                    val ground = lerp(LightPalette.leaf, lerp(Sky.Moss.top, Sky.Night.top, .4f), t)
+                    drawPath(ridge, lerp(green, haze, .62f))
+                    drawPath(far, lerp(green, haze, .3f))
+                    drawPath(near, ground)
+                    for (i in shoots.indices step 3) {
+                        val x = w * shoots[i]
+                        val y = h * shoots[i + 1]
+                        val tall = h * shoots[i + 2]
+                        val leaf = lerp(LightPalette.leaf2, lerp(DarkPalette.leaf, Sky.Night.bottom, .35f), t)
+                        drawLine(leaf, Offset(x, y + 2 * density), Offset(x, y - tall * .5f), stem.width, stem.cap)
+                        for (side in -1..1 step 2) {
+                            blade.rewind()
+                            blade.moveTo(x, y - tall * .45f)
+                            blade.quadraticTo(x + side * tall * .62f, y - tall * .42f, x + side * tall * .62f, y - tall)
+                            blade.quadraticTo(x + side * tall * .08f, y - tall * .98f, x, y - tall * .45f)
+                            drawPath(blade, leaf)
+                        }
+                    }
+                }
+                if (still) {
+                    val darkScene = obtainGraphicsLayer()
+                    darkScene.record { land(1f) }
+                    onDrawBehind {
+                        land(0f)
+                        darkScene.alpha = position
+                        drawLayer(darkScene)
+                    }
+                } else onDrawBehind { land(position) }
+            }) {
+            for (i in 0..1) {
+                val night = i == 1
+                Spacer(Modifier.weight(1f).fillMaxHeight().selectable(selected == night, role = Role.RadioButton) {
+                    if (selected != night) haptics.tick()
+                    settle(night)
+                }.semantics { contentDescription = if (night) "Gelap" else "Terang" })
             }
         }
-    }
-}
-
-/** A tiny Hari ini in [kind]'s colors: half light and half dark for "Otomatis". */
-@Composable private fun ScreenThumb(kind: Int, selected: Boolean) {
-    val p = palette
-    val ring by animateColorAsState(if (selected) p.tint else p.separator, tween(240), label = "ring")
-    Canvas(Modifier.size(width = 60.dp, height = 100.dp)) {
-        val corner = CornerRadius(12.dp.toPx())
-        when (kind) {
-            1 -> miniScreen(LightPalette, corner)
-            2 -> miniScreen(DarkPalette, corner)
-            else -> {
-                miniScreen(LightPalette, corner)
-                clipPath(Path().apply {
-                    moveTo(size.width * .62f, 0f); lineTo(size.width, 0f); lineTo(size.width, size.height)
-                    lineTo(size.width * .38f, size.height); close()
-                }) { miniScreen(DarkPalette, corner) }
-            }
+        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp).clearAndSetSemantics { }, horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Terang", Modifier.clickable { settle(false) }, style = label, color = if (!selected) p.ink else p.secondary)
+            Text("Gelap", Modifier.clickable { settle(true) }, style = label, color = if (selected) p.ink else p.secondary)
         }
-        drawRoundRect(ring, cornerRadius = corner, style = Stroke((if (selected) 2.5.dp else 1.dp).toPx()))
+        Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).toggleable(automatic, role = Role.Switch) { follow ->
+            haptics.tick()
+            if (follow) {
+                settling?.cancel()
+                automatic = true
+                settling = scope.launch { Appearance.choose(context, 0) }
+            } else settle(selected)
+        }, verticalAlignment = Alignment.CenterVertically) {
+            Text("Ikuti HP", Modifier.weight(1f), style = label, color = p.ink)
+            AgroSwitch(automatic)
+        }
     }
-}
-
-private fun DrawScope.miniScreen(c: Palette, corner: CornerRadius) {
-    val u = size.width / 60f
-    fun bar(x: Float, y: Float, w: Float, h: Float, color: Color) =
-        drawRoundRect(color, Offset(x * u, y * u), Size(w * u, h * u), CornerRadius(h * u / 2))
-    drawRoundRect(c.canvas, cornerRadius = corner)
-    bar(7f, 12f, 26f, 5f, c.ink)
-    drawRoundRect(c.cell, Offset(5f * u, 24f * u), Size(50f * u, 34f * u), CornerRadius(7f * u))
-    bar(11f, 30f, 17f, 7f, c.tint)
-    bar(11f, 42f, 34f, 3.5f, c.secondary.copy(alpha = .55f))
-    bar(11f, 49f, 24f, 3.5f, c.secondary.copy(alpha = .55f))
-    drawRoundRect(c.cell, Offset(5f * u, 62f * u), Size(50f * u, 26f * u), CornerRadius(7f * u))
-    bar(11f, 69f, 30f, 3.5f, c.secondary.copy(alpha = .55f))
-    bar(11f, 77f, 20f, 3.5f, c.secondary.copy(alpha = .55f))
 }

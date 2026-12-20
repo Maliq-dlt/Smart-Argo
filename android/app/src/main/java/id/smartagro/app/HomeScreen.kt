@@ -246,7 +246,7 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
             }
             key(pot.id) {
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)
-                    .size(plantWidth).moisturePool(pot.moisture, watering))
+                    .size(plantWidth).moisturePool(pot.moisture, watering).floatingLeaf(pot.moisture, watering))
             }
             val plant = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).width(plantWidth).height(plantWidth * 1.18f)
                 .nagiInterest("pot-${pot.id}")
@@ -265,10 +265,10 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
             }
         }
         trace?.let { DayBars(it, toneOf(pot), Modifier.padding(horizontal = 20.dp).padding(top = 14.dp)) }
-        if (largeText()) Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 6.dp, bottom = 10.dp)) {
+        if (largeText()) Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(top = 6.dp, bottom = 16.dp)) {
             Text(measured, style = T.footnote, color = p.secondary)
-            Row(Modifier.padding(top = 6.dp), content = action)
-        } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 20.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
+            Row(Modifier.align(Alignment.End).padding(top = 12.dp), content = action)
+        } else Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 20.dp).padding(top = 12.dp, bottom = 16.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Text(measured, Modifier.weight(1f), style = T.footnote, color = p.secondary)
             action()
@@ -276,13 +276,13 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     }
 }
 
-/** One reading in a capsule: the sensor's glyph in its color, then the value. */
+/** One reading in a capsule: the sensor's glyph in its color, then the rolling value. */
 @Composable private fun ReadingChip(glyph: String, text: String, color: Color, label: String) {
     val p = palette
     Row(Modifier.clip(CircleShape).background(p.fill).padding(start = 10.dp, end = 12.dp, top = 6.dp, bottom = 6.dp)
         .clearAndSetSemantics { contentDescription = "$label $text" }, verticalAlignment = Alignment.CenterVertically) {
         Icon(icon(glyph), null, Modifier.size(15.dp), tint = color)
-        Text(text, Modifier.padding(start = 6.dp), style = T.subhead, color = p.ink)
+        RollingText(text, T.subhead, p.ink, Modifier.padding(start = 6.dp))
     }
 }
 
@@ -364,26 +364,31 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     val p = palette
     val still = LocalReducedMotion.current
     val grow = remember { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(Unit) { grow.animateTo(1f, tween(600, easing = Motion.Emphasized)) }
+    LaunchedEffect(still) { if (still) grow.snapTo(1f) else grow.animateTo(1f, tween(600, easing = Motion.Emphasized)) }
     val values = trace.values
+    val chart = rememberChartMorph(remember(values, tone) {
+        Array(values.size + 1) { i -> ChartMark(values.getOrNull(i)?.toDouble() ?: Double.NaN, ink = tone) }
+    })
     val known = values.filterNotNull()
     val label = if (trace.fullDay) "24 jam" else "Sejak ${hhmm(trace.from)}"
     val spoken = "Kelembapan ${label.lowercase()}: terendah ${known.min().roundToInt()}%, tertinggi ${known.max().roundToInt()}%"
     Row(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = spoken }, verticalAlignment = Alignment.Bottom) {
         Canvas(Modifier.weight(1f).height(34.dp)) {
-            val n = values.size
-            val gap = 3.dp.toPx()
+            val t = chart.progress.value
+            val n = chart.count
+            val gap = minOf(3.dp.toPx(), size.width / (2 * n))
             val bar = ((size.width - gap * (n - 1)) / n).coerceAtMost(9.dp.toPx())
             val step = if (n > 1) (size.width - bar) / (n - 1) else 0f
-            values.forEachIndexed { i, v ->
+            for (i in 0 until n) {
                 val x = i * step
                 // Left to right: each bar starts a little after the one before it and takes a fifth of the time to grow.
                 val f = ((grow.value * (n + 4) - i) / 4f).coerceIn(0f, 1f)
-                if (v == null) drawCircle(p.separator, 1.5.dp.toPx(), Offset(x + bar / 2, size.height - 1.5.dp.toPx()))
-                else {
-                    val h = (v / 100.0).toFloat().coerceIn(.08f, 1f) * size.height * f
-                    drawRoundRect(if (i == n - 1) tone else tone.copy(alpha = .38f), Offset(x, size.height - h), Size(bar, h),
-                        CornerRadius(bar / 2))
+                val alpha = chart.alpha(i, t)
+                if (alpha < 1f) drawCircle(p.separator, 1.5.dp.toPx(), Offset(x + bar / 2, size.height - 1.5.dp.toPx()), alpha = 1f - alpha)
+                if (alpha > 0f) {
+                    val h = (chart.mean(i, t) / 100.0).toFloat().coerceIn(.08f, 1f) * size.height * f
+                    drawRoundRect(chart.ink(i, t), Offset(x, size.height - h), Size(bar, h),
+                        CornerRadius(bar / 2), alpha = alpha * if (i == n - 1) 1f else .38f)
                 }
             }
         }

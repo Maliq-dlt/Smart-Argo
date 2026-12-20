@@ -23,9 +23,11 @@ class ActivityChoicesTest {
         val model = ViewModelProvider(compose.activity)[AgroViewModel::class.java]
         val target = compose.runOnIdle { model.state.units.last { it.id != model.state.selectedUnit?.id } }
         val choice = hasAnyAncestor(isPopup())
-        compose.onNodeWithText(compose.runOnIdle { model.state.selectedUnit!!.name }).performClick()
-        compose.onNode(hasScrollToNodeAction() and choice).performScrollToNode(hasText(target.name))
-        compose.onNode(choice and hasText(target.name)).performSemanticsAction(SemanticsActions.OnClick)
+        val tab = SemanticsMatcher.expectValue(SemanticsProperties.Role, androidx.compose.ui.semantics.Role.Tab) and hasText(target.name)
+        compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange))
+            .performScrollToNode(tab)
+        compose.onNode(tab).performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(tab).assertIsSelected()
         compose.runOnIdle { assertEquals(target.id, model.state.selectedUnit?.id) }
         compose.onNodeWithContentDescription("Filter sensor").performClick()
         compose.onNode(choice and hasText("Suhu tanah")).performClick()

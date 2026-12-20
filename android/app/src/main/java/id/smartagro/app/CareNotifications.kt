@@ -99,25 +99,32 @@ internal fun noticesFor(
     return current.values.filter { it.key !in previous } to (current.keys + retained)
 }
 
-/** Checks the garden once an hour while the owner keeps phone notifications on. */
+/** Checks the garden in the background while phone notifications, the widget or the pot news in the status bar need it. */
 class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
         val context = applicationContext
-        if (!CareNotifications.enabled(context) && !CareWidget.active(context)) return Result.success()
+        val news = LiveIslandNotifications.watching(context)
+        if (!CareNotifications.enabled(context) && !CareWidget.active(context) && !news) {
+            if (LiveIslandNotifications.WORK in tags) WorkManager.getInstance(context).cancelUniqueWork(LiveIslandNotifications.WORK)
+            return Result.success()
+        }
         val config = BackendConfig(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY, allowEmulatorHost = BuildConfig.DEBUG)
         val api = AgroApi(config, SessionStore(context, config.url))
         try {
-            if (!api.resume()) return Result.success()  // signed out: nothing to watch
+            if (!api.resume()) {  // signed out: nothing to watch
+                if (news) LiveIslandNotifications.cancel(context)
+                return Result.success()
+            }
             val kinds = api.rpc("my_alert_preferences").optJSONArray("kinds")
                 ?.let { list -> (0 until list.length()).map(list::getString).toSet() }.orEmpty()
             val overview = api.rpc("my_overview")
-            val heat = if ("soil_hot" in kinds && CareNotifications.enabled(context)) fetchOptional {
+            val heat = if (news || "soil_hot" in kinds && CareNotifications.enabled(context)) fetchOptional {
                 val snapshot = api.rpc("my_unit_overview")
                 snapshot to parseOverviews(snapshot)
             }.getOrNull() else null
             synchronized(SessionStore.lock) {
                 val account = api.session!!.email
-                if (SessionStore(context, config.url).read()?.refreshToken != api.session?.refreshToken || !CareNotifications.enabled(context) && !CareWidget.active(context)) return Result.success()
+                if (SessionStore(context, config.url).read()?.refreshToken != api.session?.refreshToken || !CareNotifications.enabled(context) && !CareWidget.active(context) && !news) return Result.success()
                 parseCarePlants(overview)
                 val cache = OverviewCache(java.io.File(context.filesDir, "care-cache"))
                 val key = config.url + ":" + account
@@ -126,6 +133,7 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 heat?.let { previous.put("readings", it.first) }
                 cache.save(key, previous.toString(), cache.load(key)?.at ?: java.time.Instant.now())
                 CareWidget.refresh(context)
+                if (news) LiveIslandNotifications.refresh(context, previous)
                 if (CareNotifications.enabled(context)) {
                     CareNotifications.notifyChanges(context, overview, kinds, heat?.second)
                     CareNotifications.markChecked(context)
@@ -134,6 +142,11 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
+            // Offline the last reading keeps ageing, so the status bar must say how old it is.
+            if (news) SessionStore(context, config.url).read()?.let { session ->
+                OverviewCache(java.io.File(context.filesDir, "care-cache")).load(config.url + ":" + session.email)
+                    ?.let { LiveIslandNotifications.refresh(context, JSONObject(it.json)) }
+            }
             val transient = error is java.io.IOException || error is ApiFailure && (error.status in setOf(408, 429) || error.status in 500..599)
             return if (transient && runAttemptCount < 3) Result.retry() else Result.failure()
         }
@@ -190,7 +203,10 @@ internal object CareNotifications {
         val wasEnabled = enabled(context)
         prefs(context).edit { putBoolean("enabled", on); if (!on) { remove("seen"); remove("checked_at") } }
         if (!on) {
-            context.getSystemService(NotificationManager::class.java).cancelAll()
+            // The pot news in the status bar has its own switch.
+            context.getSystemService(NotificationManager::class.java).run {
+                activeNotifications.filter { it.id != LiveIslandNotifications.NOTIFICATION_ID }.forEach { cancel(it.tag, it.id) }
+            }
             if (wasEnabled) {
                 val work = WorkManager.getInstance(context)
                 work.cancelUniqueWork(WORK)

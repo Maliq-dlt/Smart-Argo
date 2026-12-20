@@ -130,13 +130,7 @@ class AgroViewModel @JvmOverloads internal constructor(
         if (state.email.isBlank() || state.demo) return
         val cached = overviewCache.load(config.url + ":" + state.email) ?: return
         runCatching {
-            val data = JSONObject(cached.json)
-            val owned = parseOwnedUnitsWorkspace(data.getJSONObject("units"))
-            state = state.copy(products = parseProducts(data.getJSONObject("products")), units = owned.active,
-                archivedUnits = owned.archived, devices = owned.devices, overviews = parseOverviews(data.getJSONObject("readings")),
-                garden = data.optJSONObject("garden")?.let(::parseGarden), carePlants = data.optJSONObject("care")?.let(::parseCarePlants).orEmpty(),
-                deviceIssues = data.optJSONObject("care")?.let(::parseDeviceIssues).orEmpty(),
-                cachedAt = cached.at, catalogLoaded = true)
+            state = state.withCached(JSONObject(cached.json)).copy(cachedAt = cached.at, catalogLoaded = true)
         }
     }
     private val prefs get() = getApplication<Application>().getSharedPreferences("smart-agro", 0)

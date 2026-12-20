@@ -9,9 +9,12 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.*
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
@@ -29,6 +32,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -90,21 +94,32 @@ val LocalNavScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
 
 // ---------------------------------------------------------------- Rolling digits
 
-/** Text whose changed characters roll up or down, like SwiftUI's numericText content transition. */
+/** Text whose changed characters roll up or down inside a clipped slot with tabular spacing (Runmo × Animate Digits). */
 @Composable fun RollingText(text: String, style: TextStyle, color: Color, modifier: Modifier = Modifier) {
+    val tabular = remember(style) { style.copy(fontFeatureSettings = "tnum") }
     if (LocalReducedMotion.current) {
-        Text(text, modifier, style = style, color = color, maxLines = 1, softWrap = false)
+        Text(text, modifier, style = tabular, color = color, maxLines = 1, softWrap = false)
         return
     }
     Row(modifier.semantics(mergeDescendants = true) { }) {
         text.forEachIndexed { index, char ->
             // Keep units in the same slot when a reading crosses a power of ten.
             key(text.lastIndex - index) {
-                AnimatedContent(char, transitionSpec = {
-                    val up = targetState > initialState
-                    (slideInVertically(Springs.smooth()) { if (up) it / 2 else -it / 2 } + fadeIn(tween(220))) togetherWith
-                        (slideOutVertically(Springs.smooth()) { if (up) -it / 2 else it / 2 } + fadeOut(tween(220)))
-                }, label = "Digit") { Text(it.toString(), style = style, color = color) }
+                AnimatedContent(
+                    targetState = char,
+                    modifier = Modifier.clipToBounds(),
+                    transitionSpec = {
+                        val up = targetState > initialState
+                        val enter = slideInVertically(Motion.element()) { if (up) (it * .65f).toInt() else -(it * .65f).toInt() } +
+                            fadeIn(tween(220, easing = Motion.Emphasized)) +
+                            scaleIn(Motion.element(), initialScale = .94f)
+                        val exit = slideOutVertically(Motion.element()) { if (up) -(it * .65f).toInt() else (it * .65f).toInt() } +
+                            fadeOut(tween(140, easing = Motion.Emphasized)) +
+                            scaleOut(Motion.element(), targetScale = .94f)
+                        (enter togetherWith exit).using(SizeTransform(clip = true))
+                    },
+                    label = "Digit",
+                ) { Text(it.toString(), style = tabular, color = color, maxLines = 1, softWrap = false) }
             }
         }
     }
@@ -134,6 +149,37 @@ internal fun skyFor(hour: Int, condition: String?, outdoor: Boolean): Sky = when
     else -> Sky.Day
 }
 
+internal val daySun = Color(0xFFFFF4C2)
+internal val lowSun = Color(0xFFFFD2A6)
+internal val nightMoon = Color(0xFFF3EFD9)
+
+internal data class PlotSky(val top: Color, val bottom: Color, val daylight: Float)
+
+internal fun plotSky(minute: Int): PlotSky {
+    val m = Math.floorMod(minute, 1440)
+    fun mix(a: Sky, b: Sky, start: Int, end: Int, daylight: Float): PlotSky {
+        // Short eased shoulders keep even the steepest dawn channel within three steps per minute.
+        val x = (m - start).toFloat() / (end - start)
+        val t = when {
+            x < .15f -> x * x / .3f
+            x > .85f -> .85f - (1f - x) * (1f - x) / .3f
+            else -> x - .075f
+        } / .85f
+        fun shade(a: Color, b: Color) = Color(a.red + (b.red - a.red) * t, a.green + (b.green - a.green) * t,
+            a.blue + (b.blue - a.blue) * t)
+        return PlotSky(shade(a.top, b.top), shade(a.bottom, b.bottom), daylight)
+    }
+    val sun = ((minOf(m - 345, 1095 - m) + 45) / 90f).coerceIn(0f, 1f)
+    return when (m) {
+        in 270..344 -> mix(Sky.Night, Sky.Dawn, 270, 345, sun)
+        in 345..419 -> mix(Sky.Dawn, Sky.Day, 345, 420, sun)
+        in 420..989 -> PlotSky(Sky.Day.top, Sky.Day.bottom, 1f)
+        in 990..1094 -> mix(Sky.Day, Sky.Dusk, 990, 1095, sun)
+        in 1095..1169 -> mix(Sky.Dusk, Sky.Night, 1095, 1170, sun)
+        else -> PlotSky(Sky.Night.top, Sky.Night.bottom, 0f)
+    }
+}
+
 /**
  * A quiet, living backdrop. The only motion is clouds drifting across in about two minutes; nothing blinks, pulses or
  * falls (the owner's rule against motion sickness, and HIG motion: purposeful, never distracting). With animations
@@ -148,7 +194,7 @@ internal fun skyFor(hour: Int, condition: String?, outdoor: Boolean): Sky = when
         drawRect(Brush.verticalGradient(listOf(sky.top, sky.bottom)))
         when (sky) {
             Sky.Night -> { stars(); moon() }
-            Sky.Day, Sky.Dawn, Sky.Dusk -> sun(if (sky == Sky.Day) Color(0xFFFFF4C2) else Color(0xFFFFD2A6))
+            Sky.Day, Sky.Dawn, Sky.Dusk -> sun(if (sky == Sky.Day) daySun else lowSun)
             Sky.Moss -> glow()
             else -> Unit
         }
@@ -178,8 +224,8 @@ private fun DrawScope.sun(color: Color) {
 private fun DrawScope.moon() {
     val c = Offset(size.width * .8f, size.height * .22f)
     val r = size.minDimension * .07f
-    drawCircle(Color(0xFFF3EFD9).copy(alpha = .22f), r * 2.6f, c)
-    drawCircle(Color(0xFFF3EFD9), r, c)
+    drawCircle(Brush.radialGradient(listOf(nightMoon.copy(alpha = .34f), Color.Transparent), c, r * 3.4f), r * 3.4f, c)
+    drawCircle(nightMoon, r, c)
 }
 private fun DrawScope.stars() {
     for (i in 0 until 26) {
@@ -193,16 +239,21 @@ private fun DrawScope.glow() {
     val c = Offset(size.width * .72f, size.height * .28f)
     drawCircle(Brush.radialGradient(listOf(Color(0xFFC3DF95).copy(alpha = .22f), Color.Transparent), c, size.minDimension * .7f), size.minDimension, c)
 }
+private val cloudShape = androidx.compose.ui.graphics.Path()
 private fun DrawScope.clouds(drift: Float, alpha: Float) {
     listOf(Triple(.15f, .2f, 1f), Triple(.62f, .1f, .8f), Triple(.9f, .34f, .65f)).forEachIndexed { i, (x0, y, scale) ->
         val w = size.width * .42f * scale
         val x = ((x0 + drift * (1f + i * .35f)) % 1.4f - .2f) * size.width
         val cy = size.height * y + w * .2f
-        val color = Color.White.copy(alpha = alpha)
-        drawCircle(color, w * .22f, Offset(x, cy))
-        drawCircle(color, w * .3f, Offset(x + w * .25f, cy - w * .1f))
-        drawCircle(color, w * .2f, Offset(x + w * .52f, cy))
-        drawRoundRect(color, Offset(x - w * .02f, cy - w * .02f), androidx.compose.ui.geometry.Size(w * .56f, w * .22f), androidx.compose.ui.geometry.CornerRadius(w * .11f))
+        // One outline: overlapping translucent circles would show every seam.
+        cloudShape.rewind()
+        fun puff(cx: Float, at: Float, r: Float) = cloudShape.addOval(androidx.compose.ui.geometry.Rect(Offset(cx, at), r))
+        puff(x + w * .08f, cy + w * .04f, w * .13f)
+        puff(x + w * .26f, cy - w * .05f, w * .2f)
+        puff(x + w * .46f, cy + w * .02f, w * .14f)
+        cloudShape.addRoundRect(androidx.compose.ui.geometry.RoundRect(x - w * .1f, cy + w * .01f, x + w * .66f, cy + w * .17f,
+            androidx.compose.ui.geometry.CornerRadius(w * .08f)))
+        drawPath(cloudShape, Color.White, alpha = alpha * .8f)
     }
 }
 private fun DrawScope.rain() {

@@ -29,6 +29,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -100,11 +103,11 @@ internal fun sampleWallet(today: LocalDate): Pair<RewardBalance, EnergySummary> 
 /** Hari ini's quiet way in: the balance in a small capsule beside the title; the tab bar stays as it is. */
 @Composable internal fun SinarCapsule(available: Long, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val p = palette
-    Row(modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(50)).background(p.soft)
+    Row(modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(p.soft)
         .clickable(role = Role.Button, onClickLabel = "Buka dompet ${Sinar.NAME}", onClick = onClick)
         .clearAndSetSemantics { contentDescription = "${grouped(available)} ${Sinar.NAME}. Buka dompet" }
         .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon(PhosphorPaths.Sun), null, Modifier.size(16.dp), tint = p.sun)
+        SinarFace(Modifier.zoom("sinar-coin").size(18.dp))
         RollingText(grouped(available), T.footnote.copy(fontWeight = FontWeight.SemiBold), p.onSoft)
     }
 }
@@ -168,6 +171,12 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
     }
     val shown = remember { mutableStateOf<Long?>(null) }
     val flow = remember { Animatable(1f) }
+    val wave = remember(still) { Animatable(1f) }
+    val scope = rememberCoroutineScope()
+    var visible by remember { mutableStateOf(false) }
+    val tilt = rememberTilt(visible, rest = -.18f)
+    val titleWidth = remember { mutableIntStateOf(0) }
+    val balanceSize = remember { mutableStateOf(IntSize.Zero) }
     var drops by remember { mutableIntStateOf(0) }
     LaunchedEffect(target, still) {
         if (target == null) return@LaunchedEffect
@@ -177,7 +186,15 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
         drops = (target - from).coerceAtMost(5).toInt()
         delay(350) // the screen arrives first
         flow.snapTo(0f)
-        launch { delay(TRAVEL_MS.toLong()); shown.value = target; UiSounds.play(context, UiSounds.Cue.Shine) }
+        launch {
+            delay(TRAVEL_MS.toLong())
+            shown.value = target
+            UiSounds.play(context, UiSounds.Cue.Shine)
+            scope.launch {
+                wave.snapTo(0f)
+                wave.animateTo(1f, tween(700, easing = Motion.Emphasized))
+            }
+        }
         flow.animateTo(1f, tween(FLOW_MS, easing = LinearEasing))
     }
     val display = shown.value ?: start
@@ -192,19 +209,18 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
 
     Box(Modifier.fillMaxWidth().onGloballyPositioned { anchors[0] = it }) {
         Panel(Modifier.padding(vertical = 6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(36.dp).clip(CircleShape).background(p.sun.copy(alpha = .16f))
-                    .onGloballyPositioned { if (today == null) anchors[1] = it }, contentAlignment = Alignment.Center) {
-                    Icon(icon(PhosphorPaths.Sun), null, Modifier.size(20.dp), tint = p.sun)
-                }
-                Column(Modifier.padding(start = 10.dp).weight(1f)) {
+            Row(Modifier.fillMaxWidth().onVisibilityChanged(minFractionVisible = 0f) { visible = it }
+                .sinarLight(titleWidth, balanceSize, tilt) { wave.value }, verticalAlignment = Alignment.CenterVertically) {
+                SinarCoin(tilt, Modifier.zoom("sinar-coin").onGloballyPositioned { if (today == null) anchors[1] = it })
+                Column(Modifier.weight(1f).wrapContentWidth(Alignment.Start).onSizeChanged { titleWidth.intValue = it.width }
+                    .padding(start = 10.dp)) {
                     Text(Sinar.NAME, style = T.headline, color = p.ink)
                     Text("${Sinar.SYMBOL} · dari panel surya", style = T.footnote, color = p.secondary)
                 }
                 if (sample) Text("Contoh", Modifier.clip(RoundedCornerShape(50)).background(p.soft).padding(horizontal = 10.dp, vertical = 4.dp),
                     style = T.caption, color = p.onSoft)
             }
-            Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.Bottom) {
+            Row(Modifier.padding(top = 14.dp).onSizeChanged { balanceSize.value = it }, verticalAlignment = Alignment.Bottom) {
                 if (display == null) Text("—", style = big, color = p.ink)
                 else RollingText(grouped(display), big, p.ink, Modifier.onGloballyPositioned { anchors[2] = it }.clearAndSetSemantics {
                     contentDescription = "${grouped(target ?: display)} ${Sinar.NAME} tersedia${if (sample) ", contoh" else ""}"
@@ -328,7 +344,7 @@ internal fun resample(values: List<Long>): FloatArray {
     val line = p.sun
     Canvas(Modifier.padding(top = 8.dp).fillMaxWidth().height(110.dp)
         .clearAndSetSemantics { contentDescription = "Saldo ${series.size} hari: dari ${grouped(values.first())} ke ${grouped(values.last())} ${Sinar.NAME}" }
-        .pointerInput(series) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
+        .nagiScrub().pointerInput(series) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
         .pointerInput(series) { detectHorizontalDragGestures { change, _ -> pick(change.position.x, size.width.toFloat()) } }) {
         val pad = 6.dp.toPx()
         val m = morph.value
@@ -400,7 +416,7 @@ internal fun resample(values: List<Long>): FloatArray {
         val rest = p.sun.copy(alpha = .32f)
         fun pick(x: Float, width: Float) { selected = (x / width * days.size).toInt().coerceIn(0, days.lastIndex) }
         Canvas(Modifier.padding(top = 14.dp).fillMaxWidth().height(120.dp).clearAndSetSemantics { contentDescription = spoken }
-            .pointerInput(days) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
+            .nagiScrub().pointerInput(days) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
             .pointerInput(days) { detectHorizontalDragGestures { change, _ -> pick(change.position.x, size.width.toFloat()) } }) {
             val slot = size.width / days.size
             val width = slot * .56f
@@ -461,7 +477,7 @@ internal fun resample(values: List<Long>): FloatArray {
             val spoken = "Jadwal halving: era ${policy.era + 1} sekarang, 1 ${Sinar.NAME} per ${wh(policy.effectiveWh)}. $nextText"
             fun pick(x: Float, width: Float) { selected = (x / width * eras.size).toInt().coerceIn(0, eras.lastIndex) }
             Canvas(Modifier.padding(top = 14.dp).fillMaxWidth().height(110.dp).clearAndSetSemantics { contentDescription = spoken }
-                .pointerInput(eras) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
+                .nagiScrub().pointerInput(eras) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
                 .pointerInput(eras) { detectHorizontalDragGestures { change, _ -> pick(change.position.x, size.width.toFloat()) } }) {
                 val slot = size.width / eras.size
                 val stroke = 3.dp.toPx()

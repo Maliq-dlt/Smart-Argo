@@ -57,7 +57,7 @@ async function tour(tag) {
   await shot(`${tag}-01-tanaman`);
   await scroll(); await shot(`${tag}-01b-tanaman-bawah`);
   for (let i = 0; i < 3; i++) { adb('shell', 'input', 'swipe', '540', '700', '540', '1800', '400'); await sleep(500); } // back to the top
-  await tap('Kering terkonfirmasi', { scrolls: 10 }); // a dry practice pot, so the action card offers Catat siram
+  await tap('Cabai balkon', { scrolls: 10 }); // a dry practice pot, so the action card offers Catat siram
   await sleep(800);
   await shot(`${tag}-02-detail`);
   await tap('Catat siram'); await shot(`${tag}-02a-siram`);
