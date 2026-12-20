@@ -25,14 +25,32 @@ internal fun WeatherSection(site: GardenSite?, weather: WeatherSnapshot?, busy: 
     val p = palette
     val uri = rememberSafeUriHandler()
     Panel {
-        when {
-            site == null -> Text("Pilih tanaman dengan lokasi kebun untuk melihat cuaca.", style = T.body, color = p.secondary)
-            weather != null -> {
+        LoadingContent(site != null && weather == null && busy, "Memuat prakiraan…", shapes = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    Placeholder(Modifier.size(44.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Placeholder(Modifier.size(90.dp, 26.dp))
+                        Placeholder(Modifier.size(70.dp, 14.dp))
+                    }
+                }
+                Placeholder(Modifier.fillMaxWidth(.85f).height(14.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+                    repeat(4) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Placeholder(Modifier.size(26.dp, 12.dp))
+                            Placeholder(Modifier.size(22.dp))
+                            Placeholder(Modifier.size(32.dp, 14.dp))
+                        }
+                    }
+                }
+                Placeholder(Modifier.fillMaxWidth(.72f).height(14.dp))
+            }
+        }) {
+            if (site == null) Text("Pilih tanaman dengan lokasi kebun untuk melihat cuaca.", style = T.body, color = p.secondary)
+            else if (weather != null) {
                 WeatherValues(weather)
                 weatherNote(weather, site.placement)?.let { Banner(it, Modifier.padding(top = 14.dp)) }
-            }
-            busy -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                ActivityIndicator(); Text("Memuat prakiraan\u2026", style = T.body, color = p.secondary)
             }
         }
         message?.let { Text(it, style = T.subhead, color = p.warn, modifier = Modifier.padding(top = 8.dp)) }

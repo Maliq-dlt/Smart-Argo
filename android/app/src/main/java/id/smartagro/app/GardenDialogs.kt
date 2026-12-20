@@ -192,31 +192,45 @@ internal fun ShareCycleSheet(cycle: GardenPlant, state: AppState, model: AgroVie
 
 @Composable
 internal fun CommunityKnowledgeSheet(speciesId: Int, state: AppState, model: AgroViewModel, dismiss: () -> Unit) {
-    val p = palette
     val data = state.community.takeIf { state.communitySpeciesId == speciesId }
     LaunchedEffect(speciesId, state.demo) {
         if (!state.demo && data == null) model.loadCommunityKnowledge(speciesId)
     }
     AgroSheet("Pengetahuan komunitas", dismiss) {
         Banner("Label komunitas: belum dikurasi · ringkasan rata-rata pola pemilik zona lain.", Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
-        when {
-            state.demo -> Footnote("Pengetahuan komunitas tersedia setelah masuk akun.")
-            data == null && state.busy -> Row(Modifier.padding(20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActivityIndicator(); Text("Memuat data komunitas…", style = T.body, color = p.secondary)
+        LoadingContent(!state.demo && data == null && state.busy, "Memuat data komunitas…", shapes = {
+            Group {
+                repeat(3) {
+                    Box {
+                        // Measure with the same typography and stacked layout as a two-line value.
+                        Cell("", subtitle = "", value = "\n", chevron = false)
+                        Row(Modifier.matchParentSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Placeholder(Modifier.fillMaxWidth(.6f).height(16.dp))
+                                Placeholder(Modifier.fillMaxWidth(.8f).height(13.dp))
+                            }
+                            Placeholder(Modifier.size(72.dp, 36.dp))
+                        }
+                    }
+                }
             }
-            data == null -> {
-                state.communityError?.let { Banner(it, Modifier.padding(horizontal = 16.dp), error = true) }
-                PlainButton("Coba lagi", { model.loadCommunityKnowledge(speciesId) }, enabled = !state.busy)
-            }
-            data.zones.isEmpty() -> Footnote("Belum cukup siklus anonim (minimal 3 pemilik & 5 siklus di zona sama) untuk spesies ini.")
-            else -> Group(footer = "Sumber: ${data.source} (${data.label})") {
-                data.zones.forEach { z ->
-                    Cell(
-                        z.zone.replace('_', ' ').replaceFirstChar { it.uppercase() },
-                        subtitle = "${z.owners} pemilik · ${z.cycles} siklus",
-                        value = "Siram ${z.wateringMedianDays}h\n${z.moistureLow}–${z.moistureHigh}%",
-                        chevron = false,
-                    )
+        }) {
+            when {
+                state.demo -> Footnote("Pengetahuan komunitas tersedia setelah masuk akun.")
+                data == null -> {
+                    state.communityError?.let { Banner(it, Modifier.padding(horizontal = 16.dp), error = true) }
+                    PlainButton("Coba lagi", { model.loadCommunityKnowledge(speciesId) }, enabled = !state.busy)
+                }
+                data.zones.isEmpty() -> Footnote("Belum cukup siklus anonim (minimal 3 pemilik & 5 siklus di zona sama) untuk spesies ini.")
+                else -> Group(footer = "Sumber: ${data.source} (${data.label})") {
+                    data.zones.forEach { z ->
+                        Cell(
+                            z.zone.replace('_', ' ').replaceFirstChar { it.uppercase() },
+                            subtitle = "${z.owners} pemilik · ${z.cycles} siklus",
+                            value = "Siram ${z.wateringMedianDays}h\n${z.moistureLow}–${z.moistureHigh}%",
+                            chevron = false,
+                        )
+                    }
                 }
             }
         }

@@ -1,5 +1,6 @@
 package id.smartagro.app
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.ExitTransition
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -104,7 +106,6 @@ import androidx.compose.ui.draw.drawWithContent
 val LocalBottomClearance = staticCompositionLocalOf { 0.dp }
 /** At large type the list has a shorter viewport instead of scrolling through the mascot. */
 internal val LocalReadingInset = staticCompositionLocalOf { 0.dp }
-internal val LocalIslandVisible = staticCompositionLocalOf { false }
 /** Set by a screen whose top is an image (the plant stage) so the shell draws light status bar icons over it. */
 val LocalStatusOverMedia = staticCompositionLocalOf<MutableState<Boolean>> { mutableStateOf(false) }
 /** The shell's blur source; bars sample the content behind them. Null in tests and previews: bars fall back to a tint. */
@@ -188,25 +189,17 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     Box(modifier.fillMaxWidth()) {
         // No glass while nothing is under the bar: a transparent layer would still blur every frame.
         if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.edgeGlass(haze, p, 24.dp))
-        val island = LocalIslandVisible.current
-        val safe = if (island) Modifier.padding(top = islandSafeTop()) else Modifier.statusBarsPadding()
-        Box(Modifier.fillMaxWidth().then(safe).heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            // Keep the inline title below the capsule, including when the large title scrolls away.
+        Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
             if (progress > .01f) {
-                val titleSpace = if (island) Modifier.padding(horizontal = 100.dp).padding(top = IslandLabelTop)
-                    else Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp)
-                Text(title, titleSpace.graphicsLayer { alpha = progress },
-                    style = if (island) T.headline.copy(fontSize = capped(15), lineHeight = capped(20))
-                        else T.headline.copy(fontSize = capped(17)),
+                Text(title, Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp).graphicsLayer { alpha = progress },
+                    style = T.headline.copy(fontSize = capped(17)),
                     color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // A long back label must never extend underneath the island's touch target.
-                val side = if (island) Modifier.weight(1f) else Modifier
-                Box(side) { if (back != null && onBack != null) BackButton(back, onBack, floating) }
-                Spacer(if (island) Modifier.width(IslandWidth + 4.dp) else Modifier.weight(1f))
+                Box { if (back != null && onBack != null) BackButton(back, onBack, floating) }
+                Spacer(Modifier.weight(1f))
                 CompositionLocalProvider(LocalBarGlass provides floating) {
-                    Row(side, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
+                    Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
                 }
             }
         }
@@ -270,7 +263,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     } }
     val titleIn = ((scroll - .48f) / .52f).coerceIn(0f, 1f)
     val glassIn = (scroll * 2f).coerceAtMost(1f)
-    val top = if (LocalIslandVisible.current) islandSafeTop() else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The list is also what the bar's glass buttons bend (Android 13+), as on iOS 26 where bar buttons are glass.
     val under = rememberShellBackdrop(p.canvas)
     Box(modifier.fillMaxSize().background(p.canvas)) {
@@ -541,7 +534,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val p = palette
     val haptics = rememberHaptics()
     val still = LocalReducedMotion.current
-    val at = animateFloatAsState(selected.toFloat(), if (still) snap() else Motion.liquid(), label = "Segmen")
+    val at = animateFloatAsState(selected.toFloat(), if (still || selected < 0) snap() else Motion.liquid(), label = "Segmen")
     var down by remember { mutableStateOf(false) }
     val hold = animateFloatAsState(if (down && !still) 1f else 0f, Motion.liquid(), label = "Segmen ditahan")
     val glass = { max(hold.value, abs(at.value - selected) * 2f).coerceIn(0f, 1f) }
@@ -557,6 +550,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         } }
         .padding(3.dp)) {
     Row(Modifier.fillMaxWidth().backdropSource(labels).drawBehind {
+        if (selected < 0) return@drawBehind
         val w = size.width / options.size
         val x = w * at.value.coerceIn(0f, last)
         drawRoundRect(p.shadow.copy(alpha = .18f), Offset(x, 1.5f), Size(w, size.height), CornerRadius(10.dp.toPx()))
@@ -573,7 +567,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         }
     }
     // The lens rides the thumb above the labels so it can bend them; it takes no touches.
-    if (labels != null) Box(Modifier.matchParentSize()) {
+    if (labels != null && selected >= 0) Box(Modifier.matchParentSize()) {
         Box(Modifier.layout { measurable, constraints ->
             val w = constraints.maxWidth / options.size.toFloat()
             val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), constraints.maxHeight))
@@ -661,6 +655,55 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
     }
 }
 
+@Composable internal fun Placeholder(modifier: Modifier) {
+    val p = palette
+    val still = LocalReducedMotion.current
+    val phase = remember { Animatable(0f) }
+    LaunchedEffect(still) {
+        if (!still) {
+            phase.snapTo(0f)
+            phase.animateTo(1f, infiniteRepeatable(tween(1800, easing = LinearEasing)))
+        }
+    }
+    Spacer(modifier.clip(RoundedCornerShape(12.dp)).background(p.separator.copy(alpha = .55f)).drawWithCache {
+        val light = (if (p.dark) p.ink else p.cell).copy(alpha = .08f)
+        val clear = light.copy(alpha = 0f)
+        val width = size.width * .65f
+        val band = Brush.horizontalGradient(listOf(clear, light, clear), 0f, width)
+        val strip = Size(width, size.height)
+        onDrawBehind {
+            if (!still) {
+                val left = phase.value * (size.width + width) - width
+                drawContext.transform.translate(left, 0f)
+                drawRect(band, size = strip)
+                drawContext.transform.translate(-left, 0f)
+            }
+        }
+    })
+}
+
+@Composable internal fun LoadingContent(loading: Boolean, description: String, shapes: @Composable () -> Unit,
+    content: @Composable () -> Unit) {
+    val still = LocalReducedMotion.current
+    var keep by remember { mutableStateOf(loading) }
+    val arrival = remember { Animatable(if (loading) 0f else 1f) }
+    LaunchedEffect(loading, still) {
+        if (loading) {
+            keep = true
+            arrival.snapTo(0f)
+        } else if (keep) {
+            arrival.animateTo(1f, Motion.fade(if (still) Motion.REDUCED_FADE else 220))
+            keep = false
+        }
+    }
+    Box(Modifier.fillMaxWidth().then(if (still) Modifier else Modifier.animateContentSize(Motion.element()))) {
+        if (loading || keep) Box((if (loading) Modifier else Modifier.matchParentSize())
+            .graphicsLayer { alpha = if (loading) 1f else (2f - 2f * arrival.value).coerceAtMost(1f); clip = true }
+            .clearAndSetSemantics { if (loading) contentDescription = description }) { shapes() }
+        if (!loading) Column(Modifier.fillMaxWidth().graphicsLayer { alpha = arrival.value }) { content() }
+    }
+}
+
 /** A content card on the canvas. */
 @Composable fun Panel(modifier: Modifier = Modifier, padding: Dp = 16.dp, content: @Composable ColumnScope.() -> Unit) {
     Column(modifier.arrive().fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(22.dp)).background(palette.cell).padding(padding), content = content)
@@ -671,7 +714,8 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
 
 /** A native modal window with foundation drag anchors. Both the opening and the release use the same bounded tween. */
 @Composable fun AgroSheet(title: String, onDismiss: () -> Unit, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null,
-                          actionEnabled: Boolean = true, expanded: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+                          actionEnabled: Boolean = true, expanded: Boolean = false, surface: Modifier = Modifier,
+                          closeRequested: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val p = palette
     val drag = remember { AnchoredDraggableState(Detent.Hidden) }
     val scope = rememberCoroutineScope()
@@ -681,6 +725,14 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
         if (!closing) {
             closing = true
             scope.launch { drag.animateTo(Detent.Hidden, sheetTravel); close() }
+        }
+    }
+    val still = LocalReducedMotion.current
+    LaunchedEffect(closeRequested) {
+        if (closeRequested && !closing) {
+            closing = true
+            if (!still) drag.animateTo(Detent.Hidden, Motion.fade(420))
+            close()
         }
     }
     Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
@@ -740,11 +792,13 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
             Column(modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth()
                 .offset { IntOffset(0, if (drag.offset.isNaN()) height else drag.offset.roundToInt()) }.onSizeChanged { height = it.height }
                 .graphicsLayer { alpha = if (height == 0) 0f else 1f }
-                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(p.canvas)
+                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(p.canvas).then(surface)
                 .semantics { paneTitle = title }
                 .nestedScroll(nested).anchoredDraggable(drag, Orientation.Vertical, enabled = entered && !closing,
                     flingBehavior = AnchoredDraggableDefaults.flingBehavior(drag, animationSpec = sheetTravel))) {
-                Box(Modifier.fillMaxWidth().background(p.bar).semantics {
+                // A tinted sheet is one surface: its header takes the same tint instead of cutting it with a bar.
+                val bar = if (surface == Modifier) Modifier.background(p.bar) else Modifier
+                Box(Modifier.fillMaxWidth().then(bar).semantics {
                     if (partial) {
                         if (drag.currentValue == Detent.Half) expand { scope.launch { drag.animateTo(Detent.Full, sheetTravel) }; true }
                         else collapse { scope.launch { drag.animateTo(Detent.Half, sheetTravel) }; true }
@@ -752,7 +806,7 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
                 }.padding(top = 8.dp, bottom = 4.dp), contentAlignment = Alignment.Center) {
                     Box(Modifier.size(36.dp, 5.dp).clip(CircleShape).background(p.separator))
                 }
-                Row(Modifier.fillMaxWidth().background(p.bar).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.fillMaxWidth().then(bar).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     BarButton(PhosphorPaths.XBold, "Tutup", ::dismiss)
                     Text(title, Modifier.weight(1f).semantics { heading() }, style = T.headline, color = p.ink, textAlign = TextAlign.Center)
                     if (action != null && onAction != null) PlainButton(action, onAction, enabled = actionEnabled)

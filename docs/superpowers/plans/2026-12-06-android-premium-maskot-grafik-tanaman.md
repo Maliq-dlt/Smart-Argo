@@ -141,6 +141,7 @@ Di luar lingkup sesi ini: video iklan (Maliq akan konsultasi terpisah setelah se
 | 14 Des malam · Maliq | Data kosong terjadi di web Smart Agro (situs utama, bukan live): begitu diklik langsung kosong, tak ada data sama sekali. Lanjutkan pekerjaan yang belum selesai. | 34c data kosong, 35b sisa, 35e, 35f |
 | 14 Des sore · Maliq (untuk rencana) | Web belum satu keluarga dengan Android: font, gerak beberapa elemen. Angka yang berubah (mis. setelah disiram) berkedip/melompat; harus bergulir perlahan sampai nilainya sama. Pindah tanaman dan menu → pot masih berkedip. Pemilih tanaman di Aktivitas masih kotak bawaan yang kaku. Rombak UI: mirip aplikasi, tidak 1:1, beda secukupnya agar tidak jenuh dan tidak asing. | 35 · Paritas rasa web ↔ Android |
 | 14 Des · Maliq | Analisis bug mayor/minor web, iOS, Android lalu perbaiki; cek semua file env; push ke GitHub + rilis; commit kerja Codex dengan co-author Codex agar kontribusinya bertambah | 33 (selesai 14 Des: merge rilis v0.2.5, perbaikan gateway/lint/merge, env lengkap, rilis Android v0.2.6) |
+| 21 Des · Maliq | Cari referensi di skill calm-fluid-ui agar aplikasi mobile terasa seperti aplikasi Apple premium; tunjukkan elemen yang masih kurang premium beserta alasannya; ambil yang unik tapi masuk tema. | 39 · Usulan dari skill calm-fluid-ui |
 
 ## Keputusan pengguna
 
@@ -168,6 +169,8 @@ Di luar lingkup sesi ini: video iklan (Maliq akan konsultasi terpisah setelah se
 | 21st Ridgeline, 3D contribution skyline | Lanskap 3D tujuh kurva harian, putar dengan jari |
 | 21st Donut Chart (159 instal), Donut swap center | Donat dengan angka tengah yang berganti saat potongan disentuh |
 | 21st Agent Chat (90 instal), Suggestions (216 instal) | Gelembung pesan + chip pertanyaan cepat |
+| 20 Des | Naikkan UI Android dengan `calm-fluid-ui` dan referensi 60fps.design. Kerja hibrida hemat kuota: Claude menyeleksi, menulis brief dan menguji; Codex (`gpt-6.3-astra`, high) mengerjakan dalam satu sesi; Gemini mencari. Cek hasil Antigravity. Buat aturan hibrida global. | 36 |
+| 20 Des malam | Referensi pertama terasa terlalu default. Claude mencari lebih luas dan melihat geraknya sendiri, tidak harus setema, asal terasa aplikasi premium Apple. Lima ide disetujui. | 37 |
 
 ## Bagian
 
@@ -527,3 +530,65 @@ Urutan kerja (satu sub-bagian selesai = kode + tes + rekaman `motion_audit` 0 ke
 - [ ] 35g Verifikasi akhir: `npm run lint/typecheck/test/build`, `tests/landing-browser.mjs`, `tests/tane-motion-browser.mjs`, `motion_audit` seluruh rekaman = 0 kedip & 0 pantulan, tangkapan 1440/768/390/320 terang+gelap.
 
 Sisa dari 34: ulang `IslandTest` + emulator untuk kapsul 34 dp, tes browser landing/nav, jawaban Maliq soal "data kosong" (diduga akun live tanpa perangkat).
+
+## 36 · Data mengalir dan menuang air di Android (20 Des, kerja hibrida)
+
+Hanya memperbaiki elemen yang sudah ada. Brief Codex: `.tmp/hibrida/brief-36-android.md`. Disetujui Maliq 20 Des: Claude boleh memilih referensi sendiri, tidak harus grafik, asal terasa seperti aplikasi premium Apple. Riak notifikasi **tidak boleh diubah**: hanya sekali saat satu kabar pertama muncul, tidak saat menghapus kabar bertumpuk atau kabar beruntun (dikunci `IslandTest`).
+
+- [x] 36a Grafik mengalir saat ganti 24 jam/7 hari atau ganti pot ([Family](https://60fps.design/shots/family-fluid-price-charts-animation), [GO Club](https://60fps.design/shots/go-club-steps-graph-switch-animation)).
+- [x] 36b Langit dan matahari mengikuti jari di grafik kelembapan ([Lumy](https://60fps.design/shots/lumy-time-slider-interaction), [Good Air](https://60fps.design/shots/good-air-time-slider-dynamic-weather-interaction)).
+- [x] 36c Takaran siram dituang dengan jari ([Waterllama](https://60fps.design/shots/waterllama-add-water-slider)).
+- [x] 36d Jarak tombol kartu Hari ini; Nagi menunduk saat grafik ditelusuri atau daftar digulir.
+- [x] 36e Kartu Sinar menangkap cahaya: pola biji bunga matahari diam, cahayanya mengikuti kemiringan HP ([Apple Cash](https://60fps.design/shots/apple-wallet-card-gyro-pattern-color-change-interaction)).
+- [x] 36f (Claude) Lanjutan kerja Antigravity: notifikasi aktif diperbarui juga saat aplikasi ditutup (`CareCheckWorker`), teks "HyperIsland / Android 16" dibuat awam, napas kolam air tanpa belokan tajam, hapus `PageRipple.sweep`, perbarui label `shots.mjs`, uji Android 16 dan HyperOS.
+
+**Hasil 36 (20 Des malam):** 255 tes lulus, debug terbangun; emulator dan rekaman gerak menunggu 37. 36f: kabar pot di bilah atas diperbarui tiap ±30 menit setelah aplikasi ditutup (`kabar-check`), tanpa jaringan pun umur bacaan tetap jujur, teks teknis diganti. Riak (`PageRipple`) dan napas `MoisturePool` sengaja tidak diubah atas permintaan Maliq.
+
+## 37 · Gerak khas Tane di Android (20 Des malam, kiriman kedua di sesi Codex yang sama)
+
+68 gerakan 60fps.design ditonton per bingkai. Brief: `.tmp/hibrida/brief-37-android.md`. **Disetujui Maliq.**
+
+- [x] 37a Bunga hari ini menggantikan tiga cincin Aktivitas ([Apple Health](https://60fps.design/shots/apple-health-emotion-slider-interaction), [Y-Pod](https://60fps.design/shots/y-pod-life-areas-flower-graph-animation)).
+- [x] 37b Koin Sinar yang bisa diputar ([Apple Fitness](https://60fps.design/shots/apple-fitness-metal-badge-showcase), [Logo Mint](https://21st.dev/@systra-tools/components/logo-mint)).
+- [x] 37c Siram potnya, menggantikan gelas 36c ([Liquid Cats](https://60fps.design/shots/liquid-cats-fill-up-animation)).
+- [x] 37d Tarik untuk menutup Rincian pot ([App Store](https://60fps.design/shots/apple-app-store-featured-card-morph), [Days](https://60fps.design/shots/days-event-card-morph)).
+- [x] 37e Daun mengapung di kolam kartu Hari ini ([Pool](https://60fps.design/shots/pool-duck-mascot-gyro-floating-interaction)).
+
+**Hasil 37 (20 Des malam, Codex mengoding, Claude menguji dan merapikan):** 264 tes lulus, lint 0 galat, debug terbangun Emulator API 35: terang, gelap, 360 dp dengan teks 200 %, kurangi gerak. Rekaman buka/tarik-tutup Rincian, bunga 24 jam ke 7 hari dan Dompet: 0 pantulan, 0 kedip. Dibereskan Claude:
+- Pot siram diperbesar (potongan tanah dengan akar dan rembesan), warna air menyatu sampai judul lembar.
+- Koin tidak berputar dengan jari sungguhan: `detectHorizontalDragGestures` di samping `clickable` menyerah pada langkah kecil, jadi diganti `draggable`.
+- Rincian yang dibuka dari Hari ini selalu mulai dari tanamannya; dulu mewarisi posisi gulir pot sebelumnya.
+- Daun dipindah ke air di samping pot (dulu tersembunyi di balik batang), halaman yang ditarik punya bayangan, label layar pembuka tidak terpotong pada teks 200 %.
+
+Belum: emulator API 30, HP fisik (sensor kemiringan, getaran, HyperOS), commit.
+
+## 38 · Usulan berikutnya agar terasa premium (20 Des malam, **disetujui Maliq**; 38a–38e dikerjakan Codex dengan brief `.tmp/hibrida/brief-38-android.md`, 38f Claude)
+
+Permintaan Maliq: cari lagi yang perlu ditingkatkan beserta referensinya, lalu kirim ke ChatGPT. Semua layar ditinjau di emulator; ini yang masih terasa biasa.
+
+- [x] 38a Geser menyamping antar pot di Rincian, menggantikan menu teks pemilih pot ([Apple Astronomy](https://60fps.design/shots/apple-astronomy-wallpaper-3d-planets-morph-swipe-interaction)).
+- [x] 38b Tiga grafik titik yang seragam di Aktivitas diberi wujud sendiri: potongan tanah, garis hangat yang menyala mengikuti jari ([Revolut](https://60fps.design/shots/revolut-graph-glow-drag-interaction)), penggaris pH ([Duolingo](https://60fps.design/shots/duolingo-ruler-drag-interaction)).
+- [x] 38c Setahun merawat menjadi kebun kecil: hari yang disiram bertunas, jari menelusuri tanggalnya ([One Year](https://60fps.design/shots/one-year-dark-mode-toggle-interaction)).
+- [x] 38d Catat pupuk, periksa dan catatan memakai potnya, bukan formulir ([Lake](https://60fps.design/shots/lake-mood-picker-interaction)).
+- [x] 38e Memilih tampilan terang/gelap dengan menggeser matahari menjadi bulan di bukit Tane ([Moonlitt](https://60fps.design/shots/moonlitt-time-scroll-interaction)).
+- [x] 38f Nagi menyelinap ke balik tab bar saat layar dibaca supaya tidak menutupi tulisan (Claude, tanpa Codex).
+
+**Hasil (20 Des malam).** Codex satu kiriman (sesi `01a2938f-0821-7500-9afb-dad2bc97ce59`), sisanya Claude. Uji: 274 tes lulus, lint 0 galat (40 peringatan), emulator API 35 terang/gelap, 412 dp dan 360 dp teks 200% + gerak berkurang, papan ketik; rekaman geser pot, layu dan matahari 0 pantulan, 0 kedip. Belum: API 30, HP fisik, commit.
+
+Perbaikan Claude setelah Codex: potongan tanah dan pita lakmus pH digambar ulang; pupuk mendarat di tanah dalam bibir pot; Periksa dan Catatan mundur sampai seluruh tanaman terlihat, dan tanaman terkulai serta memudar mengikuti jari (`wilt` di `PlantStage`, API 33+; di bawahnya tanaman tetap segar dan kata serta tombolnya yang berubah); nama pupuk tidak terbawa ke jenis catatan lain; jurnal menulis "Sehat · daun segar", bukan `[sehat]`; bukit Tane dari siang ke senja ke malam; nama pot dua baris saat teks besar; penanda "1 dari 10" jadi kapsul.
+
+## 39 · Usulan dari skill calm-fluid-ui (21 Des, disetujui Maliq; dikerjakan Codex astra 6.3 high, dicek Claude)
+
+Sumber: `~/.claude/skills/calm-fluid-ui/references/` (`sources.md`, `liquid-glass-motion.md`). Yang sudah dibuat di 36–38 tidak diulang (pot siram, matahari jadi bulan, kebun setahun, geser antarpot). Tiap gerak baru diberi suara pendek. Gerak memakai `Motion.liquid` atau ζ = 1; kurangi gerak = pudar saja.
+
+- [x] 39a Tahan kartu pot untuk mengintip: tepi kartu tertarik ke tengah, lalu pratinjau pot dan aksi Siram/Catat/Sematkan tumbuh dari kartunya ([Liquid Glass Card *hold* + Menu *grow*](https://liquidglass.onemorethink.dev/docs)).
+- [x] 39b Satu garis telusur untuk tiga grafik Aktivitas: jari di satu grafik menggerakkan garis di Kelembapan, Suhu dan pH sekaligus ([Evil Charts](https://evilcharts.com), [BoardUI](https://boardui.com)).
+- [x] 39c Saran terlihat sedang disusun: langkah dicentang satu per satu, tindakan yang mengubah sesuatu minta persetujuan di kartunya, Ritsu berputar pelan menggantikan pemutar ([affectUI](https://affectui.com), [OrbUI](https://orbui.dev) tanpa blur dan pantulan).
+- [x] 39d Satu perayaan seumur aplikasi saat alat pertama tersambung: tombol membengkak sekali, centang tergambar, satu gelombang hijau keluar dari tombol, Nagi bereaksi pada ketukan yang sama ([Liquid Glass *Action button success*](https://liquidglass.onemorethink.dev/docs)). Riak island tetap tidak diubah.
+- [x] 39e Kerangka isi menggantikan 9 `ActivityIndicator`; bentuk kartu memudar menjadi data tanpa celah (aturan *nothing blinks*).
+- [x] 39f Baterai alat bertenaga matahari: `battery_days_left` tampil sebagai kapsul yang terisi, matahari kecil saat mengisi, "± 12 hari lagi" ([Bencho context meter](https://bencho.dev)).
+- [x] 39g Angka dan satuan rapi: "Kelembapan 20" diberi %, angka tabular di semua angka yang bergulir, satuan kecil dan lebih pudar di samping angka ([Typescale](https://typescale.com)).
+
+**Hasil 21 Des.** Codex sesi `01a29588-fb03-7990-ac83-b4ae7c55a52c` (1 dari 2 kiriman). Berkas baru: `PotPeek.kt` (tahan 120 ms tertarik, 450 ms terbuka, geser lalu lepas untuk memilih), `ThinkingSteps.kt`, `FirstLink.kt` (suara `Linked`), `BatteryEstimate.kt`, `Kit.kt` `Placeholder`/`LoadingContent`, `Part39Test.kt`. Penyimpangan: 39c tampil di sheet "Kenapa?" (kartu tindakan hanya ada di latihan); kapsul baterai 39f dan langkah 39c hanya untuk akun asli. Perbaikan Claude: angka grafik saat diam kembali bergulir (bukan memudar), lapisan gelap intip = sheet (hitam 32 %), galeri debug bisa dibuka dari mode latihan. Bukti: 281 tes lulus, lint 0 galat; emulator API 35 terang/gelap, 360 dp + teks 200 %, kurangi gerak; `motion_audit` intip dan perayaan 0 pantulan/kedip. Gambar `.tmp/hibrida/39/`. Belum: API 30, HP fisik, akun asli untuk 39c/39f.
+
+Tidak diambil: Rive (maskot sudah digambar dengan kode; pertimbangkan nanti untuk paritas iOS/web), palet Flexoki/OKLCH (palet sudah disetujui), sapuan tema (38e sudah), shader/scroll 3D (tingkat 3, memicu pusing).

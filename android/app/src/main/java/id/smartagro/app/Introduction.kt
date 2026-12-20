@@ -499,8 +499,9 @@ private val RELEASE = CubicBezierEasing(.2f, .5f, .3f, 1f)
                         }
                     }
                     AnimatedContent(step, Modifier.fillMaxWidth(), transitionSpec = {
-                        val rise = if (still) fadeIn(tween(Motion.REDUCED_FADE)) else fadeIn(tween(240, 80)) + slideInVertically(tween(320, easing = Motion.Emphasized)) { it / 8 }
-                        (rise togetherWith fadeOut(tween(120))).using(SizeTransform(clip = false))
+                        val rise = if (still) fadeIn(tween(Motion.REDUCED_FADE))
+                        else fadeIn(tween(220, easing = Motion.Emphasized)) + slideInVertically(Motion.element()) { it / 10 }
+                        (rise togetherWith fadeOut(tween(140, easing = Motion.Emphasized))).using(SizeTransform(clip = false))
                     }, label = "Kata perkenalan") { shownStep ->
                         // One polite live region: TalkBack reads each step's words as they arrive.
                         Column(Modifier.fillMaxWidth().semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite }) {
@@ -594,15 +595,27 @@ private val SENSORS = listOf("Lembap", "Suhu", "pH")
     }
 }
 
-/** Where the introduction is: a dash per step, the current one long. Read as one line ("Langkah 2 dari 5"). */
+/** Continuous calm step progress capsule (Tiimo onboarding feel), read as one line ("Langkah 2 dari 5"). */
 @Composable private fun Dashes(at: Int, count: Int) {
     val p = palette
-    Row(Modifier.clearAndSetSemantics { contentDescription = "Langkah ${at + 1} dari $count" }, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        repeat(count) { i ->
-            val width by animateDpAsState(if (i == at) 22.dp else 8.dp, Motion.element(), label = "Garis langkah")
-            val color by animateColorAsState(if (i <= at) p.tint else p.separator, tween(220), label = "Warna langkah")
-            Box(Modifier.size(width, 8.dp).clip(CircleShape).background(color))
-        }
+    val still = LocalReducedMotion.current
+    val target = ((at + 1f) / count.coerceAtLeast(1)).coerceIn(0f, 1f)
+    val fill by animateFloatAsState(target, if (still) snap() else Motion.element(), label = "Progres langkah")
+    Box(
+        Modifier
+            .width(88.dp)
+            .height(6.dp)
+            .clip(CircleShape)
+            .background(p.separator)
+            .clearAndSetSemantics { contentDescription = "Langkah ${at + 1} dari $count" },
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fill.coerceAtLeast(.08f))
+                .clip(CircleShape)
+                .background(p.tint),
+        )
     }
 }
 

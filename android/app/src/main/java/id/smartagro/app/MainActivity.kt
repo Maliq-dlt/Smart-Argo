@@ -9,7 +9,6 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
-import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateOf
@@ -264,6 +263,10 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         val screenState = key(state.email, state.demo) { rememberSaveableStateHolder() }
         // Where the current screen came from, kept outside state: it changes only when the screen does.
         val route = remember { arrayOf(state.screen, state.screen) }
+        val detailOrigin = remember { mutableStateOf<Screen?>(null) }
+        // A pot opened from Hari ini starts at its plant, where the card's plant lands; other trips keep the place in the list.
+        LaunchedEffect(state.screen) { if (state.screen == Screen.Products) screenState.removeState(Screen.Dashboard.name) }
+        val fadeDetail = remember { mutableStateOf(false) }
         // Nagi flies between intra-app seats (e.g. Intro -> Hari ini); Login -> Hari ini uses LoginGardenCurtain (Opsi 3).
         val flight = remember { NagiFlight(launching = false) }
         val plan = remember { arrayOfNulls<String>(2) }
@@ -276,6 +279,10 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         if (route[0] != state.screen) {
             val from = seatOf(route[0])
             val to = seatOf(state.screen)
+            if (state.screen == Screen.Dashboard) {
+                detailOrigin.value = route[0]
+                fadeDetail.value = false
+            }
             route[1] = route[0]; route[0] = state.screen
             // Counted while composing, so the arriving screen's cards, composed in this same pass, wait for him.
             if (!reduced && from != null && to != null && from != to) { flight.plan++; plan[0] = from; plan[1] = to } else plan[0] = null
@@ -313,7 +320,6 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             LocalMascotSubject provides mascotSubject,
             LocalNagiInterest provides nagiInterest,
             LocalRippleConfiguration provides null,
-            LocalIslandVisible provides (showTabs && Appearance.island && state.units.isNotEmpty()),
             LocalShellHaze provides shellHaze,
             LocalShellBackdrop provides shellBackdrop,
             LocalStatusOverMedia provides overMedia,
@@ -336,35 +342,22 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                 ) || state.screen == Screen.DeleteAccount && state.deletionScheduled == null || state.screen == Screen.Login && state.auth != AuthStep.Welcome,
             ) { model.back() }
             Surface(Modifier.fillMaxSize().appearanceFade(reduced), color = palette.canvas, contentColor = palette.ink) {
-                // A finger anywhere while Nagi is in the air brings in at once what waits for him. A finished tap (lifted
-                // without sliding) is handed to the island, which folds when it landed beside it. Watched, never taken, and
-                // only after the tap has done what it was aimed at: changing the island mid-touch cost the touch its click.
-                val taps = remember { mutableStateOf(0L to Offset.Zero) }
+                // A finger anywhere while Nagi is in the air brings in at once what waits for him.
                 Box(Modifier.fillMaxSize().pointerInput(flight) {
                     awaitPointerEventScope {
-                        var down: Offset? = null
                         while (true) {
                             val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                            changes.firstOrNull { it.changedToDown() }?.let { flight.hurry(); down = it.position }
-                            changes.firstOrNull { it.changedToUp() }?.let { up ->
-                                if (down?.let { (up.position - it).getDistance() < viewConfiguration.touchSlop } == true)
-                                    taps.value = up.uptimeMillis to up.position
-                                down = null
-                            }
+                            if (changes.any { it.changedToDown() }) flight.hurry()
                         }
                     }
                 }) {
-                    // A watering note saved sends one ring across the screen from the button that saved it (the last tap),
-                    // once per note: a note already answered keeps quiet after the screen rotates or the theme changes.
-                    val sweepTint = palette.tint
+                    // Watering confirmation plays only a quiet sound — no full-screen page ripple/pull outside single alert arrivals.
                     val note = state.pendingCare?.takeIf { it.kind == "watering" }?.at?.toEpochMilli()
                     var answered by rememberSaveable { mutableStateOf<Long?>(null) }
                     LaunchedEffect(note) {
                         if (note == null || note == answered) return@LaunchedEffect
                         answered = note
-                        val sweeps = !reduced && pageRipple.supported
-                        launch { if (sweeps) delay(PageRipple.IN.toLong()); UiSounds.play(context, UiSounds.Cue.Watered) }
-                        if (sweeps) pageRipple.sweep(taps.value.second, sweepTint)
+                        UiSounds.play(context, UiSounds.Cue.Watered)
                     }
                     // Both sources: Haze for glass inside screens (nested in this box), the backdrop for glass above it.
                     Box(Modifier.fillMaxSize().backdropSource(shellBackdrop).hazeSource(shellHaze).pageRipple(pageRipple).imePadding()
@@ -375,6 +368,8 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                                 val signedOut = setOf(Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending)
                                 when {
                                     reduced -> calm()
+                                    initialState == Screen.Dashboard && fadeDetail.value ->
+                                        (EnterTransition.None togetherWith fadeOut(Motion.fade())).apply { targetContentZIndex = -1f }
                                     zooming -> (EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished).apply {
                                         if (targetState == Screen.Products) targetContentZIndex = -1f
                                     }
@@ -394,7 +389,9 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                                             Screen.Intro -> Introduction(state, model)
                                             Screen.Gallery -> ComponentGallery(model::back)
                                             Screen.Products -> PlantsHome(state, model)
-                                            Screen.Dashboard -> PlantDetail(state, model)
+                                            Screen.Dashboard -> PlantDetail(state, model,
+                                                fromHome = detailOrigin.value == Screen.Products && !state.dashboardFromGarden,
+                                                onFadeBack = { fadeDetail.value = true; model.back() })
                                             Screen.Garden -> GardenPlantScreen(state, model)
                                             Screen.History -> ActivityScreen(state, model)
                                             Screen.Account -> AccountScreen(state, model)
@@ -447,8 +444,15 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     )
                     }
                     }
-                    // The island around the front camera (Island.kt): above the screens and the tab bar, under sheets.
-                    if (showTabs) ShellIsland(state, taps) { model.openUnit(it) }
+                    // Always-active native system notification (Android 16 Live Updates / HyperOS HyperIsland) + single-arrival ripple.
+                    val liveActive = showTabs && state.units.isNotEmpty()
+                    LiveIslandBridge(state, active = liveActive)
+                    var promptDismissed by rememberSaveable { mutableStateOf(false) }
+                    val askLivePermission = liveActive && !state.demo && state.email.isNotBlank() &&
+                        !promptDismissed && !Appearance.islandPromptAnswered && !LiveIslandNotifications.hasPermission(context)
+                    if (askLivePermission) {
+                        LiveIslandPermissionPrompt { promptDismissed = true }
+                    }
                     if (addingSite) AddSiteSheet(state, model) { addingSite = false }
                     NagiFlier(flight)
                     // Signature move 2 (Opsi 3): Login -> Dashboard morning-fog curtain with 8-set randomized mascot play & telemetry bars.

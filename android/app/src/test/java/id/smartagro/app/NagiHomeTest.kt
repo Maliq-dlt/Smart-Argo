@@ -24,29 +24,41 @@ class NagiHomeTest {
     private fun floatingNagi() =
         compose.onNode(hasContentDescription("Nagi") and SemanticsMatcher.keyIsDefined(SemanticsActions.CustomActions))
 
-    @Test fun leftOffTheBarNagiGoesHomeByHimself() {
-        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
-        compose.waitForIdle()
-        // The floating Nagi is the one that can also be asked (two taps); mdpi, so one px is one dp.
-        val nagi = floatingNagi()
-        val home = nagi.getUnclippedBoundsInRoot().bottom.value
+    /** Opens practice with the clock in hand and stops once he stands still on the bar, before he slips behind it. */
+    private fun standingNagi(): SemanticsNodeInteraction {
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo()
         compose.mainClock.autoAdvance = false
+        compose.onNodeWithText("Coba tanpa akun").performClick()
+        var last = Float.NaN
+        var calm = 0
+        repeat(60) {
+            compose.mainClock.advanceTimeBy(250)
+            val now = runCatching { floatingNagi().getUnclippedBoundsInRoot().bottom.value }.getOrDefault(Float.NaN)
+            calm = if (abs(now - last) < .5f) calm + 1 else 0
+            last = now
+            if (calm >= 3) return floatingNagi()
+        }
+        throw AssertionError("Nagi never came to stand on the bar")
+    }
+
+    @Test fun leftOffTheBarNagiGoesHomeByHimself() {
+        // The floating Nagi is the one that can also be asked (two taps); mdpi, so one px is one dp.
+        val nagi = standingNagi()
+        val home = nagi.getUnclippedBoundsInRoot().bottom.value
         nagi.performTouchInput { swipeUp(centerY, centerY - 360f, 300) }
         compose.mainClock.advanceTimeBy(1_000)
         fun bottom() = nagi.getUnclippedBoundsInRoot().bottom.value
         assertTrue("dragged up the screen: ${bottom()} vs $home", bottom() < home - 200f)
         compose.mainClock.advanceTimeBy(NAGI_HOME_AFTER_MS - 5_000)
         assertTrue("he waits before going home", bottom() < home - 200f)
-        compose.mainClock.advanceTimeBy(8_000)
+        var waited = 0L
+        while (abs(bottom() - home) >= 4f && waited < 8_000) { compose.mainClock.advanceTimeBy(250); waited += 250 }
         assertTrue("back on the bar: ${bottom()} vs $home", abs(bottom() - home) < 4f)
     }
 
     @Test fun tappingNagiOffTheBarRestartsHisHomeTimer() {
-        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
-        compose.waitForIdle()
-        val nagi = floatingNagi()
+        val nagi = standingNagi()
         val home = nagi.getUnclippedBoundsInRoot().bottom.value
-        compose.mainClock.autoAdvance = false
         nagi.performTouchInput { swipeUp(centerY, centerY - 360f, 300) }
         compose.mainClock.advanceTimeBy(1_000)
         fun bottom() = nagi.getUnclippedBoundsInRoot().bottom.value
@@ -56,8 +68,12 @@ class NagiHomeTest {
         nagi.performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeBy(20_000)
         assertTrue("still off the bar after a tap reset: ${bottom()} vs $home", bottom() < home - 200f)
-        compose.mainClock.advanceTimeBy(NAGI_HOME_AFTER_MS + 5_000)
+        var waited = 0L
+        while (abs(bottom() - home) >= 4f && waited < NAGI_HOME_AFTER_MS + 5_000) { compose.mainClock.advanceTimeBy(250); waited += 250 }
         assertTrue("home after the restarted wait: ${bottom()} vs $home", abs(bottom() - home) < 4f)
+        // 38f: once he has been seen he slips behind the bar, so the words above it can be read.
+        compose.mainClock.advanceTimeBy(NAGI_SEEN_MS + 1_500)
+        assertTrue("resting behind the bar: ${bottom()} vs $home", bottom() > home + 20f)
     }
 
     @Test fun interestSelectionPicksNearestVisibleTargetAndLooksUpSideways() {

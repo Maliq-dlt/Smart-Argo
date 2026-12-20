@@ -23,7 +23,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
@@ -57,6 +56,72 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 // ------------------------------------------------------------------------------------------------------------------ Data
+
+internal data class ChartMark(val mean: Double = Double.NaN, val low: Double = mean, val high: Double = mean,
+                              val ink: Color = Color.Unspecified, val alpha: Float = if (mean.isNaN()) 0f else 1f)
+
+internal fun chartBand(band: ClosedFloatingPointRange<Double>?) =
+    if (band == null) ChartMark() else ChartMark(band.start, high = band.endInclusive)
+
+// Missing ends borrow the other end's geometry, never a zero reading.
+private fun between(a: Double, b: Double, t: Float) = when {
+    a.isNaN() -> b
+    b.isNaN() -> a
+    else -> a + (b - a) * t
+}
+
+private fun inkBetween(a: ChartMark, b: ChartMark, t: Float) = when {
+    a.alpha == 0f -> b.ink
+    b.alpha == 0f || a.ink == b.ink -> a.ink
+    else -> lerp(a.ink, b.ink, t)
+}
+
+private fun blend(a: ChartMark, b: ChartMark, t: Float) = if (t == 0f) a else if (t == 1f) b else ChartMark(
+    between(a.mean, b.mean, t), between(a.low, b.low, t), between(a.high, b.high, t),
+    inkBetween(a, b, t), a.alpha + (b.alpha - a.alpha) * t)
+
+// The last entry is the reference band, outside the resampled domain.
+internal class ChartMorph(initial: Array<ChartMark>) {
+    val progress = Animatable(1f)
+    fun changed(next: Array<ChartMark>) = !to.contentEquals(next)
+    private var from = initial
+    private var to by mutableStateOf(initial)
+    val count get() = to.lastIndex
+    fun mean(i: Int, t: Float) = between(from[i].mean, to[i].mean, t)
+    fun low(i: Int, t: Float) = between(from[i].low, to[i].low, t)
+    fun high(i: Int, t: Float) = between(from[i].high, to[i].high, t)
+    fun alpha(i: Int, t: Float) = from[i].alpha + (to[i].alpha - from[i].alpha) * t
+    fun ink(i: Int, t: Float) = inkBetween(from[i], to[i], t)
+
+    fun retarget(next: Array<ChartMark>, t: Float) {
+        val current = if (t == 1f) to else Array(to.size) { blend(from[it], to[it], t) }
+        from = if (next.size == current.size) current else Array(next.size) { i ->
+            if (i == next.lastIndex) current.last() else {
+                val x = i.toDouble() * (count - 1) / (next.lastIndex - 1).coerceAtLeast(1)
+                val left = x.toInt()
+                blend(current[left], current[(left + 1).coerceAtMost(count - 1)], (x - left).toFloat())
+            }
+        }
+        to = next
+    }
+}
+
+@Composable internal fun rememberChartMorph(marks: Array<ChartMark>, fadeOnly: Boolean = false): ChartMorph {
+    val still = LocalReducedMotion.current
+    val chart = remember { ChartMorph(marks) }
+    LaunchedEffect(marks, still) {
+        if (chart.changed(marks)) {
+            chart.retarget(marks, chart.progress.value)
+            chart.progress.snapTo(if (still && !fadeOnly) 1f else 0f)
+        }
+        when {
+            !still -> chart.progress.animateTo(1f, Motion.element())
+            fadeOnly -> chart.progress.animateTo(1f, tween(Motion.REDUCED_FADE, easing = Motion.Emphasized))
+            else -> chart.progress.snapTo(1f)
+        }
+    }
+    return chart
+}
 
 /** Which side of a pot's reference a value sits: -1 below (dry, acid), 0 within, 1 above (wet, hot, alkaline). */
 internal fun zoneOf(sensor: Sensor, value: Double, ref: Reference): Int = when (sensor) {
@@ -148,62 +213,6 @@ internal fun spanText(millis: Long): String {
         }
         if (largeText() && trailing != null) Box(Modifier.padding(top = 8.dp)) { trailing() }
         content()
-    }
-}
-
-// --------------------------------------------------------------------------------------------------------------- Rings
-
-internal class RingData(val sensor: Sensor, val share: Float?)
-
-/**
- * Activity-style rings, outside in: how much of the range each sensor spent within its reference. They sweep in one after
- * another on every visit (1.1 s, decelerating, never past their value). A tap on a ring chooses its sensor; the chosen
- * ring stays bright and the center shows its share.
- */
-@Composable internal fun ZoneRings(rings: List<RingData>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
-    val p = palette
-    val still = LocalReducedMotion.current
-    val haptics = rememberHaptics()
-    val colors = rings.map { sensorColor(it.sensor) }
-    val sweeps = remember(rings.size) { List(rings.size) { Animatable(0f) } }
-    LaunchedEffect(rings.map { it.share }, still) {
-        sweeps.forEachIndexed { i, a ->
-            launch {
-                val to = rings[i].share ?: 0f
-                if (still) a.snapTo(to) else { delay(160L + i * 120L); a.animateTo(to, tween(1100, easing = Motion.Emphasized)) }
-            }
-        }
-    }
-    val emphasis = rings.indices.map { i -> animateFloatAsState(if (i == selected) 1f else .4f, if (still) snap() else tween(260), label = "Cincin $i") }
-    Box(modifier.aspectRatio(1f).clearAndSetSemantics {
-        contentDescription = rings.joinToString(". ") { r -> "${r.sensor.label} ${r.share?.let { "${(it * 100).roundToInt()} persen waktu pas" } ?: "belum ada acuan"}" }
-    }, contentAlignment = Alignment.Center) {
-        Canvas(Modifier.fillMaxSize().pointerInput(rings.size) {
-            detectTapGestures { at ->
-                val r = size.width / 2f
-                val stroke = r * .15f
-                val i = ((r - (at - Offset(r, r)).getDistance()) / (stroke * 1.24f)).toInt()
-                if (i in rings.indices) { haptics.tick(); onSelect(i) }
-            }
-        }) {
-            val r = size.minDimension / 2
-            val stroke = r * .15f
-            rings.forEachIndexed { i, ring ->
-                val radius = r - stroke / 2 - i * stroke * 1.24f
-                drawCircle(colors[i].copy(alpha = .15f), radius, style = Stroke(stroke))
-                if (ring.share != null) drawArc(colors[i].copy(alpha = emphasis[i].value), -90f, sweeps[i].value * 360f, false,
-                    Offset(center.x - radius, center.y - radius), Size(radius * 2, radius * 2), style = Stroke(stroke, cap = StrokeCap.Round))
-            }
-        }
-        Crossfade(selected, animationSpec = if (still) snap() else tween(220), label = "Pusat cincin") { i ->
-            val ring = rings.getOrNull(i)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                // The full, uncapped values also appear in the sensor legend below.
-                Text(ring?.share?.let { "${(it * 100).roundToInt()}%" } ?: "—",
-                    style = T.title3.copy(fontSize = capped(20, 1.1f), lineHeight = capped(25, 1.1f)), color = p.ink)
-                Text("pas", style = T.caption.copy(fontSize = capped(12, 1.2f), lineHeight = capped(16, 1.2f)), color = p.secondary)
-            }
-        }
     }
 }
 
@@ -419,7 +428,7 @@ internal fun rhythmSummary(rows: List<DayRow>, sensor: Sensor): String {
                 val child = measurable.measure(bounds.copy(minHeight = height, maxHeight = height))
                 layout(child.width, height) { child.placeRelative(0, 0) }
             }
-                .pointerInput(rows, pitch, rowPitch) {
+                .nagiScrub().pointerInput(rows, pitch, rowPitch) {
                     detectTapGestures(onPress = { at ->
                         val before = picked
                         touching = true

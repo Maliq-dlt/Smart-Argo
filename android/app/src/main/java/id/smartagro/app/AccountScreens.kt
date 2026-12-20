@@ -133,7 +133,10 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             item(key = "appearance") { AppearanceGroup() }
             item(key = "about") { AboutGroup() }
             if (BuildConfig.DEBUG) item(key = "debug") {
-                Group { Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) }) }
+                Group {
+                    Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) })
+                    Cell("Galeri komponen (Debug)", glyph = PhosphorPaths.Swatches, glyphColor = p.secondary, onClick = { model.navigate(Screen.Gallery) })
+                }
             }
             // Ending practice is a destructive row at the end, like Sign Out in Settings, not a full-width red button.
             item(key = "demo-end") {
@@ -254,39 +257,56 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun AppearanceGroup() {
     SectionTitle("Tampilan")
-    Group(footer = "Otomatis mengikuti mode gelap HP. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
+    Group(footer = "Geser mataharinya untuk mode gelap. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
     val context = LocalContext.current
-    val camera = islandCamera()
-    val aligned = camera != null && Appearance.island && Appearance.alignCamera
-    Group(footer = if (aligned) "Ketuk kapsul atau tepat di bawahnya untuk membuka kabar. Atur posisi dan ukuran bila kapsul belum pas dengan kamera."
-        else "Ketuk kapsul untuk melihat pot yang paling butuh perhatian.") {
-        ToggleCell("Kabar di sekitar kamera", Appearance.island, { Appearance.setIsland(context, it) })
-        if (camera != null && Appearance.island) {
-            val offset = Appearance.cameraOffset
-            ToggleCell("Sejajarkan dengan kamera", Appearance.alignCamera, { Appearance.setCameraAlignment(context, it, offset) },
-                subtitle = when {
-                    !aligned -> null
-                    offset < 0 -> "${-offset} langkah ke atas"
-                    offset > 0 -> "$offset langkah ke bawah"
-                    else -> "Posisi otomatis"
-                })
-            if (aligned) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PlainButton("Naik", { Appearance.setCameraAlignment(context, true, offset - 1) }, enabled = offset > -6)
-                    PlainButton("Atur ulang", { Appearance.setCameraAlignment(context, true, 0); Appearance.setIslandSize(context, 0) },
-                        enabled = offset != 0 || Appearance.islandSize != 0)
-                    PlainButton("Turun", { Appearance.setCameraAlignment(context, true, offset + 1) }, enabled = offset < 6)
-                }
-                val size = Appearance.islandSize
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PlainButton("Kecilkan", { Appearance.setIslandSize(context, size - 1) }, enabled = size > -3)
-                    PlainButton("Besarkan", { Appearance.setIslandSize(context, size + 1) }, enabled = size < 3)
-                }
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    var allowed by remember { mutableStateOf(LiveIslandNotifications.hasPermission(context)) }
+    DisposableEffect(context, owner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                allowed = LiveIslandNotifications.hasPermission(context)
             }
         }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val askIsland = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        Appearance.markIslandPromptAnswered(context, true)
+        Appearance.setIsland(context, granted)
+        allowed = LiveIslandNotifications.hasPermission(context)
+    }
+    val hyperOs = remember { LiveIslandNotifications.isHyperOs() }
+    val footer = if (hyperOs) {
+        "Kabar pot tampil di sekitar kamera HP. Bila belum muncul, izinkan notifikasi Tane di pengaturan HP."
+    } else {
+        "Kabar pot tampil di bagian atas HP. Ketuk untuk langsung membuka potnya."
+    }
+    Group(footer = footer) {
+        ToggleCell(
+            "Kabar pot aktif di bilah atas",
+            Appearance.island && allowed,
+            { on ->
+                Appearance.markIslandPromptAnswered(context, true)
+                if (on && Build.VERSION.SDK_INT >= 33 &&
+                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+                ) {
+                    askIsland.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                } else if (on && !allowed) {
+                    Appearance.setIsland(context, true)
+                    context.startActivity(LiveIslandNotifications.settingsIntent(context))
+                } else {
+                    Appearance.setIsland(context, on)
+                }
+            },
+            subtitle = if (Appearance.island && !allowed) "Izin notifikasi belum aktif" else "Selalu aktif saat memantau kebun",
+        )
+        Cell(
+            "Pengaturan notifikasi HP",
+            onClick = { context.startActivity(LiveIslandNotifications.settingsIntent(context)) },
+        )
     }
 }
 

@@ -212,20 +212,26 @@ private suspend fun loadRender(resources: Resources, render: PlantRender, width:
 }
 
 /** The bend as an AGSL pass (API 33+): x moves with height squared (a stem bends like a rod held at the soil), the leaves'
- *  lag adds a cubic term at the tips, and a dry plant's top sinks a little. Below the rim nothing moves. */
+ *  lag adds a cubic term at the tips, and a dry plant's top sinks a little. A wilted one ([PlantStage]'s wilt) hangs: the
+ *  farther a leaf reaches from the stem, the lower it falls, and the green goes out of it. Below the rim nothing moves. */
 private const val BEND = """
 uniform shader image;
 uniform float2 origin;
 uniform float2 size;
 uniform float2 span;
 uniform float3 motion;
+uniform float wilt;
 half4 main(float2 p) {
     float y = (p.y - origin.y) / size.y;
     float h = clamp((span.x - y) / (span.x - span.y), 0.0, 1.0);
     float h2 = h * h;
     float dx = (motion.x * h2 + motion.y * h2 * h) * size.x;
-    float dy = motion.z * h2 * size.y;
-    return image.eval(float2(p.x - dx, p.y - dy));
+    float side = (p.x - origin.x) / size.x - 0.5;
+    float dy = (motion.z * h2 + wilt * (0.07 * h2 + 0.62 * side * side * h)) * size.y;
+    half4 c = image.eval(float2(p.x - dx - wilt * side * h * 0.1 * size.x, p.y - dy));
+    half grey = dot(c.rgb, half3(0.35, 0.5, 0.15));
+    half age = half(wilt * 0.62 * smoothstep(0.0, 0.1, h));
+    return half4(mix(c.rgb, grey * half3(1.14, 0.98, 0.62), age), c.a);
 }
 """
 
@@ -233,12 +239,13 @@ half4 main(float2 p) {
 private class Bender {
     val shader = RuntimeShader(BEND)
     val brush = object : ShaderBrush() { override fun createShader(size: Size): Shader = shader }
-    fun bind(image: BitmapShader, dst: Rect, top: Float, bend: Float, trail: Float, droop: Float) {
+    fun bind(image: BitmapShader, dst: Rect, top: Float, bend: Float, trail: Float, droop: Float, wilt: Float) {
         shader.setInputShader("image", image)
         shader.setFloatUniform("origin", dst.left, dst.top)
         shader.setFloatUniform("size", dst.width, dst.height)
         shader.setFloatUniform("span", PlantRender.RIM, top)
         shader.setFloatUniform("motion", bend, trail, droop)
+        shader.setFloatUniform("wilt", wilt)
     }
 }
 
@@ -250,7 +257,8 @@ private class Shown(val render: PlantRender, val image: ImageBitmap)
  * (with [breeze]) takes a light gust every 7 to 11 s. With reduced motion it is a still picture.
  */
 @Composable internal fun PlantStage(render: PlantRender, modifier: Modifier = Modifier, sway: Sway = rememberSway(),
-                                    dryness: Float = 0f, breeze: Boolean = false, description: String? = null, light: Color = Color.White) {
+                                    dryness: Float = 0f, breeze: Boolean = false, description: String? = null, light: Color = Color.White,
+                                    wilt: () -> Float = { 0f }) {
     val p = palette
     val still = LocalReducedMotion.current
     val resources = LocalContext.current.resources
@@ -305,7 +313,7 @@ private class Shown(val render: PlantRender, val image: ImageBitmap)
                     val grow = if (incoming) lerp(ratio, 1f, f) else lerp(1f, ratio, f)
                     // A short plant leans less than a tall one under the same push: the bend scales with its height.
                     val k = layer.render.reach / PlantRender.FULL_REACH
-                    if (alpha > 0f) drawRender(layer, image, dst, alpha, sway.bend * k, (sway.lag - sway.bend) * k, droop * k, grow, filter, bender)
+                    if (alpha > 0f) drawRender(layer, image, dst, alpha, sway.bend * k, (sway.lag - sway.bend) * k, droop * k, grow, filter, bender, wilt())
                 }
             }
         })
@@ -322,17 +330,17 @@ private fun bitmapShaderFor(layer: Shown, dst: Rect): BitmapShader? = if (Build.
     }
 
 private fun DrawScope.drawRender(layer: Shown, image: BitmapShader?, dst: Rect, alpha: Float, bend: Float, trail: Float, droop: Float,
-                                 grow: Float, filter: ColorFilter?, bender: Any?) {
+                                 grow: Float, filter: ColorFilter?, bender: Any?, wilt: Float = 0f) {
     if (grow != 1f) {
         // The plant (above the rim) is scaled about the middle of the rim; the pot below it is drawn as it is.
         val rimY = dst.top + PlantRender.RIM * dst.height
-        clipRect(bottom = rimY) { scale(grow, Offset(dst.center.x, rimY)) { drawRender(layer, image, dst, alpha, bend, trail, droop, 1f, filter, bender) } }
+        clipRect(bottom = rimY) { scale(grow, Offset(dst.center.x, rimY)) { drawRender(layer, image, dst, alpha, bend, trail, droop, 1f, filter, bender, wilt) } }
         clipRect(top = rimY) { drawRender(layer, image, dst, alpha, 0f, 0f, 0f, 1f, filter, bender) }
         return
     }
-    val moving = bend != 0f || trail != 0f || droop != 0f
+    val moving = bend != 0f || trail != 0f || droop != 0f || wilt != 0f
     if (moving && Build.VERSION.SDK_INT >= 33 && bender is Bender && image != null) {
-        bender.bind(image, dst, layer.render.top, bend, trail * .8f, droop)
+        bender.bind(image, dst, layer.render.top, bend, trail * .8f, droop, wilt)
         drawRect(bender.brush, dst.topLeft, dst.size, alpha, colorFilter = filter)
         return
     }

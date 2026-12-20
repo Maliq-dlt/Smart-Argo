@@ -47,6 +47,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -73,6 +79,7 @@ internal val LocalMascotSubject = staticCompositionLocalOf<MutableState<String?>
  * pot on Hari ini, or chart on Aktivitas. Stored as window bounds keyed by id so leaving composition clears them.
  */
 @Stable internal class NagiInterest {
+    internal var scrubbing by mutableStateOf(false)
     internal val targets = mutableStateMapOf<String, Rect>()
     /** The visible target closest to the tab bar ([barTop] in window px), or null when none stands above it. */
     internal fun nearest(barTop: Float): Rect? = targets.values
@@ -80,6 +87,22 @@ internal val LocalMascotSubject = staticCompositionLocalOf<MutableState<String?>
         .maxByOrNull { minOf(it.bottom, barTop) }
 }
 internal val LocalNagiInterest = staticCompositionLocalOf<NagiInterest?> { null }
+
+// Observe the chart without consuming the gesture its picker or list needs.
+internal fun Modifier.nagiScrub() = composed {
+    val interest = LocalNagiInterest.current ?: return@composed this
+    pointerInput(interest) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            interest.scrubbing = true
+            try {
+                while (awaitPointerEvent(PointerEventPass.Initial).changes.any { it.pressed }) Unit
+            } finally {
+                interest.scrubbing = false
+            }
+        }
+    }
+}
 
 /** Reports this composable as a point of interest Nagi may stop under and gaze at from the tab bar (section 18). */
 internal fun Modifier.nagiInterest(key: String): Modifier = composed {
@@ -117,6 +140,8 @@ internal const val NAGI_HOME_AFTER_MS = 45_000L
 internal const val NAGI_HOME_LOOK_MS = 450L
 /** Whether a saved place ([FloatingNagi]'s `left`, x and y as shares of the room) is on the bar; null is his perch. */
 internal fun onBarNow(left: FloatArray?) = left?.let { it[1] > .999f } ?: true
+/** How long Nagi sits in full view when he has something to show, before he slips behind the bar (38f). */
+internal const val NAGI_SEEN_MS = 5_000L
 private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk dua kali untuk bertanya. Geser aku ke mana saja."
 
 /**
@@ -173,16 +198,44 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
             var glance by remember { mutableStateOf<Float?>(null) }
             var homeGaze by remember { mutableStateOf<Offset?>(null) }
             var interestGaze by remember { mutableStateOf<Offset?>(null) }
-            // The screen behind him scrolls: he is nudged along with it (at most 5 dp) and eases back once it stops, without
-            // passing his seat. Each scrolled frame restarts the nudge, so a long scroll keeps him leaning the whole way.
-            val sway = remember { Animatable(0f) }
-            val most = with(density) { 5.dp.toPx() }
-            LaunchedEffect(still) {
-                if (!still) snapshotFlow(scrolled).collectLatest { dy ->
-                    sway.animateTo((dy * .25f).coerceIn(-most, most), tween(90, easing = LinearEasing))
-                    sway.animateTo(0f, spring(1f, Spring.StiffnessLow))
+            val onBar = onBarNow(left)
+            val scroll by rememberUpdatedState(scrolled)
+            var busy by remember { mutableStateOf(false) }
+            // 38f: in full view he covers the words above the bar, so he rests behind it with only his caping showing. He
+            // comes out when there is something to show (this pot was watered or its state changed) or when he is touched.
+            var rest by rememberSaveable { mutableStateOf(false) }
+            val facts = remember(state, unit, now) { unit?.let { potFacts(state, it, now) } }
+            val watered = unit != null && state.pendingCare?.unitId == unit.id
+            val mood = moodFace(facts)
+            var known by remember { mutableStateOf(unit?.id to mood) }
+            LaunchedEffect(unit?.id, mood, watered) {
+                if (watered || known.first == unit?.id && known.second != mood) rest = false
+                known = unit?.id to mood
+            }
+            LaunchedEffect(talking, held) { if (talking || held) rest = false }
+            LaunchedEffect(rest, talking, held, onBar, mood, watered) {
+                if (rest || talking || held || !onBar) return@LaunchedEffect
+                delay(NAGI_SEEN_MS)
+                rest = true
+            }
+            LaunchedEffect(interest) {
+                var last = scroll()
+                snapshotFlow { scroll() to (interest?.scrubbing == true) }.collectLatest { (position, scrubbing) ->
+                    if (position != last || scrubbing) { busy = true; rest = true }
+                    last = position
+                    if (!scrubbing && busy) {
+                        delay(700)
+                        busy = false
+                    }
                 }
             }
+            val hide = (busy || rest) && onBar && !talking && !held
+            val sink = animateFloatAsState(if (hide) 1f else 0f, when {
+                still -> tween(Motion.REDUCED_FADE, easing = Motion.Emphasized)
+                hide -> Motion.element()
+                else -> Motion.screen()
+            }, label = "Nagi mengintip")
+            val depth = h * .92f - with(density) { 22.dp.toPx() }
             // Now and then, while he sits on the bar, he gets up and walks along it to another seat: eased start and stop,
             // a step every 16 dp as a smooth up-and-down (one cosine per step, nothing sprung), leaning and looking the way
             // he goes. When the screen reports a pot or chart above the bar, he stops under it and looks up for a moment.
@@ -191,7 +244,6 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
             var walkDir by remember { mutableFloatStateOf(0f) }
             val stride = with(density) { 16.dp.toPx() }
             val stepUp = with(density) { 2.5.dp.toPx() }
-            val onBar = onBarNow(left)
             LaunchedEffect(still, held, talking) {
                 glance = null
                 if (!still && !held && !talking) while (true) {
@@ -219,9 +271,9 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 finally { walkYFrom = Float.NaN; homeGaze = null }
                 left = if (abs(to.x - perch.x) < 1f) null else floatArrayOf(to.x / maxX, 1f)
             }
-            LaunchedEffect(still, held, talking, onBar, maxX, perch) {
+            LaunchedEffect(still, held, talking, onBar, maxX, perch, busy) {
                 interestGaze = null
-                if (still || held || talking || !onBar) return@LaunchedEffect
+                if (still || held || talking || !onBar || busy) return@LaunchedEffect
                 val pace = with(density) { 52.dp.toPx() }
                 while (true) {
                     delay(Random.nextLong(12_000, 22_000))
@@ -255,12 +307,22 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 Offset(gx, -.9f)
             } else null
             val walkLean by animateFloatAsState(if (still) 0f else walkDir * 4f, tween(300, easing = Motion.Emphasized), label = "Nagi berjalan")
-            val facts = remember(state, unit, now) { unit?.let { potFacts(state, it, now) } }
-            val watered = unit != null && state.pendingCare?.unitId == unit.id
+            // Reduced motion: he fades out, changes place unseen, and fades back in.
+            fun sunk() = if (still) (if (sink.value > .5f) 1f else 0f) else sink.value
             val carry = Modifier
                 .offset { IntOffset(at.value.x.roundToInt(), at.value.y.roundToInt()) }
                 .width(width)
                 .nagiSeat("perch")
+                .graphicsLayer {
+                    translationY = sunk() * depth
+                    alpha = if (still) abs(2f * sink.value - 1f) else 1f
+                }
+                .drawWithContent {
+                    if (sunk() == 0f) drawContent()
+                    else clipRect(bottom = size.height - sunk() * (size.height - 22.dp.toPx())) {
+                        this@drawWithContent.drawContent()
+                    }
+                }
                 .graphicsLayer { rotationZ = tilt; scaleX = lift; scaleY = lift; transformOrigin = TransformOrigin(.5f, .2f) }
                 .graphicsLayer {
                     val b = sin(breath.value) * alive
@@ -272,7 +334,7 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                     }
                     val bob = if (walked.isNaN()) 0f else (1f - cos(2f * PI.toFloat() * walked / stride)) / 2f * stepUp
                     rotationZ = walkLean
-                    if (!held) translationY = sway.value - bob
+                    if (!held) translationY = -bob
                 }
                 .pointerInput(maxX, perch) {
                     var last = 0L
@@ -299,7 +361,7 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 }
             val activeGaze = homeGaze ?: interestGaze ?: stillGaze
             TalkingMascot(model, unit?.id, Speaker.Nagi, { unit?.let { potFacts(state, it, now) } }, carry,
-                face = if (held || watered) Face.Happy else moodFace(facts),
+                face = if (held || watered) Face.Happy else mood,
                 look = when { held -> (lean / 14f).coerceIn(-1f, 1f); walkDir != 0f -> walkDir * .9f; activeGaze != null -> activeGaze.x; else -> glance },
                 lookY = if (held || walkDir != 0f) null else activeGaze?.y,
                 draggable = false, greeting = greeting, dismissBubble = dismissBubble,

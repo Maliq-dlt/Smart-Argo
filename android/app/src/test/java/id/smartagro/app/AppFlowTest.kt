@@ -267,7 +267,8 @@ class AppFlowTest {
         // Aktivitas keeps the plant that was open; its charts open the same chart sheet.
         compose.onNodeWithText("Aktivitas").performClick()
         compose.onAllNodesWithText("Cabai kebun").onFirst().assertIsDisplayed()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Jurnal"))
+        compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(
+            androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText("Jurnal"))
         // The Kondisi legend names the sensors too (as tabs); the chart card is the button.
         val phCard = hasText("pH tanah") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(phCard)
@@ -278,12 +279,12 @@ class AppFlowTest {
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
         compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
         compose.onNodeWithText("Dompet Sinar").assertIsDisplayed()
-        // Tampilan: picking Gelap switches the app's appearance; Otomatis puts it back (Appearance is app-wide state).
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Gelap"))
-        compose.onNodeWithText("Gelap").performClick()
+        // Tampilan: picking Gelap switches the app's appearance; Ikuti HP puts it back (Appearance is app-wide state).
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Gelap"))
+        compose.onNodeWithContentDescription("Gelap").performClick()
         compose.waitForIdle()
         assertEquals(2, Appearance.choice)
-        compose.onNodeWithText("Otomatis").performClick()
+        compose.onNodeWithText("Ikuti HP").performClick()
         compose.waitForIdle()
         assertEquals(0, Appearance.choice)
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Akhiri latihan"))

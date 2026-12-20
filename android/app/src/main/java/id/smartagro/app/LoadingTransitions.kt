@@ -556,7 +556,10 @@ internal object MascotPlayRotation {
 
             Column(
                 Modifier
-                    .width(236.dp)
+                    // The labels grow with the font size, so the rows may take the width they need.
+                    .padding(horizontal = 24.dp)
+                    .widthIn(max = 112.dp + 124.dp * captionScale())
+                    .fillMaxWidth()
                     .graphicsLayer { alpha = barsIn },
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -601,6 +604,8 @@ internal object MascotPlayRotation {
     }
 }
 
+@Composable private fun captionScale() = with(LocalDensity.current) { 12.sp.toDp() / 12.dp }
+
 @Composable private fun TelemetryLoadingRow(
     label: String,
     fill: Float,
@@ -610,7 +615,7 @@ internal object MascotPlayRotation {
     valueText: String,
 ) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(label, Modifier.width(82.dp), style = T.caption, color = ink, maxLines = 1)
+        Text(label, Modifier.width(82.dp * captionScale()), style = T.caption, color = ink, maxLines = 1)
         Box(
             Modifier
                 .weight(1f)
@@ -628,7 +633,7 @@ internal object MascotPlayRotation {
                     .background(color),
             )
         }
-        Text(valueText, Modifier.width(42.dp), style = T.caption, color = ink, textAlign = TextAlign.End, maxLines = 1)
+        Text(valueText, Modifier.width(42.dp * captionScale()), style = T.caption, color = ink, textAlign = TextAlign.End, maxLines = 1)
     }
 }
 
