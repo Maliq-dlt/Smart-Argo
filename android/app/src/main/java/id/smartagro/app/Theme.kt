@@ -150,7 +150,8 @@ fun icon(path: String): ImageVector = iconCache.getOrPut(path) {
         error = p.warn, tertiary = p.water)
     CompositionLocalProvider(LocalPalette provides p) {
         MaterialTheme(colorScheme = scheme, typography = Typography(
-            displaySmall = T.largeTitle, headlineLarge = T.largeTitle, headlineMedium = T.title1, headlineSmall = T.title2,
+            displayLarge = T.largeTitle, displayMedium = T.largeTitle, displaySmall = T.largeTitle,
+            headlineLarge = T.largeTitle, headlineMedium = T.title1, headlineSmall = T.title2,
             titleLarge = T.title3, titleMedium = T.headline, titleSmall = T.subhead.copy(fontWeight = FontWeight.SemiBold),
             bodyLarge = T.body, bodyMedium = T.subhead, bodySmall = T.footnote,
             labelLarge = T.headline, labelMedium = T.footnote.copy(fontWeight = FontWeight.Medium), labelSmall = T.caption,
