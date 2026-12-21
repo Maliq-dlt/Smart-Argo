@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
  * Springs are critically damped (no overshoot, no bounce); fades decelerate; nothing scales above 1.
  */
 object Motion {
+    val EaseOut = CubicBezierEasing(.22f, 1f, .36f, 1f)
     /** Material "emphasized decelerate": fast start, long soft landing. */
     val Emphasized = CubicBezierEasing(.05f, .7f, .1f, 1f)
     /** Position and size of controls, cards and rows. */

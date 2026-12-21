@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.changedToDown
+import androidx.compose.ui.input.pointer.changedToUp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.mutableStateOf
@@ -320,6 +321,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             LocalMascotSubject provides mascotSubject,
             LocalNagiInterest provides nagiInterest,
             LocalRippleConfiguration provides null,
+            LocalIslandVisible provides (showTabs && Appearance.island && state.units.isNotEmpty()),
             LocalShellHaze provides shellHaze,
             LocalShellBackdrop provides shellBackdrop,
             LocalStatusOverMedia provides overMedia,
@@ -342,22 +344,37 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                 ) || state.screen == Screen.DeleteAccount && state.deletionScheduled == null || state.screen == Screen.Login && state.auth != AuthStep.Welcome,
             ) { model.back() }
             Surface(Modifier.fillMaxSize().appearanceFade(reduced), color = palette.canvas, contentColor = palette.ink) {
-                // A finger anywhere while Nagi is in the air brings in at once what waits for him.
+                // A finger anywhere while Nagi is in the air brings in at once what waits for him. A finished tap (lifted
+                // without sliding) is handed to the island, which folds when it landed beside it, and to the watering sweep.
+                // Watched, never taken, and only after the tap has done what it was aimed at.
+                val taps = remember { mutableStateOf(0L to Offset.Zero) }
                 Box(Modifier.fillMaxSize().pointerInput(flight) {
                     awaitPointerEventScope {
+                        var down: Offset? = null
                         while (true) {
                             val changes = awaitPointerEvent(PointerEventPass.Initial).changes
-                            if (changes.any { it.changedToDown() }) flight.hurry()
+                            changes.firstOrNull { it.changedToDown() }?.let { flight.hurry(); down = it.position }
+                            changes.firstOrNull { it.changedToUp() }?.let { up ->
+                                if (down?.let { (up.position - it).getDistance() < viewConfiguration.touchSlop } == true)
+                                    taps.value = up.uptimeMillis to up.position
+                                down = null
+                            }
                         }
                     }
                 }) {
-                    // Watering confirmation plays only a quiet sound — no full-screen page ripple/pull outside single alert arrivals.
+                    // A watering note saved sends one ring across the screen from the button that saved it (the last tap),
+                    // once per note: a note already answered keeps quiet after the screen rotates or the theme changes.
+                    val sweepTint = palette.tint
                     val note = state.pendingCare?.takeIf { it.kind == "watering" }?.at?.toEpochMilli()
                     var answered by rememberSaveable { mutableStateOf<Long?>(null) }
                     LaunchedEffect(note) {
                         if (note == null || note == answered) return@LaunchedEffect
                         answered = note
+                        val sweeps = !reduced && pageRipple.supported
+                        val origin = taps.value.second
+                        delay(WATER_BEAT_MS)
                         UiSounds.play(context, UiSounds.Cue.Watered)
+                        if (sweeps) pageRipple.sweep(origin, sweepTint)
                     }
                     // Both sources: Haze for glass inside screens (nested in this box), the backdrop for glass above it.
                     Box(Modifier.fillMaxSize().backdropSource(shellBackdrop).hazeSource(shellHaze).pageRipple(pageRipple).imePadding()
@@ -444,7 +461,9 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     )
                     }
                     }
-                    // Always-active native system notification (Android 16 Live Updates / HyperOS HyperIsland) + single-arrival ripple.
+                    // The island around the front camera (ShellIsland.kt): above the screens and the tab bar, under sheets. It
+                    // carries the arrival ripple; the system notification (Island.kt) keeps the news outside Tane.
+                    if (showTabs) ShellIsland(state, taps) { model.openUnit(it) }
                     val liveActive = showTabs && state.units.isNotEmpty()
                     LiveIslandBridge(state, active = liveActive)
                     var promptDismissed by rememberSaveable { mutableStateOf(false) }

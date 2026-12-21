@@ -5,6 +5,17 @@ import androidx.compose.material3.Icon
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -167,11 +178,9 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
                 CompositionLocalProvider(LocalPeek provides host) {
                     FocusCard(focus, sites.find { it.id == focus.siteId }?.name, sentence, measured, trace,
                         watering = pending != null, zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
-                        when {
-                            pending != null -> PlainButton("Urungkan", model::undoCare, enabled = !state.pendingCareSending)
-                            focus.attention == Attention.NeedsWater && focus.unitId != null && !focus.awaitingReading ->
-                                TintedButton("Sudah disiram", { model.recordCareWithUndo(focus.unitId, "watering", null) },
-                                    enabled = !state.busy && state.pendingCare == null)
+                        if (focus.unitId != null && (pending != null ||
+                                focus.attention == Attention.NeedsWater && !focus.awaitingReading)) {
+                            WateringButton(focus.unitId, pending, state, model)
                         }
                     }
                 }
@@ -321,6 +330,49 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     }
 }
 
+internal const val WATER_BEAT_MS = 380L
+
+@Composable private fun WateringButton(unitId: String, pending: PendingCare?, state: AppState, model: AgroViewModel) {
+    val p = palette
+    val still = LocalReducedMotion.current
+    val context = LocalContext.current
+    var accepted by remember(unitId) { mutableStateOf<PendingCare?>(null) }
+    val success = pending != null && pending == accepted
+    LaunchedEffect(success) {
+        if (success) delay(WATER_BEAT_MS)
+        accepted = null
+    }
+    val undo = pending != null && !success
+    val enabled = if (undo) !state.pendingCareSending else !state.busy && state.pendingCare == null
+    val label = when { success -> "Tersiram"; undo -> "Urungkan"; else -> "Sudah disiram" }
+    val fill by animateColorAsState(when {
+        undo -> p.soft.copy(alpha = 0f)
+        success || enabled -> p.soft
+        else -> p.fill
+    }, Motion.fade(150), label = "Tombol siram")
+    Box(Modifier.heightIn(min = 52.dp).clip(CircleShape).background(fill)
+        .clickable(interactionSource = null, indication = null, enabled = enabled, role = Role.Button) {
+            if (undo) model.undoCare() else {
+                model.recordCareWithUndo(unitId, "watering", null)
+                accepted = model.state.pendingCare
+                if (accepted != null) UiSounds.play(context, UiSounds.Cue.Press)
+            }
+        }.semantics { liveRegion = LiveRegionMode.Polite }
+        .then(if (still) Modifier else Modifier.animateContentSize(Motion.element(), Alignment.Center)),
+        contentAlignment = Alignment.Center) {
+        AnimatedContent(label, transitionSpec = {
+            (fadeIn(Motion.fade(150)) togetherWith fadeOut(Motion.fade(150))).using(null)
+        }, contentAlignment = Alignment.Center, label = "Catatan siram") { text ->
+            Row(Modifier.padding(horizontal = if (text == "Urungkan") 12.dp else 22.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (text == "Tersiram") DrawnCheck(p.onSoft)
+                Text(text, style = if (text == "Urungkan") T.body else T.headline, textAlign = TextAlign.Center,
+                    color = when { !enabled && !success -> p.tertiary; text == "Urungkan" -> p.tint; else -> p.onSoft })
+            }
+        }
+    }
+}
+
 /** One reading in a capsule: the sensor's glyph in its color, then the rolling value. */
 @Composable private fun ReadingChip(glyph: String, text: String, color: Color, label: String) {
     val p = palette
@@ -352,7 +404,9 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     val tone = toneOf(pot)
     val render = renderFor(pot.species, pot.day)
     val glow = p.soft
-    Column(modifier.nagiInterest("pot-${pot.id}").then(if (pot.unitId == null) Modifier.pressFeedback() else Modifier).potHold(pot).clip(RoundedCornerShape(24.dp)).background(p.cell)
+    Column(modifier.nagiInterest("pot-${pot.id}").then(if (pot.unitId == null) Modifier.pressFeedback() else Modifier).potHold(pot)
+        // Rincian grows out of the tile it was opened from: without it the screen came in on one frame (Maliq 21 Des).
+        .then(pot.unitId?.let { Modifier.zoom("unit-$it") } ?: Modifier).clip(RoundedCornerShape(24.dp)).background(p.cell)
         .clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = pot.open)) {
         Box(Modifier.fillMaxWidth().height(132.dp).drawBehind {
             val radius = size.minDimension * .62f

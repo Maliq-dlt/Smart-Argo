@@ -3,6 +3,7 @@ package id.smartagro.app
 import android.app.Notification
 import android.content.Context
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
@@ -152,14 +153,13 @@ class IslandTest {
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    @Test fun fakeInAppIslandAndManualCameraControlsAreGoneAndPinStillWorks() {
+    @Test fun islandStartsCollapsedAndPinStillWorksWithoutACameraCutout() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         compose.waitForIdle()
-        // No fake in-app camera pill overlay exists anymore.
-        compose.onNodeWithTag("island").assertDoesNotExist()
+        compose.onNodeWithTag("island").assertIsDisplayed()
         compose.onNodeWithTag("island-stack").assertDoesNotExist()
 
-        // Account > Tampilan exposes the native live notification setting without manual camera size buttons.
+        // This test display has no camera cutout. Notification permission is separate from the in-app island.
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
         compose.onNodeWithText("Kabar pot aktif di bilah atas").performScrollTo().assertExists()
         compose.onNodeWithText("Sejajarkan dengan kamera").assertDoesNotExist()

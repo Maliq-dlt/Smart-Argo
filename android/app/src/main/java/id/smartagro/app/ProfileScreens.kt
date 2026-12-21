@@ -239,8 +239,8 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
             else -> item(key = "confirm") {
                 Heading("Hapus akun ${state.displayName.ifBlank { state.email }}?",
                     "Anda keluar dari semua perangkat sekarang${if (serials.isEmpty()) "" else " dan ${serials.size} produk dilepas"}. Data dihapus permanen pada $purge.")
-                PrimaryButton(if (state.busy) "Menghapus…" else "Hapus akun", model::requestDeletion, Modifier.padding(16.dp).fillMaxWidth(),
-                    enabled = !state.busy, busy = state.busy, destructive = true)
+                SlideToConfirm("Geser untuk menghapus akun", "Menghapus…", model::requestDeletion,
+                    enabled = !state.busy, busy = state.busy, modifier = Modifier.padding(16.dp))
                 PlainButton("Batal", model::back, Modifier.padding(horizontal = 16.dp).fillMaxWidth(), enabled = !state.busy)
             }
         }

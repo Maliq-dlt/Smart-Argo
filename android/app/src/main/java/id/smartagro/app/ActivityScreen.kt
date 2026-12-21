@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -448,7 +449,8 @@ private fun dayLabel(day: LocalDate): String = when (day) {
             if (still) list.scrollToItem(index) else list.animateScrollBy((index - list.firstVisibleItemIndex) * stepPx - list.firstVisibleItemScrollOffset, Motion.element())
         }
     }
-    LazyRow(Modifier.fillMaxWidth().drawWithCache {
+    // The ring is drawn over the row, so it must stay inside it: past the edge it showed through the filter button.
+    LazyRow(Modifier.fillMaxWidth().clipToBounds().drawWithCache {
         val stroke = Stroke(2.dp.toPx())
         val step = seat.toPx()
         onDrawWithContent {

@@ -391,6 +391,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     Text(listOfNotNull(unit.crop, today?.let { "Hari ke-$it" }).joinToString(" · "), Modifier.padding(top = 2.dp),
                         style = T.subhead, color = p.secondary)
                     RollingPercent(h.moisture, Modifier.padding(top = 14.dp))
+                    MoistureRuler(h.moisture, ref, Modifier.padding(top = 8.dp))
                     Text(sentence, Modifier.padding(top = 6.dp), style = T.body, color = p.ink)
                     Text(when {
                         state.demo -> "Data latihan"

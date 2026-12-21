@@ -44,6 +44,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.input.pointer.pointerInput
@@ -487,8 +489,11 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val turnstileKey = BuildConfig.TURNSTILE_SITE_KEY.trim()
     var captchaToken by remember { mutableStateOf<String?>(null) }
     var captchaReset by remember { mutableIntStateOf(0) }
-    val ok = model.config.valid && !state.busy && (turnstileKey.isEmpty() || !captchaToken.isNullOrBlank()) && EMAIL.matches(email.trim())
+    var invalidEmail by remember { mutableStateOf(false) }
+    val validEmail = EMAIL.matches(email.trim())
+    val ok = model.config.valid && !state.busy && (turnstileKey.isEmpty() || !captchaToken.isNullOrBlank()) && validEmail
     val send = {
+        invalidEmail = !validEmail
         if (ok) {
             val token = captchaToken
             model.requestReset(email, token)
@@ -497,8 +502,10 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     }
     StepPage("Masuk", model::back, PhosphorPaths.Key, "Atur ulang kata sandi", AnnotatedString("Kami kirim kode 6 angka ke email akun Anda."), state.busy) {
         Group {
-            FieldRow("Email", email, { if (it.length <= 320) email = it }, placeholder = "nama@email.com", keyboard = KeyboardType.Email,
-                type = ContentType.Username + ContentType.EmailAddress, ime = ImeAction.Send, onIme = send, enabled = !state.busy)
+            FieldRow("Email", email, { if (it.length <= 320) { email = it; invalidEmail = false } }, placeholder = "nama@email.com", keyboard = KeyboardType.Email,
+                type = ContentType.Username + ContentType.EmailAddress, ime = ImeAction.Send, onIme = send, enabled = !state.busy,
+                onFocus = { if (!it && email.isNotBlank()) invalidEmail = !validEmail },
+                error = if (invalidEmail) "Periksa kembali alamat email." else null)
         }
         Message(state)
         if (turnstileKey.isNotEmpty()) {
@@ -656,39 +663,70 @@ private fun sentTo(before: String, email: String, after: String) =
 @Composable internal fun FieldRow(label: String, value: String, onValue: (String) -> Unit, placeholder: String = "", secure: Boolean = false,
                                  keyboard: KeyboardType = KeyboardType.Text, ime: ImeAction = ImeAction.Next, onIme: (() -> Unit)? = null,
                                  type: ContentType? = null, capitalize: Boolean = false, enabled: Boolean = true, singleLine: Boolean = true, onFocus: (Boolean) -> Unit = {},
-                                 onShown: (Boolean) -> Unit = {}) {
+                                 onShown: (Boolean) -> Unit = {}, error: String? = null) {
     val p = palette
     val focus = LocalFocusManager.current
     var shown by remember { mutableStateOf(false) }
     val stacked = LocalDensity.current.fontScale > 1.15f
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-        BasicTextField(value, onValue, Modifier.weight(1f).onFocusChanged { onFocus(it.isFocused) }.semantics { if (type != null) contentType = type },
-            enabled = enabled, singleLine = singleLine, textStyle = T.body.copy(color = if (enabled) p.ink else p.secondary), cursorBrush = SolidColor(p.tint),
-            visualTransformation = if (secure && !shown) PasswordVisualTransformation() else VisualTransformation.None,
-            keyboardOptions = KeyboardOptions(capitalization = if (capitalize) KeyboardCapitalization.Characters.takeIf { keyboard == KeyboardType.Ascii }
-                ?: KeyboardCapitalization.Words else KeyboardCapitalization.None, autoCorrectEnabled = false,
-                keyboardType = if (secure) KeyboardType.Password else keyboard, imeAction = ime),
-            keyboardActions = KeyboardActions(onAny = { if (onIme != null) onIme() else focus.moveFocus(FocusDirection.Down) }),
-            decorationBox = { inner ->
-                val field = @Composable {
-                    Box(contentAlignment = Alignment.CenterStart) {
-                        if (value.isEmpty()) Text(placeholder, style = T.body, color = p.tertiary, maxLines = 2)
-                        inner()
+    Column {
+        Row(Modifier.fillMaxWidth().heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            BasicTextField(value, onValue, Modifier.weight(1f).onFocusChanged { onFocus(it.isFocused) }.semantics { if (type != null) contentType = type },
+                enabled = enabled, singleLine = singleLine, textStyle = T.body.copy(color = if (enabled) p.ink else p.secondary), cursorBrush = SolidColor(p.tint),
+                visualTransformation = if (secure && !shown) PasswordVisualTransformation() else VisualTransformation.None,
+                keyboardOptions = KeyboardOptions(capitalization = if (capitalize) KeyboardCapitalization.Characters.takeIf { keyboard == KeyboardType.Ascii }
+                    ?: KeyboardCapitalization.Words else KeyboardCapitalization.None, autoCorrectEnabled = false,
+                    keyboardType = if (secure) KeyboardType.Password else keyboard, imeAction = ime),
+                keyboardActions = KeyboardActions(onAny = { if (onIme != null) onIme() else focus.moveFocus(FocusDirection.Down) }),
+                decorationBox = { inner ->
+                    val field = @Composable {
+                        Box(contentAlignment = Alignment.CenterStart) {
+                            if (value.isEmpty()) Text(placeholder, style = T.body, color = p.tertiary, maxLines = 2)
+                            inner()
+                        }
                     }
-                }
-                val edge = Modifier.fillMaxWidth().padding(start = 16.dp, end = if (secure || enabled) 0.dp else 16.dp)
-                if (stacked) Column(edge.padding(vertical = 10.dp)) {
-                    Text(label, style = T.subhead, color = p.secondary)
-                    Box(Modifier.padding(top = 4.dp)) { field() }
-                } else Row(edge.padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, Modifier.width(108.dp), style = T.body, color = p.ink)
-                    Box(Modifier.weight(1f)) { field() }
-                }
-            })
-        if (secure) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { shown = !shown; onShown(shown) }
-            .semantics { contentDescription = if (shown) "Sembunyikan kata sandi" else "Tampilkan kata sandi" }, contentAlignment = Alignment.Center) {
-            Icon(icon(if (shown) PhosphorPaths.EyeSlash else PhosphorPaths.Eye), null, Modifier.size(20.dp), tint = p.secondary)
-        } else if (enabled) ClearDroplet(value.isNotEmpty()) { onValue("") }
+                    val edge = Modifier.fillMaxWidth().padding(start = 16.dp, end = if (secure || enabled) 0.dp else 16.dp)
+                    if (stacked) Column(edge.padding(vertical = 10.dp)) {
+                        Text(label, style = T.subhead, color = p.secondary)
+                        Box(Modifier.padding(top = 4.dp)) { field() }
+                    } else Row(edge.padding(vertical = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(label, Modifier.width(108.dp), style = T.body, color = p.ink)
+                        Box(Modifier.weight(1f)) { field() }
+                    }
+                })
+            if (secure) Box(Modifier.size(48.dp).clip(CircleShape).clickable(role = Role.Button) { shown = !shown; onShown(shown) }
+                .semantics { contentDescription = if (shown) "Sembunyikan kata sandi" else "Tampilkan kata sandi" }, contentAlignment = Alignment.Center) {
+                Icon(icon(if (shown) PhosphorPaths.EyeSlash else PhosphorPaths.Eye), null, Modifier.size(20.dp), tint = p.secondary)
+            } else if (enabled) ClearDroplet(value.isNotEmpty()) { onValue("") }
+        }
+        FieldError(error)
+    }
+}
+
+@Composable private fun FieldError(error: String?) {
+    val still = LocalReducedMotion.current
+    val context = LocalContext.current
+    val p = palette
+    var message by remember { mutableStateOf<String?>(null) }
+    val show = remember { Animatable(0f) }
+    LaunchedEffect(error) {
+        if (!error.isNullOrBlank()) {
+            message = error
+            UiSounds.play(context, UiSounds.Cue.Open)
+            show.animateTo(1f, if (still) Motion.fade(Motion.REDUCED_FADE) else tween(220, easing = Motion.EaseOut))
+            delay(2000)
+        }
+        if (message != null) {
+            show.animateTo(0f, Motion.fade(150))
+            message = null
+        }
+    }
+    message?.let {
+        Text(it, Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)
+            .graphicsLayer {
+                alpha = show.value
+                translationY = if (still || show.targetValue == 0f) 0f else (1f - show.value) * 8.dp.toPx()
+            }.background(p.warn.copy(alpha = .1f), RoundedCornerShape(16.dp)).padding(horizontal = 12.dp, vertical = 6.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite }, style = T.footnote, color = p.warn)
     }
 }
 
@@ -776,24 +814,28 @@ internal fun ReverifyButton(label: String, mfa: Boolean, busy: Boolean, password
         busy = busy)
 }
 
-/**
- * The clear button of a field as a droplet of it (Liquid Glass UI's GlassInput, MIT): it swells out of the field's
- * edge while there is text and melts back in when there is none, on the soft liquid spring. It always keeps its
- * 44 dp place, so the text never shifts; hidden, it takes no touches and TalkBack skips it.
- */
-@Composable private fun ClearDroplet(visible: Boolean, onClear: () -> Unit) {
+/** Keep the target in place so clearing the field never moves the cursor or the text. */
+@Composable internal fun ClearDroplet(visible: Boolean, onClear: () -> Unit) {
     val p = palette
-    val context = androidx.compose.ui.platform.LocalContext.current
+    val context = LocalContext.current
     val still = LocalReducedMotion.current
-    val out = androidx.compose.animation.core.animateFloatAsState(if (visible) 1f else 0f,
-        if (still) androidx.compose.animation.core.snap() else Motion.liquid(), label = "Tetes hapus")
-    Box(Modifier.size(44.dp).then(if (visible) Modifier.clip(CircleShape).clickable(role = Role.Button) {
+    val out = remember { Animatable(0f) }
+    LaunchedEffect(visible, still) {
+        if (visible) {
+            UiSounds.play(context, UiSounds.Cue.Open)
+            out.animateTo(1f, if (still) Motion.fade(Motion.REDUCED_FADE) else tween(220, easing = Motion.EaseOut))
+        } else out.animateTo(0f, Motion.fade(150))
+    }
+    Box(Modifier.size(48.dp).then(if (visible) Modifier.clip(CircleShape).clickable(role = Role.Button) {
         UiSounds.play(context, UiSounds.Cue.Close); onClear()
-    }.semantics { contentDescription = "Hapus isian" } else Modifier), contentAlignment = Alignment.Center) {
-        // A drop leaving the field: a little wider than tall on the way out, round once it is there.
-        Box(Modifier.size(20.dp).graphicsLayer { val k = out.value; alpha = k.coerceIn(0f, 1f); scaleX = k * (1f + .25f * (1f - k)); scaleY = k }
-            .clip(CircleShape).background(p.tertiary.copy(alpha = .55f)), contentAlignment = Alignment.Center) {
-            Icon(icon(PhosphorPaths.XBold), null, Modifier.size(10.dp), tint = p.raised)
+    }.semantics { contentDescription = "Hapus teks" } else Modifier), contentAlignment = Alignment.Center) {
+        Box(Modifier.size(22.dp).graphicsLayer {
+            alpha = out.value
+            transformOrigin = TransformOrigin(1f, .5f)
+            scaleX = if (still) 1f else .6f + .4f * out.value
+            scaleY = scaleX
+        }.clip(CircleShape).background(p.secondary), contentAlignment = Alignment.Center) {
+            Icon(icon(PhosphorPaths.XBold), null, Modifier.size(11.dp), tint = p.raised)
         }
     }
 }

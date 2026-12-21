@@ -257,6 +257,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable private fun AppearanceGroup() {
     SectionTitle("Tampilan")
     Group(footer = "Geser mataharinya untuk mode gelap. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
@@ -307,6 +308,35 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             "Pengaturan notifikasi HP",
             onClick = { context.startActivity(LiveIslandNotifications.settingsIntent(context)) },
         )
+    }
+    // Inside Tane the island is drawn by the app (ShellIsland.kt): its place and size around the camera stay adjustable.
+    val camera = islandCamera()
+    if (camera != null && Appearance.island) {
+        val aligned = Appearance.alignCamera
+        val offset = Appearance.cameraOffset
+        Group(footer = if (aligned) "Di dalam Tane, ketuk kapsul atau tepat di bawahnya untuk membuka kabar. Atur bila belum pas dengan kamera."
+            else "Di dalam Tane, kapsul tampil di bawah bilah status.") {
+            ToggleCell("Sejajarkan dengan kamera", aligned, { Appearance.setCameraAlignment(context, it, offset) },
+                subtitle = when {
+                    !aligned -> null
+                    offset < 0 -> "${-offset} langkah ke atas"
+                    offset > 0 -> "$offset langkah ke bawah"
+                    else -> "Posisi otomatis"
+                })
+            if (aligned) {
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    PlainButton("Naik", { Appearance.setCameraAlignment(context, true, offset - 1) }, enabled = offset > -6)
+                    PlainButton("Atur ulang", { Appearance.setCameraAlignment(context, true, 0); Appearance.setIslandSize(context, 0) },
+                        enabled = offset != 0 || Appearance.islandSize != 0)
+                    PlainButton("Turun", { Appearance.setCameraAlignment(context, true, offset + 1) }, enabled = offset < 6)
+                }
+                val size = Appearance.islandSize
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    PlainButton("Kecilkan", { Appearance.setIslandSize(context, size - 1) }, enabled = size > -3)
+                    PlainButton("Besarkan", { Appearance.setIslandSize(context, size + 1) }, enabled = size < 3)
+                }
+            }
+        }
     }
 }
 

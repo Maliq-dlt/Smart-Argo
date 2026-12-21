@@ -17,6 +17,9 @@ import androidx.compose.foundation.gestures.AnchoredDraggableDefaults
 import androidx.compose.foundation.gestures.AnchoredDraggableState
 import androidx.compose.foundation.gestures.DraggableAnchors
 import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.gestures.anchoredDraggable
 import androidx.compose.foundation.gestures.animateTo
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -106,6 +109,7 @@ import androidx.compose.ui.draw.drawWithContent
 val LocalBottomClearance = staticCompositionLocalOf { 0.dp }
 /** At large type the list has a shorter viewport instead of scrolling through the mascot. */
 internal val LocalReadingInset = staticCompositionLocalOf { 0.dp }
+internal val LocalIslandVisible = staticCompositionLocalOf { false }
 /** Set by a screen whose top is an image (the plant stage) so the shell draws light status bar icons over it. */
 val LocalStatusOverMedia = staticCompositionLocalOf<MutableState<Boolean>> { mutableStateOf(false) }
 /** The shell's blur source; bars sample the content behind them. Null in tests and previews: bars fall back to a tint. */
@@ -189,17 +193,25 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     Box(modifier.fillMaxWidth()) {
         // No glass while nothing is under the bar: a transparent layer would still blur every frame.
         if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.edgeGlass(haze, p, 24.dp))
-        Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+        val island = LocalIslandVisible.current
+        val safe = if (island) Modifier.padding(top = islandSafeTop()) else Modifier.statusBarsPadding()
+        Box(Modifier.fillMaxWidth().then(safe).heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
+            // Keep the inline title below the capsule, including when the large title scrolls away.
             if (progress > .01f) {
-                Text(title, Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp).graphicsLayer { alpha = progress },
-                    style = T.headline.copy(fontSize = capped(17)),
+                val titleSpace = if (island) Modifier.padding(horizontal = 100.dp).padding(top = IslandLabelTop)
+                    else Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp)
+                Text(title, titleSpace.graphicsLayer { alpha = progress },
+                    style = if (island) T.headline.copy(fontSize = capped(15), lineHeight = capped(20))
+                        else T.headline.copy(fontSize = capped(17)),
                     color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Box { if (back != null && onBack != null) BackButton(back, onBack, floating) }
-                Spacer(Modifier.weight(1f))
+                // A long back label must never extend underneath the island's touch target.
+                val side = if (island) Modifier.weight(1f) else Modifier
+                Box(side) { if (back != null && onBack != null) BackButton(back, onBack, floating) }
+                Spacer(if (island) Modifier.width(IslandWidth + 4.dp) else Modifier.weight(1f))
                 CompositionLocalProvider(LocalBarGlass provides floating) {
-                    Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
+                    Row(side, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
                 }
             }
         }
@@ -263,7 +275,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     } }
     val titleIn = ((scroll - .48f) / .52f).coerceIn(0f, 1f)
     val glassIn = (scroll * 2f).coerceAtMost(1f)
-    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val top = if (LocalIslandVisible.current) islandSafeTop() else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The list is also what the bar's glass buttons bend (Android 13+), as on iOS 26 where bar buttons are glass.
     val under = rememberShellBackdrop(p.canvas)
     Box(modifier.fillMaxSize().background(p.canvas)) {
@@ -385,15 +397,19 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     }
     if (onAdd != null) {
         var expanded by remember { mutableStateOf(false) }
-        TanePopup("Tambah", expanded, { expanded = false }, Opening.Grow, end = true, trigger = {
+        TanePopup("Tambah", expanded, { expanded = false }, Opening.Throw, end = true, trigger = {
             Box(Modifier.size(62.dp).glassChrome().clickable(role = Role.Button) {
                 haptics.tick()
                 expanded = true
             }, contentAlignment = Alignment.Center) {
-                Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
+                if (!expanded || still) Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
             }
         }) { progress ->
-            Column(Modifier.verticalScroll(rememberScrollState()).graphicsLayer { alpha = progress() }) {
+            Column(Modifier.verticalScroll(rememberScrollState()).graphicsLayer {
+                alpha = progress()
+                scaleX = 1.2f - .2f * alpha
+                scaleY = scaleX
+            }) {
                 Cell("Siapkan pot", subtitle = "Lokasi atau zona baru untuk tanaman", glyph = PhosphorPaths.Plant,
                     onClick = { if (expanded) { expanded = false; onAdd(true) } })
                 Cell("Pasang perangkat", subtitle = "Hubungkan pot Tane dengan kode QR", glyph = PhosphorPaths.QrCode,
@@ -613,6 +629,76 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
         Text(text, style = if (kind == Kind.Plain) T.body else T.headline, color = fg, textAlign = TextAlign.Center)
     }
 }
+@Composable internal fun SlideToConfirm(label: String, busyLabel: String, onConfirm: () -> Unit, enabled: Boolean, busy: Boolean,
+                                       modifier: Modifier = Modifier) {
+    val p = palette
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val still = LocalReducedMotion.current
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableFloatStateOf(0f) }
+    var locked by remember(busy) { mutableStateOf(busy) }
+    val active = enabled && !busy && !locked
+    val action by rememberUpdatedState(onConfirm)
+    var returning by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun confirm(): Boolean {
+        if (!active || locked) return false
+        returning?.cancel()
+        locked = true
+        progress = 1f
+        haptics.success()
+        UiSounds.play(context, UiSounds.Cue.Confirm)
+        action()
+        return true
+    }
+    LaunchedEffect(busy, enabled) {
+        returning?.cancel()
+        progress = if (busy) 1f else 0f
+    }
+    BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(p.fill)
+        .semantics(mergeDescendants = true) {
+            if (active) customActions = listOf(CustomAccessibilityAction("Hapus akun", ::confirm)) else disabled()
+            stateDescription = when { busy -> busyLabel; locked -> "Dikonfirmasi"; !enabled -> "Belum tersedia"
+                else -> "${(progress * 100).roundToInt()} persen" }
+        }.padding(4.dp), contentAlignment = Alignment.CenterStart) {
+        val travel = constraints.maxWidth - with(LocalDensity.current) { 48.dp.roundToPx() }
+        Text(if (busy) busyLabel else label,
+            Modifier.fillMaxWidth().graphicsLayer { alpha = if (busy) 1f else 1f - progress }
+                .padding(start = if (busy) 12.dp else 56.dp, end = if (busy) 56.dp else 12.dp, top = 4.dp, bottom = 4.dp),
+            style = T.subhead, color = p.warn, textAlign = TextAlign.Center)
+        Box(Modifier.size(48.dp).graphicsLayer { translationX = progress * travel.coerceAtLeast(0) }
+            .floatingSurface(CircleShape, false, null)
+            .pointerInput(active, still, travel) {
+                if (!active || travel <= 0) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    val start = progress
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        ?: return@awaitEachGesture
+                    returning?.cancel()
+                    fun move(position: Float) {
+                        if (locked) return
+                        progress = position.coerceIn(0f, 1f)
+                        if (progress >= .85f) confirm()
+                    }
+                    move(start + (drag.position.x - down.position.x) / travel)
+                    horizontalDrag(drag.id) { change ->
+                        move(progress + (change.position.x - change.previousPosition.x) / travel)
+                        change.consume()
+                    }
+                    if (!locked) {
+                        if (still) progress = 0f
+                        else returning = scope.launch {
+                            animate(progress, 0f, animationSpec = Motion.element()) { value, _ -> progress = value }
+                        }
+                    }
+                }
+            }, contentAlignment = Alignment.Center) {
+            Icon(icon(PhosphorPaths.ArrowUpRight), null, Modifier.size(22.dp).graphicsLayer { rotationZ = 45f }, tint = p.warn)
+        }
+    }
+}
+
 /** The prominent action of a screen (HIG buttons: one prominent style per view). */
 /** With [indicator] false a busy button keeps its size and says it is working in its own words ("Masuk…"), without a spinner. */
 @Composable fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false,

@@ -2,6 +2,8 @@ package id.smartagro.app
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.time.LocalDate
+import java.time.YearMonth
 import kotlin.math.abs
 
 class Part38Test {
@@ -19,23 +21,33 @@ class Part38Test {
         assertEquals(28f, (0..2).sumOf { dotWidth(it, 1.7f).toDouble() }.toFloat(), .001f)
     }
 
-    @Test fun gardenFitsAndRoundTrips() {
-        val edges = FloatArray(YEAR_WEEKS + 1)
-        for (width in listOf(220f, 296f, 640f)) for (focus in 0 until YEAR_WEEKS) for (open in listOf(0f, .3f, 1f)) {
-            fanEdges(edges, width, focus, 26f, open)
-            assertEquals(width, edges.last(), .001f)
-            assertEquals(focus, fanWeek(edges, width * (focus + .5f) / YEAR_WEEKS))
-            for (i in 0 until YEAR_WEEKS) {
-                assertTrue(edges[i] < edges[i + 1])
-                assertEquals(i, fanWeek(edges, (edges[i] + edges[i + 1]) / 2))
-            }
-            if (open == 1f) assertEquals(26f, edges[focus + 1] - edges[focus], .001f)
-        }
+    @Test fun totalsEndThisMonthAndExcludeOlderAndFutureDays() {
+        val today = LocalDate.of(2025, 1, 1)
+        val year = yearOfWatering(emptyList(), today)
+        year.counts.fill(1)
+        val totals = monthTotals(year, today)
+        assertEquals(12, totals.size)
+        assertEquals(YearMonth.of(2024, 2) to 29, totals.first())
+        assertEquals(YearMonth.of(2025, 1) to 1, totals.last())
+        assertEquals(336, totals.sumOf { it.second })
     }
 
-    @Test fun weekUsesMondayAndExcludesFutureDays() {
-        val year = YearOfWatering(java.time.LocalDate.of(2025, 9, 8), intArrayOf(1, 2, 9), 2)
-        assertEquals("Minggu 8 September, disiram 3 kali", weekSummary(year, 0))
+    @Test fun totalsKeepEmptyMonthsAndMultipleWaterings() {
+        val today = LocalDate.of(2026, 12, 14)
+        val year = YearOfWatering(today.minusDays(1), intArrayOf(2, 3, 9), 2)
+        val totals = monthTotals(year, today)
+        assertTrue(totals.dropLast(1).all { it.second == 0 })
+        assertEquals(5, totals.last().second)
+    }
+
+    @Test fun gridStartsOnMondayAndHandlesSixRows() {
+        assertEquals(0 to 30, monthGrid(YearMonth.of(2025, 9)))
+        assertEquals(6 to 31, monthGrid(YearMonth.of(2026, 3)))
+    }
+
+    @Test fun gridKnowsLeapYears() {
+        assertEquals(3 to 29, monthGrid(YearMonth.of(2024, 2)))
+        assertEquals(5 to 28, monthGrid(YearMonth.of(2025, 2)))
     }
 
     @Test fun fertilizerOnlyRemovesTheInsertedToken() {

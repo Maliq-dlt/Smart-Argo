@@ -1,32 +1,39 @@
 package id.smartagro.app
 
+import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
-import androidx.compose.foundation.Canvas
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
-import androidx.compose.ui.unit.Constraints
-import kotlinx.coroutines.delay
-import kotlin.math.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import kotlinx.coroutines.delay
 
-/** 31g · the web's year of watering (src/lib/yearCare.ts) on Android, flat only: 53 weeks by weekday, Monday first. */
 internal const val YEAR_WEEKS = 53
 
 internal class YearOfWatering(val start: LocalDate, val counts: IntArray, val days: Int)
@@ -58,187 +65,154 @@ internal fun exampleYear(potId: String, now: Instant, zone: ZoneId = ZoneId.syst
     return out
 }
 
-private val dayFormat = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("id"))
+private operator fun YearOfWatering.get(date: LocalDate): Int {
+    val i = ChronoUnit.DAYS.between(start, date)
+    return if (i in 0L until days.toLong()) counts[i.toInt()] else 0
+}
 
-private val falloff = FloatArray(5) { ((1 + cos(PI * it / 5)) / 2).toFloat() }
-
-// Solve for the compressed pitch after reserving the focus and its shoulders.
-internal fun fanEdges(edges: FloatArray, width: Float, focus: Int, peak: Float, open: Float) {
-    val normal = width / YEAR_WEEKS
-    val middle = normal + (minOf(peak, width * .16f) - normal) * open
-    val after = YEAR_WEEKS - focus - 1
-    // Keep the focused week over the original touch, even at the two ends.
-    val left = ((focus + .5f) * normal - middle / 2).coerceIn(focus * normal * .2f, width - middle - after * normal * .2f)
-    val beforeSpace = when { focus == 0 -> 0f; after == 0 -> width - middle; else -> left }
-    fun side(start: Int, n: Int, space: Float) {
-        if (n == 0) return
-        var weight = 0f
-        for (d in 1..minOf(n, 4)) weight += falloff[d]
-        val high = minOf(middle, space * .95f / weight)
-        val pitch = (space - high * weight) / (n - weight)
-        for (i in start until start + n) {
-            val d = abs(i - focus)
-            edges[i + 1] = edges[i] + pitch + (if (d < 5) falloff[d] * (high - pitch) else 0f)
-        }
+internal fun monthTotals(year: YearOfWatering, today: LocalDate): List<Pair<YearMonth, Int>> {
+    val current = YearMonth.from(today)
+    return List(12) { index ->
+        val month = current.minusMonths(11L - index)
+        val last = if (month == current) today.dayOfMonth else month.lengthOfMonth()
+        month to (1..last).sumOf { year[month.atDay(it)] }
     }
-    side(0, focus, beforeSpace)
-    edges[focus + 1] = beforeSpace + middle
-    side(focus + 1, after, width - middle - beforeSpace)
-    edges[YEAR_WEEKS] = width
 }
 
-internal fun fanWeek(edges: FloatArray, x: Float): Int {
-    val i = edges.binarySearch(x)
-    return (if (i >= 0) i else -i - 2).coerceIn(0, YEAR_WEEKS - 1)
-}
+internal fun monthGrid(month: YearMonth) = (month.atDay(1).dayOfWeek.value - 1) to month.lengthOfMonth()
 
-private val monthDay = DateTimeFormatter.ofPattern("d MMMM", Locale.forLanguageTag("id"))
-internal fun weekSummary(year: YearOfWatering, week: Int): String {
-    val first = week * 7
-    var count = 0
-    for (i in first until minOf(first + 7, year.days)) count += year.counts[i]
-    return "Minggu ${year.start.plusDays(first.toLong()).format(monthDay)}, disiram $count kali"
-}
+private val indonesia = Locale.forLanguageTag("id-ID")
+private fun YearMonth.name() = month.getDisplayName(TextStyle.FULL, indonesia)
+private fun YearOfWatering.summary(date: LocalDate) =
+    "${DAY.format(date)} · " + when (val n = this[date]) {
+        0 -> "tidak disiram"
+        else -> "disiram $n kali"
+    }
 
 @Composable internal fun YearCareCard(entries: List<CareEntry>, examplePotId: String?, visited: MutableState<Boolean> = remember { mutableStateOf(false) }) {
     val p = palette
     val still = LocalReducedMotion.current
     val haptics = rememberHaptics()
+    val context = LocalContext.current
     val today = LocalDate.now()
     val example = examplePotId != null && entries.none { it.kind == "watering" }
     val year = remember(entries, examplePotId, today) {
         yearOfWatering(if (example) exampleYear(examplePotId!!, Instant.now()) else entries, today)
     }
-    val total = year.counts.sum()
-    val edges = remember { FloatArray(YEAR_WEEKS + 1) }
-    var picked by remember { mutableIntStateOf(-1) }
-    var focus by remember { mutableIntStateOf(YEAR_WEEKS - 1) }
-    var pinned by remember { mutableStateOf(false) }
-    val spread = remember { Animatable(0f) }
-    val sweep = remember { Animatable(if (still || visited.value) 1f else 0f) }
-    val growth = remember { Animatable(1f) }
-    val count = year.counts[year.days - 1]
-    var previous by remember(today, examplePotId) { mutableIntStateOf(count) }
-    LaunchedEffect(count, still) {
-        if (!still && count > previous) growth.snapTo(0f)
-        previous = count
-        if (still) growth.snapTo(1f) else growth.animateTo(1f, Motion.element())
+    val months = remember(year) { monthTotals(year, today) }
+    var choice by remember(today, examplePotId) { mutableStateOf<Int?>(null) }
+    var picked by remember(today, examplePotId) { mutableStateOf<LocalDate?>(null) }
+    val (selected, count) = months[choice ?: months.lastIndex]
+    val subtitle = picked?.let { year.summary(it) } ?: if (choice == null)
+        "${months.sumOf { it.second }} kali siram dalam setahun" else "${selected.name()} · $count kali siram"
+    LaunchedEffect(picked) {
+        if (picked != null) { delay(4000); picked = null }
     }
-    LaunchedEffect(still) {
+    val enter = remember { !visited.value }
+    LaunchedEffect(Unit) {
         visited.value = true
-        if (still) sweep.snapTo(1f) else sweep.animateTo(1f, Motion.fade(600))
+        if (enter && !still) UiSounds.play(context, UiSounds.Cue.Rise)
     }
-    LaunchedEffect(picked >= 0, still) {
-        if (still) spread.snapTo(0f)
-        else if (picked >= 0) spread.animateTo(1f, Motion.fade(120))
-        else spread.animateTo(0f, Motion.element())
-    }
-    LaunchedEffect(pinned, picked) {
-        if (pinned) { delay(4000); pinned = false; picked = -1 }
-    }
-    fun select(week: Int, day: Int) {
-        if (picked < 0 || week != focus) haptics.tick()
-        focus = week
-        picked = minOf(week * 7 + day, year.days - 1)
-    }
-    val subtitle = if (picked < 0) "$total kali siram" else {
-        val n = year.counts[picked]
-        "${year.start.plusDays(picked.toLong()).format(dayFormat)} · " + if (n == 0) "tidak disiram" else "disiram $n kali"
-    }
-    val measurer = rememberTextMeasurer()
-    val caption = T.caption.copy(color = p.secondary)
-    val months = remember(year.start, year.days, caption, measurer) {
-        val first = year.start.withDayOfMonth(1)
-        (0L..12L).mapNotNull { i ->
-            val day = first.plusMonths(i)
-            val delta = ChronoUnit.DAYS.between(year.start, day).toInt()
-            if (delta !in 0 until year.days) null else delta / 7 to measurer.measure(day.month.getDisplayName(
-                java.time.format.TextStyle.NARROW, Locale.forLanguageTag("id")), caption)
-        }
-    }
+    fun tick() { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press) }
+
     ChartPanel("Setahun merawat") {
-        val style = T.subhead
+        val measurer = rememberTextMeasurer()
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val width = constraints.maxWidth
-            val lines = remember(width, measurer, style) {
-                measurer.measure("Minggu, 28 September · disiram 99 kali", style, constraints = Constraints(maxWidth = width)).lineCount
-            }
-            Text(subtitle, style = style, color = p.secondary, minLines = lines)
+            val lines = measurer.measure("Minggu, 28 September · disiram 99 kali", T.subhead, constraints = constraints).lineCount
+            Text(subtitle, style = T.subhead, color = p.secondary, minLines = lines)
         }
-        val ring = with(LocalDensity.current) { remember(density) { Stroke(1.dp.toPx()) } }
-        val leaf = remember { Path() }
-        Canvas(Modifier.padding(top = 10.dp).fillMaxWidth().height(124.dp + with(LocalDensity.current) { if (caption.lineHeight == androidx.compose.ui.unit.TextUnit.Unspecified) 32.dp else caption.lineHeight.toDp() })
-            .semantics {
-                contentDescription = "Kalender siram setahun: $total kali menyiram"
-                stateDescription = weekSummary(year, focus)
-                progressBarRangeInfo = ProgressBarRangeInfo(focus.toFloat(), 0f..52f, 51)
-                setProgress { target ->
-                    if (!target.isFinite()) return@setProgress false
-                    val next = target.roundToInt().coerceIn(0, YEAR_WEEKS - 1)
-                    if (next == focus) false else { select(next, 0); pinned = true; true }
-                }
-            }.pointerInput(year) {
-                fun read(at: Offset, tap: Boolean) {
-                    val week = if (tap) fanWeek(edges, at.x) else (at.x * YEAR_WEEKS / size.width).toInt().coerceIn(0, YEAR_WEEKS - 1)
-                    select(week, (at.y * 7 / 124.dp.toPx()).toInt().coerceIn(0, 6))
-                }
-                horizontalTouch(start = { pinned = false }, tap = {
-                    if (pinned) { picked = -1; pinned = false }
-                    else { read(it, true); pinned = true }
-                }, end = { picked = -1 }) { at, _ -> read(at, false) }
-            }) {
-            val h = 124.dp.toPx()
-            val row = h / 7
-            fanEdges(edges, size.width, focus, 26.dp.toPx(), spread.value)
-            val progress = sweep.value * (YEAR_WEEKS + 3)
-            for (col in 0 until YEAR_WEEKS) {
-                val width = edges[col + 1] - edges[col]
-                val x = edges[col] + width / 2
-                val show = ((progress - col) / 4).coerceIn(0f, 1f)
-                val extent = minOf(width * .44f, row * .39f)
-                for (day in 0..6) {
-                    val i = col * 7 + day
-                    if (i >= year.days) break
-                    val y = row * (day + .5f)
-                    val n = year.counts[i]
-                    if (n == 0) drawCircle(p.separator, minOf(1.dp.toPx(), width * .35f), Offset(x, y))
-                    else {
-                        val growthNow = if (i == year.days - 1) growth.value else 1f
-                        // Narrow weeks still show an upright shoot: its height comes from the row, only its spread from the week.
-                        val s = show * if (n == 1) growthNow else 1f
-                        val rx = minOf(width * .5f, row * .4f) * s
-                        val ry = row * .36f * s
-                        if (s > 0f) {
-                            val foot = y + ry
-                            val fork = y + ry * .25f
-                            drawLine(p.leaf, Offset(x, foot), Offset(x, fork), 1.dp.toPx())
-                            for (j in 0 until if (n > 1) 3 else 2) {
-                                val dx = when (j) { 0 -> -rx; 1 -> rx; else -> rx * .12f }
-                                val dy = (if (j == 2) ry * 1.35f * growthNow else ry * .95f)
-                                val belly = if (j == 2) rx * .55f else 0f
-                                leaf.rewind()
-                                leaf.moveTo(x, fork)
-                                leaf.quadraticTo(x + dx * 1.1f + belly, fork - dy * .05f, x + dx, fork - dy)
-                                leaf.quadraticTo(x + dx * .05f - belly, fork - dy * .85f, x, fork)
-                                drawPath(leaf, if (j == 2) p.leaf2 else p.leaf)
-                            }
-                        }
+        val peak = months.maxOf { it.second }.coerceAtLeast(1)
+        val density = LocalDensity.current
+        BoxWithConstraints(Modifier.padding(vertical = 12.dp).fillMaxWidth()) {
+            val labelWidth = months.maxOf { measurer.measure(it.first.name().take(3), T.caption).size.width }
+            val wide = labelWidth + with(density) { 2.dp.roundToPx() } <= constraints.maxWidth / 12
+            val width = maxOf(maxWidth, with(density) { (measurer.measure("M", T.caption).size.width.toDp() + 2.dp) * 12 })
+            Row(Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true).width(width).selectableGroup()) {
+                months.forEachIndexed { i, (month, n) ->
+                    val on = month == selected
+                    val name = month.name()
+                    val color = animateColorAsState(if (on) p.tint else p.leaf.copy(alpha = .55f),
+                        Motion.fade(if (still) Motion.REDUCED_FADE else 220), label = "Bulan pilihan")
+                    val show = remember { Animatable(if (enter) 0f else 1f) }
+                    LaunchedEffect(still) {
+                        if (show.value == 1f) return@LaunchedEffect
+                        if (still) show.animateTo(1f, Motion.fade(Motion.REDUCED_FADE))
+                        else show.animateTo(1f, tween(500, i * 25, Motion.EaseOut))
                     }
-                    if (i == year.days - 1 || picked == i) drawCircle(p.tint, minOf(extent + 1.dp.toPx(), row * .47f),
-                        Offset(x, y), style = ring)
+                    val fraction = n.toFloat() / peak
+                    val height = remember(month) { Animatable(fraction) }
+                    var previous by remember(month) { mutableIntStateOf(n) }
+                    LaunchedEffect(n, peak, still) {
+                        // A new record would otherwise leave the tallest bar fixed at 100%.
+                        if (!still && n > previous && n == peak) height.snapTo(previous.toFloat() / peak)
+                        previous = n
+                        if (still) height.snapTo(fraction) else height.animateTo(fraction, Motion.element())
+                    }
+                    Column(Modifier.weight(1f).selectable(on, interactionSource = null, indication = null, role = Role.Tab) {
+                        tick(); choice = i; picked = null
+                    }.semantics { contentDescription = "$name, $n kali siram" }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Spacer(Modifier.fillMaxWidth(.72f).height(72.dp).background(p.fill, RoundedCornerShape(6.dp))
+                            .drawBehind {
+                                val h = size.height * if (still) fraction else height.value * show.value
+                                drawRoundRect(color.value, Offset(0f, size.height - h), Size(size.width, h),
+                                    CornerRadius(6.dp.toPx()), alpha = if (still) show.value else 1f)
+                            })
+                        Text(name.take(if (wide) 3 else 1), Modifier.padding(top = 4.dp).clearAndSetSemantics {},
+                            style = T.caption, color = if (on) p.tint else p.secondary)
+                    }
                 }
             }
-            var right = 0f
-            for (i in months.indices) {
-                val (col, label) = months[i]
-                val x = edges[col]
-                if (x >= right && x + label.size.width <= size.width) {
-                    drawText(label, topLeft = Offset(x, h))
-                    right = x + label.size.width + 3.dp.toPx()
-                }
+        }
+        val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
+        AnimatedContent(selected, modifier = if (still) Modifier else Modifier.animateContentSize(Motion.element()),
+            transitionSpec = {
+                val dx = if (targetState > initialState) shift else -shift
+                val change = if (still) fadeIn(Motion.fade(Motion.REDUCED_FADE)) togetherWith fadeOut(Motion.fade(Motion.REDUCED_FADE))
+                    else (fadeIn(Motion.fade()) + slideInHorizontally(tween(220, easing = Motion.EaseOut)) { dx }) togetherWith
+                        (fadeOut(Motion.fade()) + slideOutHorizontally(tween(220, easing = Motion.EaseOut)) { -dx })
+                change.using(null)
+            }, label = "Kalender siram") { month ->
+            MonthCalendar(month, year, today, picked) { date ->
+                tick(); picked = if (picked == date) null else date
             }
         }
         if (example) Text("Contoh setahun latihan. Siram yang Anda catat akan menggantikannya.", style = T.footnote, color = p.secondary,
             modifier = Modifier.padding(top = 8.dp))
+    }
+}
+
+@Composable private fun MonthCalendar(month: YearMonth, year: YearOfWatering, today: LocalDate, picked: LocalDate?, select: (LocalDate) -> Unit) {
+    val p = palette
+    val (offset, days) = monthGrid(month)
+    Column(Modifier.fillMaxWidth()) {
+        Row {
+            for (letter in "SSRKJSM") Box(Modifier.weight(1f).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
+                Text(letter.toString(), style = T.caption, color = p.secondary)
+            }
+        }
+        for (week in 0 until offset + days step 7) Row {
+            repeat(7) { column ->
+                val day = week + column - offset + 1
+                if (day !in 1..days) Spacer(Modifier.weight(1f)) else {
+                    val date = month.atDay(day)
+                    val n = year[date]
+                    val future = date > today
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(date == picked, interactionSource = null, indication = null, enabled = !future, role = Role.Button) { select(date) }
+                        .semantics {
+                            contentDescription = if (future) DAY.format(date) else year.summary(date)
+                            if (date == today) stateDescription = "Hari ini"
+                        }.drawBehind {
+                            val r = minOf(20.dp.toPx(), size.width / 2)
+                            if (n > 0) drawCircle(p.soft, r)
+                            if (date == today) drawCircle(p.tint, r - .75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
+                            if (n > 1) drawCircle(p.tint, 1.5.dp.toPx(), center + Offset(0f, r - 4.dp.toPx()))
+                        }, contentAlignment = Alignment.Center) {
+                        Text(day.toString(), Modifier.clearAndSetSemantics {}, style = T.caption,
+                            color = when { future -> p.tertiary; n > 0 -> p.onSoft; else -> p.ink })
+                    }
+                }
+            }
+        }
     }
 }

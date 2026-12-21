@@ -11,6 +11,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.SemanticsActions
@@ -369,12 +371,89 @@ class AppFlowTest {
         compose.onNodeWithText("Siapkan pot").performClick()
         compose.onNodeWithText("Tambah pot atau kebun").assertIsDisplayed()
     }
+    @Test fun monthlyCalendarAtDoubleTextSizeReturnsToTheSelectedMonth() {
+        val day = java.time.LocalDate.now().minusMonths(1).withDayOfMonth(14)
+        val at = day.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant()
+        val notes = List(2) { CareEntry(it.toString(), "pot", "watering", at, at, 200.0, "") }
+        compose.runOnUiThread { compose.activity.setContent { AgroTheme(false) {
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(1f, 2f)
+            ) { YearCareCard(notes, null) }
+        } } }
+        compose.onNodeWithText("2 kali siram dalam setahun").assertIsDisplayed()
+        val name = day.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.forLanguageTag("id-ID"))
+        val month = compose.onNodeWithContentDescription("$name, 2 kali siram")
+        month.assertIsNotSelected().performClick().assertIsSelected()
+        val detail = "${DAY.format(day)} · disiram 2 kali"
+        compose.onNodeWithContentDescription(detail).performClick()
+        compose.onNodeWithText(detail).assertIsDisplayed()
+        screenshot("tahun-200")
+        compose.mainClock.advanceTimeBy(4100)
+        compose.onNodeWithText("$name · 2 kali siram").assertIsDisplayed()
+    }
+
+    @Test fun deletionRequiresAFullSlideAndLocksOnce() {
+        var calls = 0
+        val label = "Geser untuk menghapus akun"
+        compose.runOnUiThread { compose.activity.setContent { AgroTheme(false) {
+            SlideToConfirm(label, "Menghapus…", { calls++ }, enabled = true, busy = false)
+        } } }
+        val track = compose.onNodeWithText(label)
+        fun slide(fraction: Float) = track.performTouchInput {
+            val start = Offset(28.dp.toPx(), centerY)
+            swipe(start, start + Offset((width - 56.dp.toPx()) * fraction, 0f), 350)
+        }
+        slide(.84f)
+        compose.runOnIdle { assertEquals(0, calls) }
+        slide(.86f)
+        compose.runOnIdle { assertEquals(1, calls) }
+        track.assertIsNotEnabled()
+    }
+
+    @Test fun deletionOffersTalkBackConfirmationOnlyWhenReady() {
+        var busy by mutableStateOf(true)
+        val label = "Geser untuk menghapus akun"
+        compose.runOnUiThread { compose.activity.setContent { AgroTheme(false) {
+            SlideToConfirm(label, "Menghapus…", { busy = true }, enabled = !busy, busy = busy)
+        } } }
+        compose.onNodeWithText("Menghapus…").assertIsNotEnabled()
+        compose.runOnIdle { busy = false }
+        val action = compose.onNodeWithText(label).fetchSemanticsNode().config[SemanticsActions.CustomActions].single()
+        assertEquals("Hapus akun", action.label)
+        compose.runOnIdle { assertTrue(action.action()) }
+        compose.onNodeWithText("Menghapus…").assertIsNotEnabled()
+    }
+
+    @Test fun clearSearchKeepsFocusAndTheFieldErrorExpires() {
+        var query by mutableStateOf("")
+        val error = "Periksa kembali alamat email."
+        compose.runOnUiThread { compose.activity.setContent { AgroTheme(false) {
+            androidx.compose.foundation.layout.Column {
+                SearchField(query, { query = it }, "Cari tanaman")
+                FieldRow("Email", "", {}, error = error)
+            }
+        } } }
+        compose.onNodeWithText(error).assert(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+        compose.onNodeWithText("Cari tanaman").performClick().performTextInput("Cabai")
+        compose.onNodeWithContentDescription("Hapus teks").performClick()
+        compose.onNodeWithText("Cari tanaman").assertIsFocused()
+        compose.onNodeWithContentDescription("Hapus teks").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(2500)
+        compose.onNodeWithText(error).assertDoesNotExist()
+    }
+
     @Test fun focusCardWatersADryPotAndTakesItBack() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         compose.onNodeWithText(hello()).assertIsDisplayed()
         // The focus card leads with the pot that needs water, in words, with the one action that fits.
         compose.onAllNodesWithText("Perlu air").onFirst().assertIsDisplayed()
+        compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Sudah disiram").performClick()
+        compose.mainClock.advanceTimeBy(300)
+        compose.onNodeWithText("Tersiram").assertIsDisplayed()
+        compose.onNodeWithText("Urungkan").assertDoesNotExist()
+        compose.mainClock.advanceTimeBy(120)
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithText("Siram dicatat").assertIsDisplayed()
         compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Urungkan").performClick()

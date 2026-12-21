@@ -31,6 +31,7 @@ object UiSounds {
         Ripple(329.63, 493.88, 118),
         /** A watering note saved, as its ring leaves the button: water poured, a low glide up a major sixth. */
         Watered(293.66, 493.88, 116),
+        Confirm(440.0, 659.25, 92),
         /** Sinar landing on the wallet's balance: light, a short bright rise of a fifth. */
         Shine(783.99, 1174.66, 84),
     }

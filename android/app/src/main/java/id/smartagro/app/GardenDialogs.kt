@@ -1,8 +1,14 @@
 package id.smartagro.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -12,12 +18,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+import kotlin.math.abs
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
@@ -241,8 +251,63 @@ internal fun CommunityKnowledgeSheet(speciesId: Int, state: AppState, model: Agr
 internal fun SpeciesPicker(query: String, onQuery: (String) -> Unit, selectedId: Int, onSelect: (Int) -> Unit) {
     val p = palette
     val matches = remember(query) { SpeciesCatalog.search(query) }
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    fun select(id: Int) {
+        haptics.tick()
+        UiSounds.play(context, UiSounds.Cue.Press)
+        onSelect(id)
+    }
     SearchField(query, onQuery, "Cari spesies, nama Latin, atau alias", Modifier.padding(horizontal = 16.dp))
     Spacer(Modifier.height(10.dp))
+    AnimatedVisibility(query.isBlank(), enter = fadeIn(Motion.fade(150)), exit = fadeOut(Motion.fade(150))) {
+        val species = remember { SpeciesCatalog.plantable }
+        val index = species.indexOfFirst { it.speciesId == selectedId }.coerceAtLeast(0)
+        val pager = rememberPagerState(initialPage = index) { species.size }
+        val scope = rememberCoroutineScope()
+        val still = LocalReducedMotion.current
+        val onSettle by rememberUpdatedState { page: Int ->
+            val id = species[page].speciesId
+            if (query.isBlank() && id != selectedId) select(id)
+        }
+        LaunchedEffect(pager) {
+            snapshotFlow { pager.settledPage }.drop(1).collect { onSettle(it) }
+        }
+        LaunchedEffect(index) {
+            if (pager.settledPage != index) {
+                if (still) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = Motion.element())
+            }
+        }
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+            val inset = ((maxWidth - 200.dp) / 2).coerceAtLeast(16.dp)
+            HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = inset), pageSpacing = 8.dp) { page ->
+                val sp = species[page]
+                val chosen = sp.speciesId == selectedId
+                val shape = RoundedCornerShape(28.dp)
+                Column(Modifier.fillMaxWidth().heightIn(min = 248.dp).graphicsLayer {
+                    val distance = abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceAtMost(1f)
+                    scaleX = if (still) 1f else 1f - .12f * distance
+                    scaleY = scaleX
+                    alpha = 1f - .4f * distance
+                }.clip(shape).background(p.cell)
+                    .then(if (chosen) Modifier.border(1.5.dp, p.tint, shape) else Modifier)
+                    .clickable(role = Role.Button) {
+                        if (page == pager.settledPage) select(sp.speciesId)
+                        else scope.launch {
+                            if (still) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = Motion.element())
+                        }
+                    }.clearAndSetSemantics {
+                        contentDescription = "${sp.name}, ${sp.latin}"
+                        selected = chosen
+                    }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center) {
+                    SpeciesPreview(sp.speciesId, sp.maxDay, Modifier.fillMaxWidth().height(166.dp))
+                    Text(sp.name, style = T.headline, color = p.ink, textAlign = TextAlign.Center)
+                    Text(sp.latin, style = T.footnote, color = p.secondary, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
     Group {
         if (matches.isEmpty()) {
             Cell("Tidak ada spesies yang cocok", chevron = false)
@@ -257,10 +322,17 @@ internal fun SpeciesPicker(query: String, onQuery: (String) -> Unit, selectedId:
                 trailing = {
                     if (on) Icon(icon(PhosphorPaths.CheckCircleFill), "Dipilih", Modifier.size(20.dp), tint = p.tint)
                 },
-                onClick = if (sp.plantable) ({ onSelect(sp.speciesId) }) else null,
+                onClick = if (sp.plantable) ({ select(sp.speciesId) }) else null,
             )
         }
     }
+}
+
+@Composable
+internal fun SpeciesPreview(speciesId: Int, day: Int, modifier: Modifier) {
+    val render = renderFor(speciesId, day)
+    if (render != null) PlantStage(render, modifier)
+    else PlantScene(modifier, speciesId = speciesId, day = day)
 }
 
 @Composable

@@ -255,7 +255,7 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.notices(state: AppSt
             textStyle = T.body.copy(color = p.ink), cursorBrush = SolidColor(p.tint),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             decorationBox = { field -> Box { if (value.isEmpty()) Text(hint, style = T.body, color = p.secondary, maxLines = 1, overflow = TextOverflow.Ellipsis); field() } })
-        if (value.isNotEmpty()) BarButton(PhosphorPaths.XBold, "Hapus pencarian", { onChange("") })
+        ClearDroplet(value.isNotEmpty()) { onChange("") }
     }
 }
 
@@ -280,9 +280,12 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.notices(state: AppSt
     val valid = name.isNotBlank() && name.trim() != current && name.length <= 80
     AgroSheet("Ubah nama", dismiss, action = "Simpan", onAction = { save(name.trim()) }, actionEnabled = valid && !busy) {
         Group {
-            BasicTextField(name, { name = it.take(80) }, Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 15.dp)
-                .semantics { contentDescription = "Nama tanaman" }, singleLine = true, textStyle = T.body.copy(color = p.ink), cursorBrush = SolidColor(p.tint),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
+            Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                BasicTextField(name, { name = it.take(80) }, Modifier.weight(1f).padding(vertical = 15.dp)
+                    .semantics { contentDescription = "Nama tanaman" }, singleLine = true, textStyle = T.body.copy(color = p.ink), cursorBrush = SolidColor(p.tint),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done))
+                ClearDroplet(name.isNotEmpty()) { name = "" }
+            }
         }
         Footnote("Nama hanya tampil di akun Anda. Kode tanaman tidak berubah.")
         PrimaryButton("Simpan nama tanaman", { save(name.trim()) }, Modifier.padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(), enabled = valid, busy = busy)

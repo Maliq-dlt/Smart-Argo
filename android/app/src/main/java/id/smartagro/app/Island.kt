@@ -288,10 +288,7 @@ internal object LiveIslandNotifications {
     }
 }
 
-/**
- * Keeps the always-active native system status notification synced with the garden state, and triggers
- * [PageRipple.play] strictly once when a single fresh alert arrives (never on bursts, consecutive alerts, or dismissals).
- */
+/** Keeps the always-active native system status notification synced with the garden state. */
 @Composable
 internal fun LiveIslandBridge(state: AppState, active: Boolean) {
     val context = LocalContext.current
@@ -317,24 +314,7 @@ internal fun LiveIslandBridge(state: AppState, active: Boolean) {
         onDispose { if (!active) LiveIslandNotifications.cancel(context) }
     }
 
-    if (!active || items.isEmpty()) return
-    val statusBarCenterY = with(density) { WindowInsets.statusBars.getTop(this) / 2f }.coerceAtLeast(1f)
-    key(state.email, state.demo, state.islandUnitId) {
-        val currentActive = remember(items) { items.filter { it.announce }.map { it.key }.toSet() }
-        val known = currentActive + held
-        var previous by remember { mutableStateOf(known) }
-        var lastPlayedAt by remember { mutableLongStateOf(0L) }
-        LaunchedEffect(currentActive, enabled, still) {
-            val nowMs = System.currentTimeMillis()
-            val elapsed = if (lastPlayedAt == 0L) ARRIVAL_RIPPLE_COOLDOWN_MS else (nowMs - lastPlayedAt)
-            if (enabled && !still && shouldPlayArrivalRipple(previous, currentActive, elapsed)) {
-                lastPlayedAt = nowMs
-                if (ripple?.supported == true) launch { ripple.play(Offset(view.width / 2f, statusBarCenterY)) }
-                launch { delay(PageRipple.IN.toLong()); UiSounds.play(context, UiSounds.Cue.Ripple) }
-            }
-            previous = known
-        }
-    }
+    // The arrival ripple belongs to the island inside Tane (ShellIsland.kt), so it plays once, from the capsule.
 }
 
 /** First-entry consent sheet asking the user whether to enable the always-active status bar / HyperIsland notification. */
