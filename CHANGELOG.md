@@ -4,6 +4,10 @@ Notable changes to Tane. Dates are UTC+7.
 
 ## [Unreleased]
 
+### Changed
+- **Full Geist typography (Android v0.2.11 + Web)**: switched all titles, UI copy, widget text, and tabular finance/sensor numerals (`tnum`) across Android and Web to Vercel **Geist** (400/500/600/700, SIL OFL 1.1) for crisp Apple Swiss readability without digit jitter.
+- **100 % Native Event-Driven OS Island (Android v0.2.11)**: removed the fake in-app `ShellIsland.kt` camera overlay and replaced the always-on notification with a native event-driven Android 16 Live Updates + HyperOS HyperIsland notification (`Notification.ProgressStyle` 3-zone moisture bar, 3D plant render `setLargeIcon`, quick `"Sudah disiram"` and `"Tutup"` actions, `enableFloat = true`, and `setTimeoutAfter` auto-dismiss). Silent when calm, pops natively both outside and inside the app on fresh events, and never collides with Hotspot or YouTube Music across Xiaomi, Samsung, OPPO, vivo, and Pixel. Added **"Uji kabar island"** in Akun › Tampilan.
+
 ### Added
 - **Android v0.2.10 (parts 40–41)**: restored always-on in-app Notch Island (`ShellIsland.kt`) with arrival ripple and camera alignment settings; watering Action Button beat (`Tersiram` check for 380 ms before `Urungkan` + delayed sweep ripple & sound); 12-bar monthly `Setahun merawat` chart with interactive calendar; `SlideToConfirm` destructive account deletion with TalkBack custom action; `ClearDroplet` input clear button and auto-fading `FieldError` pill; `MoistureRuler` band gauge in Pot Detail; coverflow `SpeciesPicker` carousel; expandable `PhaseGuide` accordion pills; and `Opening.Throw` animation for the `+` Add menu.
 - **Android v0.2.9 (parts 36–39)**: hold-to-peek pot preview (`PotPeek`), linked 3-chart scrub cursor, animated advice `ThinkingSteps`, one-time `FirstLink` celebration, content skeleton `Placeholder`/`LoadingContent`, solar `BatteryEstimate`, living charts, pour-pot watering, pot pager, day-to-night sky, and lock-screen privacy masking for island notifications.

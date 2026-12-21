@@ -617,3 +617,9 @@ Sumber: 21st.dev, https://liquidglassdesign.com/, https://liquidglass.onemorethi
 - [x] 41d Menu "+" Tambah: kaca tombol dilempar jadi pil lalu mengembang menjadi menu, isi fokus dari 1,2× (`Opening.Throw` di `TanePopup.kt` + `Kit.kt`).
 
 **Hasil 21 Des (Bagian 40–41 + penyeragaman font + rilis v0.2.10).** Codex mengerjakan bagian 40 (sesi `01a295e2-d1da-7b12-aa6e-0b8ece33d4e1`) dan 41 (sesi `01a295fe-bc17-7912-9e8d-a29b6b56d337`); Claude memulihkan 40a/40b/40d/40e dan memeriksa mode latihan; Antigravity menyelesaikan verifikasi akun lokal Docker (41b coverflow + pencarian, 41c `PhaseGuide`, 41d `Opening.Throw`, 40C `SlideToConfirm`, mode gelap, 360 dp + teks 200 %), menyeragamkan sisa font lama (`ShellIsland.kt` dari `inter_medium` → `General`, `styles.xml` & `care_widget.xml` ke `@font/general_*`, `Theme.kt` `displayLarge`/`displayMedium`, menghapus `inter_medium.ttf`), memperbarui dokumen Markdown, lalu menerbitkan rilis `android-v0.2.10` (14). Belum: API 30, HP fisik.
+
+## 42 · Full Geist & 100 % Native Event-Driven Island (21 Des · keputusan Maliq)
+
+- [x] 42a Ganti tipografi Android + Web ke **Full Geist** (SIL OFL 1.1, 400/500/600/700, angka `tnum` untuk sensor & Dompet Sinar) — sesuai pilihan `1B · Full Geist (Apple Swiss)` dari sampel HTML `design-previews/font-sample-2026-12-21/index.html`.
+- [x] 42b Hapus total kapsul palsu `ShellIsland.kt` (tidak dobel di belakang HyperIsland OS, tidak macet sentuhan, tidak tabrakan dengan Hotspot/YouTube).
+- [x] 42c Rombak `Island.kt` menjadi **100 % Native Event-Driven OS Island** (Android 16 `Notification.ProgressStyle` 3 zona kelembapan + `setLargeIcon` render pot 3D + aksi "Sudah disiram" & "Tutup" + `enableFloat = true` + `setTimeoutAfter` auto-hilang 8 dtk di dalam app / 25 dtk di luar app; diam total saat tenang; lintas Xiaomi HyperIsland, Samsung Now Bar, OPPO Live Alerts, vivo Origin Island, Pixel). Tambah tombol **"Uji kabar island"** di Akun › Tampilan. Rilis `android-v0.2.11` (15).
