@@ -1,24 +1,32 @@
 package id.smartagro.app
 
+import androidx.compose.animation.core.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.pulltorefresh.*
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -85,7 +93,73 @@ private fun Pot.sentence(allFine: Boolean) = when {
 
 internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguageTag("id-ID"))
 
-@Composable internal fun PlantsHome(state: AppState, model: AgroViewModel) {
+internal fun pullDistance(fingerDp: Float) = (fingerDp * .5f).coerceIn(0f, 120f)
+internal fun pullProgress(distanceDp: Float) = (distanceDp / 72f).coerceIn(0f, 1f)
+
+// ponytail: use a native 72 dp box threshold once Material adds it. Material 1.4 exposes the threshold on the modifier only. Its box sends the damped fraction
+// and calls animateToHidden on every release, including pulls below its own 80 dp threshold.
+@OptIn(ExperimentalMaterial3Api::class)
+internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: () -> Unit) : PullToRefreshState {
+    private val distance = Animatable(0f)
+    private var ticked = false
+    var loading by mutableStateOf(false)
+    fun refresh() {
+        if (loading) return
+        loading = true
+        reload()
+    }
+    override val distanceFraction get() = distance.value / PullToRefreshDefaults.PositionalThreshold.value
+    override val isAnimating get() = distance.isRunning
+    val dp get() = distance.value
+    override suspend fun snapTo(targetValue: Float) {
+        if (loading) return
+        val next = pullDistance(targetValue * PullToRefreshDefaults.PositionalThreshold.value * 2f)
+        distance.snapTo(next)
+        if (!ticked && pullProgress(next) == 1f) { ticked = true; tick() }
+        if (next == 0f) ticked = false
+    }
+    override suspend fun animateToThreshold() {
+        distance.animateTo(72f, tween(if (still) Motion.REDUCED_FADE else 220, easing = Motion.EaseOut))
+    }
+    override suspend fun animateToHidden() {
+        if (ticked && pullProgress(dp) == 1f) refresh()
+        ticked = false
+        if (!loading) distance.animateTo(0f, tween(if (still) Motion.REDUCED_FADE else 300, easing = Motion.EaseOut))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable private fun BoxScope.PullHat(pull: HomePull) {
+    val tint = palette.tint
+    val breath = remember { Animatable(1f) }
+    LaunchedEffect(pull.loading) {
+        if (pull.loading && !pull.still) breath.animateTo(.97f, infiniteRepeatable(tween(1200, easing = FastOutSlowInEasing), RepeatMode.Reverse))
+        else breath.animateTo(1f, Motion.fade(Motion.REDUCED_FADE))
+    }
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    Spacer(Modifier.align(Alignment.TopCenter).padding(top = top).size(48.dp, 36.dp)
+        .graphicsLayer {
+            val progress = pullProgress(pull.dp)
+            alpha = if (pull.still) progress else (progress * 4f).coerceAtMost(1f)
+            translationY = if (pull.still) 0f else (pull.dp * .5f).dp.toPx()
+            scaleX = breath.value
+            scaleY = scaleX
+        }.drawWithCache {
+            val hat = PathParser().parsePathString(MARK_FILL.substringBefore('Z') + "Z").toPath()
+            val measure = PathMeasure().apply { setPath(hat, true) }
+            val line = Path()
+            val stroke = Stroke(8f, cap = StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+            val scale = size.width / (MARK_W + 16f)
+            onDrawBehind {
+                line.rewind()
+                measure.getSegment(0f, measure.length * (if (pull.still) 1f else pullProgress(pull.dp)), line, true)
+                withTransform({ scale(scale, scale, Offset.Zero); translate(8f, -6f) }) { drawPath(line, tint, style = stroke) }
+            }
+        })
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun PlantsHome(state: AppState, model: AgroViewModel, streakAnchor: MutableState<LayoutCoordinates?> = remember { mutableStateOf(null) }) {
     val now = rememberNow()
     var plantingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
     var creatingForProduct by remember { mutableStateOf<Product?>(null) }
@@ -115,6 +189,8 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
             PeekState().apply { source = pots.find { it.id == id }; restored = true }
         }
     )) { PeekState() }
+    val reaction = gardenReaction(pots, state.cachedAt != null || !state.catalogLoaded && state.messageIsError)
+    LocalGardenReaction.current?.let { target -> SideEffect { target.value = reaction } }
     val allFine = pots.all { it.attention == Attention.Fine }
     val focus = pickFocus(pots, { it.attention }, state.selectedUnit?.id) { it.id }
     // The focus pot's recent moisture, when its readings are loaded (it is the pot last opened); never a made-up line.
@@ -122,139 +198,185 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
 
     val loadingSince = model.overviewLoadingSince
     val local = now.atZone(ZoneId.systemDefault())
+    val streak = remember(state.careJournal, state.demo, state.units, local.toLocalDate(), local.zone) {
+        careStreak(shownJournal(state, now), local.toLocalDate(), local.zone)
+    }
     // Hari ini opens with the day, not a section name; the brand mark is where the launch mark lands, and a toy after.
     // No search and no folders here (spec 2026-12-05): the pots are few enough to read, grouped by where they stand.
     val host = PeekHost(peek, state, model)
-    TitledScreen(hello(local.hour, if (state.demo) "" else state.displayName), subtitle = DAY.format(local),
-        leading = { BrandMark(Modifier.width(34.dp).nagiSeat("brand", aroundMark = true).leafPlay()) },
-        // The wallet's quiet door (section 14): the Sinar balance beside the title once the program is on for the account.
-        accessory = if (state.demo) ({ PracticeCapsule({ practice = true }) })
-            else state.rewardBalance?.takeIf { it.active }?.let { b -> { SinarCapsule(b.available, { model.navigate(Screen.Rewards) }) } }, actions = {
-        if (loadingSince == null) RefreshAction(state, model)
-    }) {
-        notices(state)
-        state.cachedAt?.let { at -> item(key = "offline-time") { Footnote("Offline · Terakhir diperbarui ${time(at)}") } }
-        // Loading: what was saved stays on screen with its own "Diukur … lalu"; only an empty screen says it is loading.
-        if (loadingSince != null && pots.isNotEmpty()) item(key = "overview-loading") { Footnote("Memperbarui…") }
-        if (focus != null || loadingSince != null) item(key = "focus") {
-            LoadingContent(focus == null, "Memuat kondisi kebun…", shapes = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Panel {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Placeholder(Modifier.fillMaxWidth(.8f).height(22.dp))
-                                Placeholder(Modifier.fillMaxWidth(.55f).height(14.dp))
-                                Placeholder(Modifier.fillMaxWidth(.85f).height(52.dp))
-                            }
-                            Placeholder(Modifier.size(132.dp, 156.dp))
-                        }
-                        Placeholder(Modifier.fillMaxWidth(.9f).height(18.dp))
-                        Placeholder(Modifier.padding(top = 16.dp).fillMaxWidth(.55f).height(14.dp))
-                    }
-                    Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        repeat(2) {
-                            Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(palette.cell).padding(14.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Placeholder(Modifier.fillMaxWidth().height(118.dp))
-                                Placeholder(Modifier.fillMaxWidth(.85f).height(16.dp))
-                                Placeholder(Modifier.fillMaxWidth(.6f).height(14.dp))
-                            }
-                        }
+    val still = LocalReducedMotion.current
+    val haptics = rememberHaptics()
+    val context = LocalContext.current
+    val pull = remember(still, model) {
+        HomePull(still, { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Pull) }) {
+            if (model.overviewLoadingSince == null) model.refreshCurrent()
+        }
+    }
+    val refreshing = pull.loading
+    LaunchedEffect(refreshing) {
+        if (refreshing) {
+            delay(300)
+            snapshotFlow { model.state.busy || model.overviewLoadingSince != null }.first { !it }
+            pull.loading = false
+        }
+    }
+    PullToRefreshBox(refreshing, pull::refresh, Modifier.fillMaxSize(), state = pull, indicator = { PullHat(pull) }) {
+        TitledScreen(hello(local.hour, if (state.demo) "" else state.displayName),
+            listModifier = Modifier.graphicsLayer { if (!still) translationY = pull.dp.dp.toPx() }, subtitle = DAY.format(local),
+            leading = { BrandMark(Modifier.width(34.dp).nagiSeat("brand", aroundMark = true).leafPlay()) },
+            // The wallet's quiet door (section 14): the Sinar balance beside the title once the program is on for the account.
+            accessory = if (state.demo && streak.current > 0) null else if (state.demo) ({ PracticeCapsule({ practice = true }) })
+                else state.rewardBalance?.takeIf { it.active }?.let { b -> { SinarCapsule(b.available, { model.navigate(Screen.Rewards) }) } }, actions = {
+            if (loadingSince == null) RefreshAction(state, model)
+        }) {
+            if (streak.current > 0) item(key = "streak") {
+                FlowRow(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    StreakCapsule(streak, streakAnchor)
+                    if (state.demo) PracticeCapsule({ practice = true })
+                }
+            }
+            val failed = !state.catalogLoaded && state.messageIsError && pots.isEmpty() && loadingSince == null
+            if (!failed && !(state.cachedAt != null && state.message == CONNECTION_ERROR)) notices(state)
+            if (failed) item(key = "load-error") {
+                EmptyState("Kebun belum dimuat", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat, onAction = pull::refresh)
+            }
+            state.cachedAt?.let { at -> item(key = "offline-time") {
+                Row(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(palette.cell)
+                    .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Image(painterResource(R.drawable.art_luring), null, Modifier.size(28.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("Offline · Terakhir diperbarui ${time(at)}", style = T.footnote, color = palette.secondary)
+                        PlainButton("Coba lagi", pull::refresh, enabled = !refreshing && !state.busy)
                     }
                 }
-            }) {
-                if (focus == null) return@LoadingContent
-                val pending = state.pendingCare?.takeIf { it.unitId == focus.unitId && it.kind == "watering" }
-                val measured = when {
-                    pending != null || focus.awaitingReading -> "Siram dicatat"
-                    focus.unitId == null -> "Belum ada sensor di pot ini"
-                    state.demo -> "Data latihan"
-                    focus.at == null -> "Menunggu kabar pertama"
-                    else -> "Diukur " + ago(focus.at, now).replaceFirstChar { it.lowercase() }
-                }
-                val sentence = focus.sentence(allFine)
-                // The floating Nagi talks about this pot while Hari ini is open.
-                LocalMascotSubject.current?.let { subject -> SideEffect { subject.value = focus.unitId } }
-                CompositionLocalProvider(LocalPeek provides host) {
-                    FocusCard(focus, sites.find { it.id == focus.siteId }?.name, sentence, measured, trace,
-                        watering = pending != null, zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
-                        if (focus.unitId != null && (pending != null ||
-                                focus.attention == Attention.NeedsWater && !focus.awaitingReading)) {
-                            WateringButton(focus.unitId, pending, state, model)
+            } }
+            // Loading: what was saved stays on screen with its own "Diukur … lalu"; only an empty screen says it is loading.
+            if (state.cachedAt == null && !state.demo && pots.isNotEmpty()) item(key = "overview-loading") {
+                val note = if (loadingSince != null) "Memperbarui…" else state.updatedAt?.let { "Diperbarui ${time(it)}" }.orEmpty()
+                AnimatedContent(note, transitionSpec = { calm(150).using(null) }, label = "Pembaruan") { Footnote(it) }
+            }
+            if (focus != null || loadingSince != null) item(key = "focus") {
+                LoadingContent(focus == null, "Memuat kondisi kebun…", shapes = {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Panel {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Placeholder(Modifier.fillMaxWidth(.8f).height(22.dp))
+                                    Placeholder(Modifier.fillMaxWidth(.55f).height(14.dp))
+                                    Placeholder(Modifier.fillMaxWidth(.85f).height(52.dp))
+                                }
+                                Placeholder(Modifier.size(132.dp, 156.dp))
+                            }
+                            Placeholder(Modifier.fillMaxWidth(.9f).height(18.dp))
+                            Placeholder(Modifier.padding(top = 16.dp).fillMaxWidth(.55f).height(14.dp))
+                        }
+                        Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            repeat(2) {
+                                Column(Modifier.weight(1f).clip(RoundedCornerShape(24.dp)).background(palette.cell).padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Placeholder(Modifier.fillMaxWidth().height(118.dp))
+                                    Placeholder(Modifier.fillMaxWidth(.85f).height(16.dp))
+                                    Placeholder(Modifier.fillMaxWidth(.6f).height(14.dp))
+                                }
+                            }
+                        }
+                    }
+                }) {
+                    if (focus == null) return@LoadingContent
+                    val pending = state.pendingCare?.takeIf { it.unitId == focus.unitId && it.kind == "watering" }
+                    val measured = when {
+                        pending != null || focus.awaitingReading -> "Siram dicatat"
+                        focus.unitId == null -> "Belum ada sensor di pot ini"
+                        state.demo -> "Data latihan"
+                        focus.at == null -> "Menunggu kabar pertama"
+                        else -> "Diukur " + ago(focus.at, now).replaceFirstChar { it.lowercase() }
+                    }
+                    val sentence = focus.sentence(allFine)
+                    // The floating Nagi talks about this pot while Hari ini is open.
+                    LocalMascotSubject.current?.let { subject -> SideEffect { subject.value = focus.unitId } }
+                    CompositionLocalProvider(LocalPeek provides host) {
+                        FocusCard(focus, sites.find { it.id == focus.siteId }?.name, sentence, measured, trace,
+                            watering = pending != null, zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
+                            if (focus.unitId != null && (pending != null ||
+                                    focus.attention == Attention.NeedsWater && !focus.awaitingReading)) {
+                                WateringButton(focus.unitId, pending, state, model)
+                            }
                         }
                     }
                 }
             }
-        }
-        // The other pots, by where they stand; pots without a place are "Pot saya". The focus pot is not repeated, and a
-        // place with nothing left to list does not show.
-        val rest = pots.filter { it !== focus }
-        val groups = sites.map { site -> "site-${site.id}" to (site.name to rest.filter { it.siteId == site.id }) } +
-            ("mine" to ("Pot saya" to rest.filter { pot -> sites.none { it.id == pot.siteId } }))
-        groups.filter { (_, group) -> group.second.isNotEmpty() }.forEach { (key, group) ->
-            item(key = key) {
-                SectionTitle(group.first)
-                CompositionLocalProvider(LocalPeek provides host) {
-                    if (largeText()) Group(inset = 60.dp) { group.second.forEach { pot -> PotRow(pot) } }
-                    else PotTiles(group.second)
-                }
-            }
-        }
-        state.garden?.let { garden ->
-            val openSlots = garden.slots.filter { slot -> garden.plants.none { it.slotId == slot.id && it.endedOn == null } }
-            if (openSlots.isNotEmpty()) item(key = "empty-slots") {
-                SectionTitle("Zona siap ditanami")
-                Group {
-                    openSlots.forEach { slot ->
-                        val siteName = garden.sites.find { it.id == slot.siteId }?.name.orEmpty()
-                        Cell(slot.name, subtitle = "$siteName · Ketuk untuk mulai tanam", glyph = PhosphorPaths.PlusBold, glyphColor = palette.tint,
-                            enabled = !state.busy, onClick = { plantingSlotId = slot.id })
+            // The other pots, by where they stand; pots without a place are "Pot saya". The focus pot is not repeated, and a
+            // place with nothing left to list does not show.
+            val rest = pots.filter { it !== focus }
+            val groups = sites.map { site -> "site-${site.id}" to (site.name to rest.filter { it.siteId == site.id }) } +
+                ("mine" to ("Pot saya" to rest.filter { pot -> sites.none { it.id == pot.siteId } }))
+            groups.filter { (_, group) -> group.second.isNotEmpty() }.forEach { (key, group) ->
+                item(key = key) {
+                    SectionTitle(group.first)
+                    CompositionLocalProvider(LocalPeek provides host) {
+                        if (largeText()) Group(inset = 60.dp) { group.second.forEach { pot -> PotRow(pot) } }
+                        else PotTiles(group.second)
                     }
                 }
-            } else if (garden.emptySlots > 0) item { Footnote("${garden.emptySlots} zona belum ditanami.") }
-        }
+            }
+            state.garden?.let { garden ->
+                val openSlots = garden.slots.filter { slot -> garden.plants.none { it.slotId == slot.id && it.endedOn == null } }
+                if (openSlots.isNotEmpty()) item(key = "empty-slots") {
+                    SectionTitle("Zona siap ditanami")
+                    Group {
+                        openSlots.forEach { slot ->
+                            val siteName = garden.sites.find { it.id == slot.siteId }?.name.orEmpty()
+                            Cell(slot.name, subtitle = "$siteName · Ketuk untuk mulai tanam", glyph = PhosphorPaths.PlusBold, glyphColor = palette.tint,
+                                enabled = !state.busy, onClick = { plantingSlotId = slot.id })
+                        }
+                    }
+                } else if (garden.emptySlots > 0) item { Footnote("${garden.emptySlots} zona belum ditanami.") }
+            }
 
-        val deviceAlerts = if (state.demo) emptyList() else buildList {
-            state.deviceIssues.forEach { issue ->
-                val unit = state.units.find { it.id == issue.unitId } ?: return@forEach
-                val (title, hint) = deviceIssueLabel(issue)
-                add(Triple("${unit.name} · $title", hint, unit))
-            }
-            state.overviews.forEach { ov ->
-                if ("energy_deficit" in ov.alerts) {
-                    val unit = state.units.find { it.id == ov.id } ?: return@forEach
-                    add(Triple("${unit.name} · Beban melebihi panen surya", "Cek arah panel surya atau kurangi beban di pot ini.", unit))
+            val deviceAlerts = if (state.demo) emptyList() else buildList {
+                state.deviceIssues.forEach { issue ->
+                    val unit = state.units.find { it.id == issue.unitId } ?: return@forEach
+                    val (title, hint) = deviceIssueLabel(issue)
+                    add(Triple("${unit.name} · $title", hint, unit))
+                }
+                state.overviews.forEach { ov ->
+                    if ("energy_deficit" in ov.alerts) {
+                        val unit = state.units.find { it.id == ov.id } ?: return@forEach
+                        add(Triple("${unit.name} · Beban melebihi panen surya", "Cek arah panel surya atau kurangi beban di pot ini.", unit))
+                    }
                 }
             }
-        }
-        if (deviceAlerts.isNotEmpty()) item(key = "device-issues") {
-            SectionTitle("Perhatian perangkat")
-            Group {
-                deviceAlerts.forEach { (title, hint, unit) ->
-                    Cell(title, subtitle = hint, glyph = PhosphorPaths.WarningFill, glyphColor = palette.warn,
-                        onClick = { model.openUnit(unit) })
+            if (deviceAlerts.isNotEmpty()) item(key = "device-issues") {
+                SectionTitle("Perhatian perangkat")
+                Group {
+                    deviceAlerts.forEach { (title, hint, unit) ->
+                        Cell(title, subtitle = hint, glyph = PhosphorPaths.WarningFill, glyphColor = palette.warn,
+                            onClick = { model.openUnit(unit) })
+                    }
                 }
             }
-        }
-        val bare = state.products.filter { product -> state.units.none { it.productId == product.id } }
-        if (bare.isNotEmpty()) item(key = "bare") {
-            SectionTitle("Produk tanpa tanaman")
-            Group {
-                bare.forEach { product ->
-                    Cell(
-                        "${product.label} · ${product.serial}",
-                        subtitle = if (state.demo) "Belum ada tanaman" else "Belum ada unit sensor · Ketuk untuk membuat",
-                        glyph = PhosphorPaths.PlusBold,
-                        glyphColor = palette.tint,
-                        enabled = !state.busy,
-                        onClick = { if (state.demo) model.select(product) else creatingForProduct = product },
-                    )
+            val bare = state.products.filter { product -> state.units.none { it.productId == product.id } }
+            if (bare.isNotEmpty()) item(key = "bare") {
+                SectionTitle("Produk tanpa tanaman")
+                Group {
+                    bare.forEach { product ->
+                        Cell(
+                            "${product.label} · ${product.serial}",
+                            subtitle = if (state.demo) "Belum ada tanaman" else "Belum ada unit sensor · Ketuk untuk membuat",
+                            glyph = PhosphorPaths.PlusBold,
+                            glyphColor = palette.tint,
+                            enabled = !state.busy,
+                            onClick = { if (state.demo) model.select(product) else creatingForProduct = product },
+                        )
+                    }
                 }
             }
-        }
-        if (state.products.isEmpty() && sites.isEmpty() && state.catalogLoaded && !state.busy) item(key = "empty") {
-            EmptyState("Siapkan pot pertama", "Hubungkan pot Tane, atau catat tanaman di kebun tanpa sensor.",
-                if (state.demo) "Akhiri latihan" else "Hubungkan pot") { if (state.demo) model.logout() else model.navigate(Screen.ManageProducts) }
+            if (pots.isEmpty() && state.products.isEmpty() && state.garden?.slots.isNullOrEmpty() && state.catalogLoaded && !state.busy) item(key = "empty") {
+                EmptyState("Siapkan pot pertama", "Hubungkan pot Tane, atau catat tanaman di kebun tanpa sensor.",
+                    if (state.demo) "Akhiri latihan" else "Hubungkan pot", image = R.drawable.art_kosong_pot) { if (state.demo) model.logout() else model.navigate(Screen.ManageProducts) }
+            }
         }
     }
 
@@ -287,11 +409,12 @@ internal val DAY = DateTimeFormatter.ofPattern("EEEE, d MMMM", Locale.forLanguag
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).arrive()
         .then(if (zoomKey == null) Modifier else Modifier.zoom(zoomKey))
         .potHold(pot).clip(shape).background(p.cell).clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = onOpen)) {
-        Box(Modifier.fillMaxWidth().drawBehind {
+        Box(Modifier.fillMaxWidth().drawWithCache {
             // A soft light behind the plant, so the photograph stands on the card as on a small stage.
             val radius = plantWidth.toPx() * .8f
             val c = Offset(size.width - 8.dp.toPx() - plantWidth.toPx() / 2, size.height - plantWidth.toPx() * .62f)
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .75f), glow.copy(alpha = 0f)), c, radius), radius, c)
+            val light = Brush.radialGradient(listOf(glow.copy(alpha = .75f), glow.copy(alpha = 0f)), c, radius)
+            onDrawBehind { drawCircle(light, radius, c) }
         }) {
             Column(Modifier.padding(start = 20.dp, top = 18.dp, end = plantWidth + 12.dp, bottom = 16.dp)) {
                 Text(pot.name, Modifier.semantics { heading() }, style = T.title2, color = p.ink)
@@ -334,7 +457,6 @@ internal const val WATER_BEAT_MS = 380L
 
 @Composable private fun WateringButton(unitId: String, pending: PendingCare?, state: AppState, model: AgroViewModel) {
     val p = palette
-    val still = LocalReducedMotion.current
     val context = LocalContext.current
     var accepted by remember(unitId) { mutableStateOf<PendingCare?>(null) }
     val success = pending != null && pending == accepted
@@ -357,11 +479,10 @@ internal const val WATER_BEAT_MS = 380L
                 accepted = model.state.pendingCare
                 if (accepted != null) UiSounds.play(context, UiSounds.Cue.Press)
             }
-        }.semantics { liveRegion = LiveRegionMode.Polite }
-        .then(if (still) Modifier else Modifier.animateContentSize(Motion.element(), Alignment.Center)),
+        }.semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center) {
         AnimatedContent(label, transitionSpec = {
-            (fadeIn(Motion.fade(150)) togetherWith fadeOut(Motion.fade(150))).using(null)
+            calm(150).using(null)
         }, contentAlignment = Alignment.Center, label = "Catatan siram") { text ->
             Row(Modifier.padding(horizontal = if (text == "Urungkan") 12.dp else 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -408,10 +529,11 @@ internal const val WATER_BEAT_MS = 380L
         // Rincian grows out of the tile it was opened from: without it the screen came in on one frame (Maliq 21 Des).
         .then(pot.unitId?.let { Modifier.zoom("unit-$it") } ?: Modifier).clip(RoundedCornerShape(24.dp)).background(p.cell)
         .clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = pot.open)) {
-        Box(Modifier.fillMaxWidth().height(132.dp).drawBehind {
+        Box(Modifier.fillMaxWidth().height(132.dp).drawWithCache {
             val radius = size.minDimension * .62f
             val c = Offset(size.width / 2, size.height * .62f)
-            drawCircle(Brush.radialGradient(listOf(glow.copy(alpha = .6f), glow.copy(alpha = 0f)), c, radius), radius, c)
+            val light = Brush.radialGradient(listOf(glow.copy(alpha = .6f), glow.copy(alpha = 0f)), c, radius)
+            onDrawBehind { drawCircle(light, radius, c) }
         }, contentAlignment = Alignment.BottomCenter) {
             if (render != null) PlantStage(render, Modifier.fillMaxSize().padding(top = 10.dp, bottom = 2.dp))
             else PlantScene(Modifier.size(108.dp), onion = pot.species == 2, speciesId = pot.species, day = pot.day, moisture = pot.moisture, cutaway = true)
@@ -449,7 +571,7 @@ internal const val WATER_BEAT_MS = 380L
     val tone = toneOf(pot)
     // At very large text the words go under the name, so the name keeps the row's width instead of breaking letter by letter.
     val stacked = largeText()
-    Cell(pot.name, Modifier.potHold(pot), onClick = pot.open, subtitle = pot.words.takeIf { stacked },
+    Cell(pot.name, Modifier.potHold(pot).then(pot.unitId?.let { Modifier.zoom("unit-$it") } ?: Modifier), onClick = pot.open, subtitle = pot.words.takeIf { stacked },
         leading = { MoistureRing(pot.moisture, size = 30.dp, stroke = 4.dp, color = tone) },
         trailing = if (stacked) null else { { Text(pot.words, style = T.subhead, color = tone) } })
 }

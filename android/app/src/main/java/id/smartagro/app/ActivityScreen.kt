@@ -6,6 +6,8 @@ import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -211,7 +213,12 @@ internal fun chartEmptyText(state: AppState, sensor: Sensor) = when {
                     style = T.subhead, color = p.secondary, modifier = Modifier.padding(bottom = 8.dp)) }
             }
             Column(Modifier.padding(top = 8.dp).clip(RoundedCornerShape(20.dp)).background(p.cell).padding(14.dp)) {
-                if (window == null || points.isEmpty()) Text(chartEmptyText(state, sensor), style = T.subhead, color = p.secondary)
+                if (window == null || points.isEmpty()) {
+                    if (state.busy) Footnote("Memuat bacaanâ€¦")
+                    else EmptyState("Belum ada grafik", chartEmptyText(state, sensor), if (state.demo) "Tutup" else "Coba lagi", water = true) {
+                        if (state.demo) onDismiss() else model.loadHistory()
+                    }
+                }
                 else {
                     val plot = Modifier
                         // A press reads at once; when it turns into a horizontal drag the drag takes over, and the dot only
@@ -243,7 +250,11 @@ internal fun chartEmptyText(state: AppState, sensor: Sensor) = when {
                             contentDescription = "Telusuri bacaan ${sensor.label}"
                             stateDescription = sample?.value?.let { formatValue(sensor, it) }.orEmpty()
                             progressBarRangeInfo = ProgressBarRangeInfo(picked.toFloat(), 0f..points.lastIndex.toFloat(), (points.size - 2).coerceAtLeast(0))
-                            setProgress { target -> picked = target.roundToInt().coerceIn(points.indices); true }
+                            setProgress { target ->
+                                if (!target.isFinite()) return@setProgress false
+                                val next = target.roundToInt().coerceIn(points.indices)
+                                if (next == picked) false else { haptics.tick(); picked = next; true }
+                            }
                         }
                     if (sensor == Sensor.Ph) SensorTrace(segments, window, sensor, ref, 170.dp, plot, picked = sample)
                     else SensorFormPlot(sensor, segments, window, ref, 170.dp, plot, state.selectedUnit?.id.orEmpty(),
@@ -296,6 +307,10 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
         if (!state.demo && state.email.isNotBlank() && unit != null && (!state.careLoaded || state.careUnitId != unit.id)) model.loadCareJournal(unit.id)
     }
     val now = rememberNow()
+    val local = now.atZone(ZoneId.systemDefault())
+    val recap = remember(state.careJournal, state.demo, state.units, local.toLocalDate(), local.zone) {
+        monthRecap(shownJournal(state, now), local.toLocalDate(), local.zone)
+    }
     val h = unit?.let { health(state, it, now) }
     val species = unit?.let { u -> state.garden?.plants?.firstOrNull { it.unitId == u.id && it.endedOn == null }?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(u.crop) }
     val carePlant = unit?.let { u -> state.carePlants.firstOrNull { it.unitId == u.id } }
@@ -308,7 +323,7 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
     }) {
         notices(state)
         if (unit == null || h == null) {
-            item { Footnote("Belum ada tanaman dengan perangkat aktif. Tambahkan atau pilih dari tab Tanaman.") }
+            item { EmptyState("Belum ada pot aktif", "Hubungkan pot untuk melihat catatan dan bacaan.", "Lihat pot") { model.navigate(Screen.Products) } }
             return@TitledScreen
         }
         item(key = "filters") {
@@ -336,8 +351,8 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
         }
         val window = chartWindow(state)
         if (!state.historyLoaded || window == null) item(key = "loading") {
-            if (state.busy || state.message == null) Footnote("Memuat bacaan ${state.historyRange.label}â€¦")
-            PlainButton("Muat riwayat sensor", model::loadHistory, Modifier.padding(horizontal = 8.dp), enabled = !state.busy)
+            if (state.busy) Footnote("Memuat bacaan ${state.historyRange.label}â€¦")
+            else EmptyState("Riwayat belum tersedia", "Periksa koneksi alat dan HP.", "Muat riwayat sensor", image = R.drawable.art_galat) { model.loadHistory() }
         } else {
             val week = state.historyRange == HistoryRange.Week
             item(key = "summary") {
@@ -354,6 +369,17 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
                     RhythmCity(rows, focus, ref, raised, Modifier.padding(top = 6.dp))
                 }
             }
+        }
+        if (recap != null) item(key = "recap") {
+            val month = recap.month.month.getDisplayName(java.time.format.TextStyle.FULL, ID)
+            Cell("Rekap $month", Modifier.padding(horizontal = 16.dp, vertical = 8.dp).zoom("recap")
+                .clip(RoundedCornerShape(24.dp)).background(p.soft), onClick = {
+                    UiSounds.play(context, UiSounds.Cue.Open)
+                    model.navigate(Screen.Recap)
+                }, leading = {
+                    val badge = streakBadge(recap.longestStreak)
+                    Image(painterResource(badgeArt(badge)), null, Modifier.size(48.dp), alpha = if (badge == null) .4f else 1f)
+                })
         }
         // 31g Â· same year of watering as the web dashboard, flat (the raised view stays a laptop treat).
         item(key = "year") {
@@ -372,14 +398,9 @@ internal fun ActivityScreen(state: AppState, model: AgroViewModel) {
         item(key = "journal-title") { SectionTitle("Jurnal") }
         if (entries.isEmpty()) item(key = "journal-empty") {
             when {
-                // Ritsu keeps the data (spec: Aktivitas is Ritsu's home) and waits by the empty journal.
-                state.careLoaded || state.demo -> Row(Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Ritsu(Modifier.width(38.dp), interactive = true)
-                    Text("Belum ada catatan perawatan. Ketuk + untuk mencatat siram, pupuk, atau pemeriksaan.", style = T.footnote, color = palette.secondary)
-                }
+                state.careLoaded || state.demo -> EmptyState("Jurnal masih kosong", "Catat siraman atau perawatan pertama.", "Buat catatan", water = true) { journaling = true }
                 state.busy -> Footnote("Memuat catatan perawatanâ€¦")
-                else -> PlainButton("Muat catatan perawatan", { model.loadCareJournal(unit.id) }, Modifier.padding(horizontal = 8.dp))
+                else -> EmptyState("Jurnal belum dimuat", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat) { model.loadCareJournal(unit.id) }
             }
         } else entries.groupBy { it.observedAt.atZone(ZoneId.systemDefault()).toLocalDate() }.forEach { (day, rows) ->
             item(key = "jday-$day") {
@@ -437,6 +458,7 @@ private fun dayLabel(day: LocalDate): String = when (day) {
         return
     }
     val still = LocalReducedMotion.current
+    val haptics = rememberHaptics()
     val index = state.units.indexOfFirst { it.id == unit.id }.coerceAtLeast(0)
     val list = rememberLazyListState(index)
     val ring = androidx.compose.animation.core.animateFloatAsState(index.toFloat(),
@@ -464,7 +486,7 @@ private fun dayLabel(day: LocalDate): String = when (day) {
             val view = PotView(state, pot)
             val render = view.render()
             Column(Modifier.width(seat).clip(RoundedCornerShape(16.dp))
-                .clickable(role = Role.Tab) { if (!active) onPick(pot) }
+                .clickable(role = Role.Tab) { if (!active) { haptics.tick(); onPick(pot) } }
                 .semantics(mergeDescendants = true) { selected = active }
                 .graphicsLayer { alpha = if (active) 1f else .6f }.padding(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -564,7 +586,7 @@ internal fun chartHeader(label: String, at: Instant?, week: Boolean) = "$label Â
                 Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.padding(start = 8.dp).size(14.dp), tint = p.tertiary)
             }
         }
-        if (segments.isEmpty()) Text(emptyText, style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp))
+        if (segments.isEmpty()) EmptyState("Belum ada grafik", emptyText, "Lihat rincian", water = true, onAction = onOpen)
         else {
             val plot = Modifier.padding(top = 12.dp).clearAndSetSemantics { }.nagiScrub().pointerInput(readings, window, sensor) {
                 horizontalTouch(end = { picked = null; step = null; share(null) }) { at, _ ->
@@ -591,6 +613,7 @@ internal fun chartHeader(label: String, at: Instant?, week: Boolean) = "$label Â
 @Composable private fun SummaryCard(model: AgroViewModel, unitId: String, splits: List<Pair<Sensor, ZoneSplit?>>, focus: Sensor, onFocus: (Sensor) -> Unit, h: Health, week: Boolean,
                                     readings: List<Reading>, window: HistoryWindow, ref: Reference?, flowerShown: MutableState<Boolean>, facts: () -> PotFacts?) {
     val p = palette
+    val haptics = rememberHaptics()
     val split = splits.first { it.first == focus }.second
     val flower: @Composable () -> Unit = {
         DayFlower(readings, window, focus, ref, week, flowerShown, split?.takeIf { it.total > 0 }?.let { it.share(it.ok) })
@@ -603,7 +626,7 @@ internal fun chartHeader(label: String, at: Instant?, week: Boolean) = "$label Â
                 splits.forEach { (s, split) ->
                     val on = s == focus
                     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) p.fill else Color.Transparent)
-                        .clickable(role = Role.Tab, onClickLabel = "Pilih ${s.label}") { onFocus(s) }.padding(horizontal = 10.dp, vertical = 7.dp)
+                        .clickable(role = Role.Tab, onClickLabel = "Pilih ${s.label}") { if (!on) { haptics.tick(); onFocus(s) } }.padding(horizontal = 10.dp, vertical = 7.dp)
                         .semantics(mergeDescendants = true) { selected = on },
                         verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(9.dp).clip(CircleShape).background(sensorColor(s)))
@@ -689,6 +712,7 @@ private fun CareJournalSheet(unit: PlantUnit, state: AppState, model: AgroViewMo
     var kindIdx by rememberSaveable { mutableIntStateOf(0) }
     var amountRaw by rememberSaveable { mutableStateOf("150") }
     var lastAmount by rememberSaveable { mutableDoubleStateOf(150.0) }
+    var exact by rememberSaveable { mutableStateOf(false) }
     var notes by rememberSaveable { mutableStateOf("") }
     var chip by rememberSaveable { mutableStateOf<String?>(null) }
     var inspection by rememberSaveable { mutableStateOf<InspectionState?>(null) }
@@ -722,10 +746,16 @@ private fun CareJournalSheet(unit: PlantUnit, state: AppState, model: AgroViewMo
             })
         }
         Spacer(Modifier.height(12.dp))
-        PourPot(PotView(state, unit).render(), amount ?: lastAmount, sinking, kind,
-            largeText() || keyboard > 0, inspection, { inspection = it }) {
-            lastAmount = it
-            amountRaw = it.toInt().toString()
+        val color = androidx.compose.animation.animateColorAsState(
+            if (kind == "watering") waterColor(lastAmount, p) else p.tint, Motion.fade(150), label = "Warna air")
+        if (kind == "watering" && !exact) {
+            WaterRuler(lastAmount, color, !state.busy, { exact = true }) {
+                lastAmount = it.toDouble()
+                amountRaw = it.toString()
+            }
+        } else if (kind != "watering") {
+            PourPot(PotView(state, unit).render(), lastAmount, sinking, kind,
+                largeText() || keyboard > 0, inspection, { inspection = it }) {}
         }
         if (kind == "fertilizing" || kind == "inspection") {
             val feeding = kind == "fertilizing"
@@ -742,6 +772,7 @@ private fun CareJournalSheet(unit: PlantUnit, state: AppState, model: AgroViewMo
                     Text(label, Modifier.clip(RoundedCornerShape(16.dp)).background(if (on) p.tint else p.cell)
                         .clickable(enabled = !state.busy && !sinking && (!feeding || next.length <= 500), role = if (feeding) Role.Checkbox else Role.RadioButton) {
                             if (feeding) {
+                                haptics.tick()
                                 notes = next
                                 chip = if (on) null else label
                             } else if (!on) {
@@ -755,11 +786,14 @@ private fun CareJournalSheet(unit: PlantUnit, state: AppState, model: AgroViewMo
         }
         Column(Modifier.fillMaxWidth().imePadding().bringIntoViewRequester(fields).onFocusChanged { editing = it.hasFocus }.focusGroup()) {
             Group {
-                if (kind == "watering") {
+                if (kind == "watering" && exact) {
                     FieldRow("Takaran (mL)", amountRaw, {
                         amountRaw = it.take(10)
                         waterAmount(amountRaw)?.let { v -> lastAmount = v }
-                    }, "150", keyboard = KeyboardType.Decimal, enabled = !state.busy)
+                    }, "150", keyboard = KeyboardType.Decimal, enabled = !state.busy,
+                        error = if (amount == null) "Isi lebih dari 0 hingga 100.000 mL." else null,
+                        onIme = { if (amount == null) haptics.reject() else exact = false })
+                    PlainButton("Gunakan penggaris", { if (amount == null) haptics.reject() else exact = false })
                 }
                 FieldRow(
                     if (kind == "note") "Catatan" else "Catatan opsional",
@@ -788,6 +822,7 @@ private fun CareJournalSheet(unit: PlantUnit, state: AppState, model: AgroViewMo
                 Modifier.padding(16.dp).fillMaxWidth(),
                 enabled = valid,
                 busy = state.busy,
+                accent = color,
             )
         }
     }

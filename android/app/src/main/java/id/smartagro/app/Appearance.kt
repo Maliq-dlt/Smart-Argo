@@ -207,6 +207,7 @@ object Appearance {
     val haptics = rememberHaptics()
     fun settle(night: Boolean, follow: Boolean = false) {
         settling?.cancel()
+        if (!follow && night != selected) haptics.tick()
         automatic = follow
         selected = night
         settling = scope.launch {
@@ -322,7 +323,6 @@ object Appearance {
             for (i in 0..1) {
                 val night = i == 1
                 Spacer(Modifier.weight(1f).fillMaxHeight().selectable(selected == night, role = Role.RadioButton) {
-                    if (selected != night) haptics.tick()
                     settle(night)
                 }.semantics { contentDescription = if (night) "Gelap" else "Terang" })
             }

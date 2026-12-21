@@ -175,6 +175,7 @@ Di luar lingkup sesi ini: video iklan (Maliq akan konsultasi terpisah setelah se
 | 21st Agent Chat (90 instal), Suggestions (216 instal) | Gelembung pesan + chip pertanyaan cepat |
 | 20 Des | Naikkan UI Android dengan `calm-fluid-ui` dan referensi 60fps.design. Kerja hibrida hemat kuota: Claude menyeleksi, menulis brief dan menguji; Codex (`gpt-6.3-astra`, high) mengerjakan dalam satu sesi; Gemini mencari. Cek hasil Antigravity. Buat aturan hibrida global. | 36 |
 | 20 Des malam | Referensi pertama terasa terlalu default. Claude mencari lebih luas dan melihat geraknya sendiri, tidak harus setema, asal terasa aplikasi premium Apple. Lima ide disetujui. | 37 |
+| 21 Des | Aplikasi mobile dulu (web diabaikan): jadikan terasa aplikasi premium Apple yang dipakai banyak orang karena UI-nya enak. Tutup celah boleh. Claude cari referensi dulu, tunjukkan rinciannya, lalu Codex (`gpt-6.3-astra`, high) mengerjakan. | 43 |
 
 ## Bagian
 
@@ -623,3 +624,28 @@ Sumber: 21st.dev, https://liquidglassdesign.com/, https://liquidglass.onemorethi
 - [x] 42a Ganti tipografi Android + Web ke **Full Geist** (SIL OFL 1.1, 400/500/600/700, angka `tnum` untuk sensor & Dompet Sinar) — sesuai pilihan `1B · Full Geist (Apple Swiss)` dari sampel HTML `design-previews/font-sample-2026-12-21/index.html`.
 - [x] 42b Hapus total kapsul palsu `ShellIsland.kt` (tidak dobel di belakang HyperIsland OS, tidak macet sentuhan, tidak tabrakan dengan Hotspot/YouTube).
 - [x] 42c Rombak `Island.kt` menjadi **100 % Native Event-Driven OS Island** (Android 16 `Notification.ProgressStyle` 3 zona kelembapan + `setLargeIcon` render pot 3D + aksi "Sudah disiram" & "Tutup" + `enableFloat = true` + `setTimeoutAfter` auto-hilang 8 dtk di dalam app / 25 dtk di luar app; diam total saat tenang; lintas Xiaomi HyperIsland, Samsung Now Bar, OPPO Live Alerts, vivo Origin Island, Pixel). Tambah tombol **"Uji kabar island"** di Akun › Tampilan. Rilis `android-v0.2.11` (15).
+## 43 · Mobile terasa aplikasi premium Apple (21 Des, menunggu persetujuan referensi)
+Fokus Android (iOS ikut paritas belakangan), web tidak disentuh. Claude menyeleksi referensi dan menulis brief; Codex `gpt-6.3-astra` high mengerjakan setelah Maliq menyetujui. Referensi: pemenang Apple Design Awards ([daftar](https://60fps.design/apps/category/apple-design-awards)) yang mirip Tane (kebiasaan harian, air, maskot, data). Gerak yang memantul atau buram di referensi ditimbang ulang ke aturan `calm-fluid-ui`.
+
+**A · Fondasi (tak terlihat, paling terasa)**
+- [x] 43a Baseline Profile + Macrobenchmark (buka aplikasi, geser pot, buka Rincian, gulir Aktivitas). Belum ada sama sekali.
+- [x] 43b Hapus `Path()` yang dibuat tiap frame (`Appearance.kt:246-272`, `Assistant.kt:275`, `FloatingLeaf.kt:43`, `Gauges.kt:274`) → `drawWithCache`; cek rekomposisi berlebih.
+- [x] 43c Predictive back di semua sheet dan layar penuh (sekarang hanya Rincian); Rincian menyusut kembali ke kartu potnya mengikuti jari. Ref: [Peaks](https://60fps.design/shots/peaks-card-scale-morph-interaction), [Threads](https://60fps.design/shots/threads-end-scroll-to-swipe-back-interaction).
+- [x] 43d Peta haptik seragam (pilih, berhasil, batas, tolak) di semua kontrol.
+
+**B · Interaksi khas**
+- [x] 43e Tarik ke bawah di Hari ini untuk memperbarui sensor; caping/tetes tergambar mengikuti tarikan. Ref: [X pull-down morph](https://60fps.design/shots/x-nfl-game-pull-down-text-logo-morph-interaction), [Threads](https://60fps.design/shots/threads-end-scroll-to-swipe-back-interaction).
+- [x] 43f Pemilih jumlah air: air di pot naik-turun saat digeser + tik per langkah. Ref: [Waterllama](https://60fps.design/shots/waterllama-add-water-picker-to-slider).
+- [x] 43g (digabung ke 43f: Tane tidak punya penggeser batas, batas berasal dari katalog spesies) Penggeser batas kelembapan yang warnanya ikut rentang (kering/pas/basah), tombol ikut berubah. Ref: [Gentler Streak](https://60fps.design/shots/gentler-streak-sleep-goal-slider-and-button-color-change-interaction).
+- [x] 43h Hari merawat beruntun + perayaan target harian (lencana berbalik, Nagi bereaksi). Ref: [Waterllama streak](https://60fps.design/shots/waterllama-goal-streak), [selesai](https://60fps.design/shots/waterllama-goal-finished-celebration), [Opal](https://60fps.design/shots/opal-streak-animation). Fitur baru: perlu keputusan Maliq.
+- [x] 43i Nagi/Ritsu bereaksi pada keadaan kebun saat diketuk (pot kering → sedih, semua pas → senang). Ref: [Gentler Streak](https://60fps.design/shots/gentler-streak-pause-wellbeing-sad-reaction).
+- [x] 43j Keadaan kosong, luring dan galat di semua layar dengan maskot diam-bergerak pelan. Ref: [Gulpo idle](https://60fps.design/shots/gulpo-apple-health-badge-water-drop-animation).
+- [x] 43k (Opsional, besar) Rekap bulanan gaya cerita. Ref: [Gentler Streak recap](https://60fps.design/shots/gentler-streak-activity-recap-intro).
+
+**Disetujui Maliq 21 Des** (semua butir; ukuran APK boleh naik dari ±3,7 MB ke 10–20 MB asal isinya nyata). Tugas 1 = 43a–43f, 43i, 43j → Codex, brief `.tmp/hibrida/brief-43-android.md`. Tugas 2 (sesi Codex baru setelah tugas 1 dicek) = 43h, 43k, ditambah aset yang lebih kaya: suara rancangan berupa berkas (sekarang nada sintetis di `Sounds.kt`), ilustrasi/render keadaan kosong dan perayaan. Seleksi suara dan aset oleh Claude, ditunjukkan dulu.
+
+**C · Celah**: 29e bug Android, 29f simulasi pengguna awam, ukur HP fisik (`android/tools/framestats.sh`). Web tidak disentuh.
+
+**Hasil tugas 2 (21 Des, Codex sesi `01a29760-…`, dicek Claude):** suara rekaman Freesound/Openverse pilihan Maliq (A) via SoundPool + kredit CC BY di Akun, hari beruntun + perayaan 3/7/30, rekap bulanan cerita 4 halaman, 6 gambar GPT Image (lencana, kosong, luring, galat). Claude: preload suara, riwayat contoh di mode latihan. 307/307 uji, lint 0, APK rilis 4,54 MB; tur emulator terang/gelap lulus.
+
+**Hasil tugas 1 (21 Des, Codex sesi `01a296b0-…`, dicek Claude):** 38 berkas + modul `baselineprofile` (plugin 1.5.0 cocok AGP 9.0.1), 299/299 uji lulus, lint 0 galat, debug/release/benchmark hijau, APK rilis 3,74 MB. Penggaris air 25 mL–100 L skala log (batas validasi lama), tanpa rentang ideal karena katalog tidak punya data volume. Belum: profil hasil rekaman emulator, tur emulator, HP fisik.

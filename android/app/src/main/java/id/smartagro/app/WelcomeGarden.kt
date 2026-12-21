@@ -128,7 +128,6 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
 @Composable internal fun WelcomeGarden(beat: WelcomeBeat, above: () -> Float = { 0f }, modifier: Modifier = Modifier) {
     val p = palette
     val still = LocalReducedMotion.current
-    val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     // One clock for the whole garden. 90 s per lap; cloud speeds and sway counts are whole multiples of the lap, so the
     // wrap from 1 back to 0 lands every element exactly where it was.
@@ -146,7 +145,6 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
             val at = tap + Offset(0f, above())
             val i = SPROUTS.indices.minBy { val s = SPROUTS[it]; abs(s.x * w - at.x) + abs(ridge(s.layer, s.x * w, w, h, 1.dp.toPx()) - at.y) }
             val side = if (at.x < SPROUTS[i].x * w) 1f else -1f
-            haptics.tick()
             scope.launch {
                 if (!still) kicks[i].animateTo(side, tween(220, easing = FastOutSlowInEasing))
                 kicks[i].animateTo(0f, spring(1f, Spring.StiffnessVeryLow))

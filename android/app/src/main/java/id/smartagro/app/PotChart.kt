@@ -191,7 +191,11 @@ private fun Bar.partOfDay() = when (localMinute() / 60) {
                     contentDescription = "Telusuri kelembapan"
                     stateDescription = bar?.let { "${it.value.roundToInt()}%, ${label(it)}" + if (week) "" else ", ${it.partOfDay()}" }.orEmpty()
                     progressBarRangeInfo = ProgressBarRangeInfo(picked.toFloat(), 0f..bars.lastIndex.toFloat(), (bars.size - 2).coerceAtLeast(0))
-                    setProgress { target -> picked = target.roundToInt().coerceIn(bars.indices); true }
+                    setProgress { target ->
+                        if (!target.isFinite()) return@setProgress false
+                        val next = target.roundToInt().coerceIn(bars.indices)
+                        if (next == picked) false else { haptics.tick(); picked = next; true }
+                    }
                 }) {
                 val light = if (week) 0f else fade.value
                 if (light > 0f || active && still) {

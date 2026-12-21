@@ -24,7 +24,13 @@ import java.time.temporal.ChronoUnit
 /** A garden cycle on the A3 Apple surface kit: species stage, phase guide, learning mode, cycles, and community sharing. */
 @Composable
 internal fun GardenPlantScreen(state: AppState, model: AgroViewModel) {
-    val plant = state.gardenPlant ?: return
+    val plant = state.gardenPlant
+    if (plant == null) {
+        TitledScreen("Kebun", back = "Hari ini", onBack = model::back) {
+            item { EmptyState("Tanaman belum tersedia", "Pilih tanaman lain dari Hari ini.", "Kembali", image = R.drawable.art_kosong_pot, onAction = model::back) }
+        }
+        return
+    }
     val p = palette
     val site = state.garden?.sites?.find { it.id == plant.siteId }
     val slot = state.garden?.slots?.find { it.id == plant.slotId }
@@ -101,7 +107,10 @@ internal fun GardenPlantScreen(state: AppState, model: AgroViewModel) {
         if (unit == null) {
             item(key = "no-unit") {
                 Spacer(Modifier.height(12.dp))
-                Banner("Belum ada unit sensor terhubung ke zona ini. Aplikasi tidak menampilkan bacaan atau saran perangkat tanpa data.", Modifier.padding(horizontal = 16.dp))
+                EmptyState("Pot tanpa sensor", "Belum ada unit sensor terhubung ke zona ini. Aplikasi tidak menampilkan bacaan atau saran perangkat tanpa data.",
+                    if (state.demo) "Kembali" else "Lihat produk", water = true) {
+                    if (state.demo) model.back() else model.navigate(Screen.ManageProducts)
+                }
             }
         }
         if (species != null) {

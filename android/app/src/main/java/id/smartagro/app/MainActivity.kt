@@ -22,7 +22,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.BackHandler
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.SeekableTransitionState
+import androidx.compose.animation.core.rememberTransition
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.graphicsLayer
+import kotlinx.coroutines.CancellationException
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -99,6 +107,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
+        runCatching { UiSounds.preload(this) }
         val legacyCodes = java.io.File(cacheDir, "shared/smart-agro-recovery-codes.txt")
         if (legacyCodes.exists()) {
             val uri = androidx.core.content.FileProvider.getUriForFile(this, "$packageName.fileprovider", legacyCodes)
@@ -259,6 +268,14 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         }
         onDispose { }
     }
+    val haptics = rememberHaptics()
+    LaunchedEffect(model) { model.saves.collect { haptics.success() } }
+    val error = state.message.takeIf { state.messageIsError }
+    var previousError by remember { mutableStateOf(error) }
+    LaunchedEffect(error) {
+        if (error != null && error != previousError) haptics.reject()
+        previousError = error
+    }
     val view = LocalView.current
     val overMedia = remember { androidx.compose.runtime.mutableStateOf(false) }
     val darkHeroTop = state.screen == Screen.Dashboard && overMedia.value
@@ -310,7 +327,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             plan[0] = null
             flight.fly(from, to, density)
         }
-        val showTabs = state.screen !in listOf(Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending) && state.deletionScheduled == null
+        val showTabs = state.screen !in listOf(Screen.Recap, Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending) && state.deletionScheduled == null
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val showNagi = showTabs && state.units.isNotEmpty() &&
             state.screen in listOf(Screen.Products, Screen.History, Screen.Account, Screen.Dashboard, Screen.Garden)
@@ -334,6 +351,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
         LaunchedEffect(pageRipple) { delay(1200); pageRipple.warm() }
         CompositionLocalProvider(
             LocalMascotSubject provides mascotSubject,
+            LocalGardenReaction provides remember { mutableStateOf<GardenReaction?>(null) },
             LocalNagiInterest provides nagiInterest,
             LocalRippleConfiguration provides null,
             LocalIslandVisible provides false,
@@ -352,12 +370,51 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             LocalNagiFlight provides flight,
             LocalPageRipple provides pageRipple,
         ) {
-            BackHandler(
-                state.screen in listOf(
-                    Screen.Dashboard, Screen.Mfa, Screen.History, Screen.Account, Screen.Rewards,
-                    Screen.Proofs, Screen.Garden, Screen.Security, Screen.ManageProducts, Screen.Gallery, Screen.Profile,
-                ) || state.screen == Screen.DeleteAccount && state.deletionScheduled == null || state.screen == Screen.Login && state.auth != AuthStep.Welcome,
-            ) { model.back() }
+            val streakAnchor = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
+            val current = state.screen
+            val parent = state.backScreen()
+            val navigation = remember { SeekableTransitionState(current) }
+            val screens = rememberTransition(navigation, label = "Layar Tane")
+            val scope = rememberCoroutineScope()
+            val progress = remember { Animatable(0f) }
+            var leaving by remember { mutableStateOf<Screen?>(null) }
+            var edge by remember { mutableFloatStateOf(1f) }
+            var restoring by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+            LaunchedEffect(current) {
+                restoring?.cancel()
+                navigation.animateTo(current)
+                leaving = null
+                progress.snapTo(0f)
+            }
+            PredictiveBackHandler(parent != null || current == Screen.Login && state.auth != AuthStep.Welcome) { events ->
+                val zoom = current == Screen.Recap || current == Screen.Dashboard && parent == Screen.Products && detailOrigin.value == Screen.Products
+                try {
+                    restoring?.cancel()
+                    events.collect { event ->
+                        if (parent != null && navigation.currentState == current) {
+                            leaving = current
+                            edge = if (event.swipeEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
+                            // Compose the real destination once, behind the card. Only the shared bounds seek in time.
+                            if (zoom && !reduced) navigation.seekTo(event.progress * .65f, parent)
+                            else {
+                                if (navigation.targetState != parent) navigation.seekTo(0f, parent)
+                                progress.snapTo(event.progress)
+                            }
+                        }
+                    }
+                    if (parent != null) UiSounds.play(context, UiSounds.Cue.Close)
+                    model.back()
+                } catch (cancelled: CancellationException) {
+                    restoring = scope.launch {
+                        if (zoom && !reduced) {
+                            navigation.animateTo(current, Motion.screen())
+                        } else progress.animateTo(0f, if (reduced) Motion.fade(Motion.REDUCED_FADE) else Motion.screen())
+                        navigation.snapTo(current)
+                        leaving = null
+                    }
+                    throw cancelled
+                }
+            }
             Surface(Modifier.fillMaxSize().appearanceFade(reduced), color = palette.canvas, contentColor = palette.ink) {
                 // A finger anywhere while Nagi is in the air brings in at once what waits for him. A finished tap (lifted
                 // without sliding) is handed to the island, which folds when it landed beside it, and to the watering sweep.
@@ -395,54 +452,73 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     Box(Modifier.fillMaxSize().backdropSource(shellBackdrop).hazeSource(shellHaze).pageRipple(pageRipple).imePadding()
                         .nestedScroll(scrollWatch)) {
                         SharedTransitionLayout {
-                            AnimatedContent(targetState = state.screen, transitionSpec = {
-                                val zooming = setOf(initialState, targetState) == setOf(Screen.Products, Screen.Dashboard)
+                            screens.AnimatedContent(transitionSpec = {
+                                val zooming = setOf(initialState, targetState) == setOf(Screen.Products, Screen.Dashboard) ||
+                                    setOf(initialState, targetState) == setOf(Screen.History, Screen.Recap)
                                 val signedOut = setOf(Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending)
                                 when {
+                                    leaving == initialState && (!zooming || reduced) ->
+                                        (EnterTransition.None togetherWith if (reduced) fadeOut(Motion.fade(Motion.REDUCED_FADE))
+                                        else androidx.compose.animation.slideOutHorizontally(tween(150, easing = Motion.EaseOut)) {
+                                            if (edge < 0f) -it else it
+                                        }).apply { targetContentZIndex = -1f }
                                     reduced -> calm()
                                     initialState == Screen.Dashboard && fadeDetail.value ->
                                         (EnterTransition.None togetherWith fadeOut(Motion.fade())).apply { targetContentZIndex = -1f }
                                     zooming -> (EnterTransition.None togetherWith ExitTransition.KeepUntilTransitionsFinished).apply {
-                                        if (targetState == Screen.Products) targetContentZIndex = -1f
+                                        if (targetState == Screen.Products || targetState == Screen.History) targetContentZIndex = -1f
                                     }
                                     (initialState in signedOut) != (targetState in signedOut) -> calm(240)
                                     depth(targetState) != depth(initialState) -> stack(depth(targetState) > depth(initialState))
                                     else -> calm(200)
                                 }
-                            }, label = "Layar Tane") { screen ->
+                            }) { screen ->
                                 screenState.SaveableStateProvider(screen.name) {
                                     // Only a move from one tab to another brings the new tab's cards in one after another.
                                     val arrival = remember { if (screen == route[0] && route[1] != screen && route[1] in tabScreens && screen in tabScreens) Arrival() else null }
                                     CompositionLocalProvider(LocalSharedScope provides this@SharedTransitionLayout, LocalNavScope provides this@AnimatedContent,
                                         LocalArrival provides arrival) {
-                                        when (screen) {
-                                            Screen.Login -> AuthFlow(state, model, google)
-                                            Screen.Mfa -> MfaPage(state, model)
-                                            Screen.Intro -> Introduction(state, model)
-                                            Screen.Gallery -> ComponentGallery(model::back)
-                                            Screen.Products -> PlantsHome(state, model)
-                                            Screen.Dashboard -> PlantDetail(state, model,
-                                                fromHome = detailOrigin.value == Screen.Products && !state.dashboardFromGarden,
-                                                onFadeBack = { fadeDetail.value = true; model.back() })
-                                            Screen.Garden -> GardenPlantScreen(state, model)
-                                            Screen.History -> ActivityScreen(state, model)
-                                            Screen.Account -> AccountScreen(state, model)
-                                            Screen.Security -> SecurityScreen(state, model)
-                                            Screen.ManageProducts -> ProductsManageScreen(state, model, handledLink, google != null) { handledLink = null }
-                                            Screen.Rewards -> RewardsScreen(
-                                                state,
-                                                model::loadRewards,
-                                                model::reserveReward,
-                                                model::cancelReward,
-                                                model::restartRewardRequest,
-                                                onBack = model::back,
-                                                onAppeal = { stmt, winId, redId, done -> model.submitRewardAppeal(stmt, winId, redId, done) },
-                                                loadSummary = { days, loaded -> model.loadEnergySummary(days, loaded) },
-                                            )
-                                            Screen.Proofs -> ProofsScreen(state, model::loadProofs, onBack = model::back)
-                                            Screen.Profile -> ProfileScreen(state, model)
-                                            Screen.DeleteAccount -> DeleteAccountScreen(state, model, google != null)
-                                            Screen.DeletionPending -> DeletionPendingScreen(state, model)
+                                        Box(Modifier.fillMaxSize().graphicsLayer {
+                                            val f = if (leaving == screen) progress.value else 0f
+                                            if (reduced) alpha = 1f - .3f * f
+                                            else {
+                                                scaleX = 1f - .08f * f
+                                                scaleY = scaleX
+                                                translationX = edge * size.width * .08f * f
+                                                clip = f > 0f
+                                                if (clip) shape = RoundedCornerShape((26f * f).dp)
+                                            }
+                                        }) {
+                                            when (screen) {
+                                                Screen.Login -> AuthFlow(state, model, google)
+                                                Screen.Mfa -> MfaPage(state, model)
+                                                Screen.Intro -> Introduction(state, model)
+                                                Screen.Gallery -> ComponentGallery(model::back)
+                                                Screen.Products -> PlantsHome(state, model, streakAnchor)
+                                                Screen.Dashboard -> PlantDetail(state, model,
+                                                    fromHome = detailOrigin.value == Screen.Products && !state.dashboardFromGarden,
+                                                    onFadeBack = { fadeDetail.value = true; model.back() })
+                                                Screen.Garden -> GardenPlantScreen(state, model)
+                                                Screen.History -> ActivityScreen(state, model)
+                                                Screen.Recap -> RecapStory(state, model::back)
+                                                Screen.Account -> AccountScreen(state, model)
+                                                Screen.Security -> SecurityScreen(state, model)
+                                                Screen.ManageProducts -> ProductsManageScreen(state, model, handledLink, google != null) { handledLink = null }
+                                                Screen.Rewards -> RewardsScreen(
+                                                    state,
+                                                    model::loadRewards,
+                                                    model::reserveReward,
+                                                    model::cancelReward,
+                                                    model::restartRewardRequest,
+                                                    onBack = model::back,
+                                                    onAppeal = { stmt, winId, redId, done -> model.submitRewardAppeal(stmt, winId, redId, done) },
+                                                    loadSummary = { days, loaded -> model.loadEnergySummary(days, loaded) },
+                                                )
+                                                Screen.Proofs -> ProofsScreen(state, model::loadProofs, onBack = model::back)
+                                                Screen.Profile -> ProfileScreen(state, model)
+                                                Screen.DeleteAccount -> DeleteAccountScreen(state, model, google != null)
+                                                Screen.DeletionPending -> DeletionPendingScreen(state, model)
+                                            }
                                         }
                                     }
                                 }
@@ -465,7 +541,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     GlassTabBar(
                         tabs,
                         when (state.screen) {
-                            Screen.History -> 1
+                            Screen.History, Screen.Recap -> 1
                             Screen.Account, Screen.Rewards, Screen.Proofs, Screen.Security, Screen.ManageProducts, Screen.Gallery, Screen.Profile, Screen.DeleteAccount -> 2
                             Screen.Products, Screen.Dashboard, Screen.Garden, Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending -> 0
                         },
@@ -488,6 +564,9 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     }
                     if (addingSite) AddSiteSheet(state, model) { addingSite = false }
                     NagiFlier(flight)
+                    model.celebration?.let { badge ->
+                        StreakCelebration(badge, streakAnchor.value.takeIf { current == Screen.Products }, model::finishCelebration)
+                    }
                     // Signature move 2 (Opsi 3): Login -> Dashboard morning-fog curtain with 8-set randomized mascot play & telemetry bars.
                     loginPlaySet?.let { set ->
                         LoginGardenCurtain(set, state) { loginPlaySet = null }
@@ -507,6 +586,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     }
                 }
             }
+            LaunchedEffect(state.updatedAt, state.email, state.demo) { model.loadCareDays() }
             LaunchedEffect(state.email, state.demo, state.weatherSite, state.screen) {
                 if (state.screen in listOf(Screen.Dashboard, Screen.Garden) && (state.demo || state.email.isNotBlank())) model.loadWeather()
             }

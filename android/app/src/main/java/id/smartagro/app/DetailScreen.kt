@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyListState
@@ -114,22 +113,6 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
             spring.animateTo(0f, Motion.screen(), initialVelocity = velocity.coerceIn(-start * 16f, 1400f))
         }
     }
-    PredictiveBackHandler(enabled = home && enabled) { events ->
-        var start = Float.NaN
-        try {
-            events.collect { event ->
-                if (start.isNaN()) {
-                    catchPage(Offset(event.touchX, event.touchY))
-                    start = position()
-                }
-                direct = start + (220f - start) * event.progress
-            }
-            finish(true)
-        } catch (cancelled: CancellationException) {
-            finish(false)
-            throw cancelled
-        }
-    }
     return Modifier.onSizeChanged { width = it.width; height = it.height }
         .pointerInput(enabled, home, density, list) {
             if (!enabled) return@pointerInput
@@ -224,12 +207,13 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
     val ref = view.ref
     val today = view.today
     var shownDay by rememberSaveable(unit.id, today) { mutableIntStateOf(today ?: 0) }
-    LaunchedEffect(unit.id, state.demo, state.email) {
+    LaunchedEffect(unit.id, state.demo, state.email, state.screen) {
+        if (state.screen != Screen.Dashboard) return@LaunchedEffect
         if (!state.demo && state.email.isNotBlank() && (!state.careLoaded || state.careUnitId != unit.id)) model.loadCareJournal(unit.id)
         if (!state.demo && state.email.isNotBlank()) model.loadCareDetails(unit.id)
     }
     // Live: the chart and Sorotan read this pot's readings, loaded once per pot and range (as Aktivitas does on open).
-    LaunchedEffect(unit.id, state.historyRange) { if (!state.demo && state.email.isNotBlank() && !state.historyLoaded) model.loadHistory() }
+    LaunchedEffect(unit.id, state.historyRange, state.screen) { if (state.screen == Screen.Dashboard && !state.demo && state.email.isNotBlank() && !state.historyLoaded) model.loadHistory() }
     val weather = view.weather
     val condition = view.condition
     val outdoor = view.outdoor
@@ -539,7 +523,9 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                 }
             }
             // Riwayat: the cycle at a glance, the last three notes, and the whole journal in Aktivitas.
-            if (state.demo || (state.careLoaded && state.careUnitId == unit.id)) item(key = "care") {
+            if (!state.demo && !state.careLoaded && !state.busy && state.messageIsError) item(key = "care-error") {
+                EmptyState("Jurnal belum dimuat", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat) { model.loadCareJournal(unit.id) }
+            } else if (state.demo || (state.careLoaded && state.careUnitId == unit.id)) item(key = "care") {
                 Sheet {
                     val to = LocalDate.now()
                     val from = cycle?.plantedOn?.let { maxOf(it, to.minusDays(89)) } ?: to.minusDays(29)
@@ -547,14 +533,18 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     val marks = remember(journal, from, to) { careMarks(journal, from, to) }
                     val waters = marks.count { it == CareMark.Water }
                     SectionTitle("Riwayat")
-                    Panel {
-                        Text(if (waters == 0) "Belum ada siraman tercatat dalam ${marks.size} hari" else "Siram tercatat pada $waters dari ${marks.size} hari",
-                            style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
-                        CareStrip(marks, Modifier.padding(top = 12.dp))
-                    }
-                    Group(inset = 62.dp, modifier = Modifier.padding(top = 8.dp)) {
-                        journal.take(3).forEach { JournalRow(it, withDay = true) }
-                        Cell("Lihat semua", onClick = { model.openHistoryFor(unit, Sensor.Moisture) })
+                    if (journal.isEmpty()) EmptyState("Jurnal masih kosong", "Catatan perawatan pot ini akan muncul di sini.", "Buka Aktivitas", water = true) {
+                        model.openHistoryFor(unit, Sensor.Moisture)
+                    } else {
+                        Panel {
+                            Text(if (waters == 0) "Belum ada siraman tercatat dalam ${marks.size} hari" else "Siram tercatat pada $waters dari ${marks.size} hari",
+                                style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
+                            CareStrip(marks, Modifier.padding(top = 12.dp))
+                        }
+                        Group(inset = 62.dp, modifier = Modifier.padding(top = 8.dp)) {
+                            journal.take(3).forEach { JournalRow(it, withDay = true) }
+                            Cell("Lihat semua", onClick = { model.openHistoryFor(unit, Sensor.Moisture) })
+                        }
                     }
                 }
             }
@@ -711,8 +701,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
 }
 
 @Composable private fun CardButton(text: String, path: String, bg: Color, fg: Color, onClick: () -> Unit) {
-    val haptics = rememberHaptics()
-    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(bg).clickable(role = Role.Button) { haptics.press(); onClick() }
+    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(bg).clickable(role = Role.Button) { onClick() }
         .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(icon(path), null, Modifier.size(18.dp), tint = fg)
         Text(text, style = T.headline, color = fg)
@@ -753,27 +742,35 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
 /** Picking the amount is the one input a watering note needs; the last amount used is chosen already. */
 @Composable private fun WaterSheet(unitName: String, render: PlantRender?, last: Double?, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
     val p = palette
-    val options = listOf(100.0, 250.0, 500.0, 1000.0)
+    val haptics = rememberHaptics()
     var amount by rememberSaveable { mutableStateOf((last ?: 250.0).toInt().toString()) }
     val actual = waterAmount(amount)
     var valid by rememberSaveable { mutableDoubleStateOf(actual ?: 250.0) }
+    var exact by rememberSaveable { mutableStateOf(false) }
     fun edit(text: String) {
         amount = text.take(12)
         waterAmount(amount)?.let { valid = it }
     }
     var saving by remember { mutableStateOf(false) }
     val still = LocalReducedMotion.current
+    val color = androidx.compose.animation.animateColorAsState(waterColor(valid, p), Motion.fade(150), label = "Warna air")
     val wash = animateFloatAsState(waterFraction(valid), if (still) snap() else Motion.screen(), label = "Air")
     AgroSheet("Catat siram", onDismiss, expanded = true, closeRequested = saving, surface = Modifier.drawBehind {
         drawRect(p.water, alpha = ((wash.value - .05f) / .95f) * if (p.dark) .20f else .14f)
     }) {
         Text("Takaran untuk $unitName", Modifier.padding(horizontal = 20.dp), style = T.subhead, color = p.secondary)
         PourPot(render, valid, saving) { edit(it.toInt().toString()) }
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Segmented(options.map { if (it == 1000.0) "1 L" else "${it.toInt()} mL" }, options.indexOf(actual),
-                { edit(options[it].toInt().toString()) })
+        if (exact) {
+            Group {
+                FieldRow("Takaran (mL)", amount, ::edit, "250", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    enabled = !saving, error = if (actual == null) "Isi lebih dari 0 hingga 100.000 mL." else null,
+                    onIme = { if (actual == null) haptics.reject() else exact = false })
+                PlainButton("Gunakan penggaris", { if (actual == null) haptics.reject() else exact = false })
+            }
+        } else {
+            WaterRuler(valid, color, !saving, { exact = true }, header = false) { edit(it.toString()) }
+            PlainButton("Ketik takaran", { exact = true }, Modifier.align(Alignment.CenterHorizontally))
         }
-        Group { FieldRow("Volume (mL)", amount, ::edit, "250", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal) }
         Footnote("Catatan dikirim lima detik setelah disimpan. Sebelum itu masih bisa diurungkan.")
         PrimaryButton("Simpan", { if (!saving && actual != null) { saving = true; onSave(actual) } }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), path = PhosphorPaths.Drop, enabled = actual != null && !saving)
     }

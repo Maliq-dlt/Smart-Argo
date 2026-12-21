@@ -86,15 +86,9 @@ internal class PotPager(val index: Int, val count: Int, val still: Boolean, priv
     private val tick: () -> Unit, private val select: suspend (Int) -> Unit) {
     var f by mutableFloatStateOf(0f)
     private var settling: Job? = null
-    private var ticked = false
     fun cancel() { settling?.cancel() }
-    private fun tickOnce() {
-        if (!ticked) tick()
-        ticked = true
-    }
     private fun settle(target: Int, velocity: Float): Boolean {
         settling?.cancel()
-        if (target != index) tickOnce()
         val to = (index - target).toFloat()
         settling = scope.launch {
             val limit = (to - f) * 16f
@@ -102,8 +96,7 @@ internal class PotPager(val index: Int, val count: Int, val still: Boolean, priv
             animate(f, to, speed, if (still) Motion.fade(Motion.REDUCED_FADE) else Motion.screen()) { value, _ ->
                 f = value.coerceIn(-1f, 1f)
             }
-            if (target != index) select(target)
-            ticked = false
+            if (target != index) { select(target); tick() }
         }
         return true
     }
@@ -120,14 +113,12 @@ internal class PotPager(val index: Int, val count: Int, val still: Boolean, priv
             settling?.cancel()
             val edge = index == 0 && f > 0 || index == count - 1 && f < 0
             origin = if (edge) f * 36f / (36f - abs(f) * size.width / density).coerceAtLeast(.01f) else f
-            ticked = false
         }, tap = { if (!still) sway.nudge((it.x / size.width - .5f) * .1f) }, end = { speed ->
             settle(potTarget(index, count, f, speed / density), speed / size.width)
         }) { _, delta ->
             val raw = origin + delta.x / size.width
             val edge = index == 0 && raw > 0 || index == count - 1 && raw < 0
             f = if (edge) potResistance(raw * size.width / density) * density / size.width else raw.coerceIn(-1f, 1f)
-            if (!edge && abs(f) > .35f) tickOnce()
             if (!still) sway.nudge(-f * (1f - abs(f)))
         }
     }

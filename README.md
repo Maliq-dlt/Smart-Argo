@@ -285,7 +285,7 @@ Maliq Athaya Rinaldi leads the project. Three AI coding agents work with him, ea
 | Agent | Main areas |
 | --- | --- |
 | Claude (Anthropic, Claude Code) | Mobile and web UI, motion, Notch Island, Sinar wallet, debugging and releases |
-| Codex (OpenAI) | Security, backend, Edge Functions, iOS foundation and release checks |
+| Codex (OpenAI) | Security, backend, Edge Functions, iOS foundation, release checks and Android motion/feature parts 36–43 |
 | Gemini (Google, Antigravity) | Android Apple-style screens, launch and login animation, Three.js tuning, Tane rebrand, security hardening with Turnstile, iOS screens 1:1 with Android |
 
 ## License

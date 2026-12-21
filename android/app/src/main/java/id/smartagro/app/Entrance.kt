@@ -269,7 +269,6 @@ private val LANDINGS = listOf("login", "intro", "perch", "brand")
  */
 fun Modifier.leafPlay(onTap: () -> Unit = {}): Modifier = composed {
     if (LocalReducedMotion.current) return@composed pointerInput(onTap) { detectTapGestures { onTap() } }
-    val haptics = rememberHaptics()
     val tapped by rememberUpdatedState(onTap)
     val scope = rememberCoroutineScope()
     val shown = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
@@ -288,7 +287,6 @@ fun Modifier.leafPlay(onTap: () -> Unit = {}): Modifier = composed {
         rotationZ = turn.value + shown.value.x / limit * 12f
     }.pointerInput(Unit) {
         detectTapGestures {
-            haptics.tick()
             tapped()
             scope.launch { turn.animateTo(-18f, tween(220, easing = Motion.Emphasized)); turn.animateTo(0f, Motion.element()) }
         }

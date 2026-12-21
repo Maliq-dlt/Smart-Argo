@@ -104,7 +104,7 @@ internal val LocalPeek = compositionLocalOf<PeekHost> { error("Outside home") }
             peek.restored = false
             peek.anchor = bounds.value
             peek.source = pot
-            haptics.success()
+            haptics.tick()
             UiSounds.play(context, UiSounds.Cue.Open)
         }
     }

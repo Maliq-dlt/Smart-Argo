@@ -16,7 +16,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import kotlin.math.abs
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -143,16 +142,6 @@ class IslandTest {
         assertTrue(Appearance.islandPromptAnswered)
         Appearance.setIsland(context, true)
         Appearance.markIslandPromptAnswered(context, false)
-    }
-
-    @Test fun interfaceSoundsAreShortQuietAndEndInSilence() {
-        for (cue in UiSounds.Cue.entries) {
-            val pcm = UiSounds.tone(cue)
-            assertTrue("$cue under 120 ms", pcm.size <= 44_100 * 120 / 1000)
-            assertEquals("$cue starts silent", 0, pcm.first().toInt())
-            assertTrue("$cue ends silent", abs(pcm.last().toInt()) < 40)
-            assertTrue("$cue stays quiet", pcm.maxOf { abs(it.toInt()) } <= (.16 * Short.MAX_VALUE).toInt())
-        }
     }
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE)

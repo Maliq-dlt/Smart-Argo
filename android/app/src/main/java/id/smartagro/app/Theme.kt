@@ -121,7 +121,6 @@ object Springs {
 /** Haptics that mirror iOS feedback: a tick for selection, confirm/reject for outcomes. Silent when the system turns them off. */
 class Haptics(private val view: View) {
     fun tick() { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-    fun press() { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
     fun success() { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY) }
     fun reject() { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS) }
 }

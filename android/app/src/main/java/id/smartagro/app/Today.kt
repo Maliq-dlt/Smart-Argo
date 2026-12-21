@@ -82,3 +82,18 @@ internal fun dayTrace(readings: List<Reading>): DayTrace? {
 /** "Selamat malam, Maliq": the first name of the account, when there is one. */
 internal fun hello(hour: Int, name: String): String =
     name.trim().substringBefore(' ').takeIf { it.isNotEmpty() }?.let { "${greeting(hour)}, $it" } ?: greeting(hour)
+
+internal data class GardenReaction(val face: Face, val line: String)
+
+internal fun gardenReaction(pots: List<Pot>, offline: Boolean): GardenReaction {
+    if (offline) return GardenReaction(Face.Surprised, "Aku belum mendapat kabar terbaru.")
+    if (pots.isEmpty()) return GardenReaction(Face.Peek, "Yuk, tambah pot pertama!")
+    val dry = pots.firstOrNull { it.attention == Attention.NeedsWater && !it.awaitingReading }
+    if (dry != null) return GardenReaction(Face.Worried, "${dry.name} perlu disiram.")
+    if (pots.any { it.attention == Attention.Stale || it.unitId == null || it.awaitingReading })
+        return GardenReaction(Face.Surprised, "Aku masih menunggu kabar dari pot.")
+    val wet = pots.firstOrNull { it.wet }
+    if (wet != null) return GardenReaction(Face.Worried, "Tanah ${wet.name} masih terlalu basah.")
+    if (pots.any { it.attention == Attention.Learning }) return GardenReaction(Face.Focus, "Aku masih mengenali kebunmu.")
+    return GardenReaction(Face.Happy, "Semua pot cukup lembap!")
+}

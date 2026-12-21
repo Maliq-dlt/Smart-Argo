@@ -16,4 +16,4 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "SmartAgroAndroid"
-include(":app")
+include(":app", ":baselineprofile")

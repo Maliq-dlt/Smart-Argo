@@ -97,8 +97,8 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     val uri = rememberSafeUriHandler()
     var confirmingLogout by rememberSaveable { mutableStateOf(false) }
     var alertsRequested by remember(state.email) { mutableStateOf(false) }
-    LaunchedEffect(state.demo, state.email, state.busy) {
-        if (!state.demo && !state.busy && state.email.isNotBlank() && !alertsRequested && state.alertPreferences == null && !state.alertsUnavailable) {
+    LaunchedEffect(state.screen, state.demo, state.email, state.busy) {
+        if (state.screen == Screen.Account && !state.demo && !state.busy && state.email.isNotBlank() && !alertsRequested && state.alertPreferences == null && !state.alertsUnavailable) {
             alertsRequested = true
             model.loadAlertPreferences()
         }
@@ -191,8 +191,8 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                 val alerts = state.alertPreferences
                 Group(footer = "Jenis berlaku untuk email dan notifikasi di HP. Email hanya dikirim ke alamat terkonfirmasi.") {
                     if (alerts == null) {
-                        Cell("Muat pengaturan peringatan", subtitle = if (state.alertsUnavailable) "Belum tersedia di server ini" else null,
-                            enabled = !state.busy, onClick = model::loadAlertPreferences)
+                        if (state.busy) Footnote("Memuat pengaturan…")
+                        else EmptyState("Peringatan belum tersedia", "Pengaturan belum bisa dibaca.", "Coba lagi", image = R.drawable.art_galat, onAction = model::loadAlertPreferences)
                     } else {
                         ToggleCell("Peringatan email", alerts.emailEnabled, { on -> model.setAlertPreferences(on, alerts.kinds) }, enabled = !state.busy)
                         careKinds.forEach { (kind, label) ->
@@ -263,6 +263,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     val context = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var allowed by remember { mutableStateOf(LiveIslandNotifications.hasPermission(context)) }
+    var previewStreak by rememberSaveable { mutableStateOf(false) }
     var previewHint by remember { mutableStateOf<String?>(null) }
     DisposableEffect(context, owner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
@@ -324,22 +325,36 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                 }
             },
         )
+        if (BuildConfig.DEBUG) Cell("Uji perayaan", onClick = { previewStreak = true })
         Cell(
             "Pengaturan notifikasi HP",
             onClick = { context.startActivity(LiveIslandNotifications.settingsIntent(context)) },
         )
     }
+    if (BuildConfig.DEBUG && previewStreak) StreakCelebration(StreakBadge.Tunas, null) { previewStreak = false }
 }
 
 @Composable private fun AboutGroup() {
     val p = palette
     val uri = rememberSafeUriHandler()
+    var credits by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
     SectionTitle("Tentang Tane")
     Group(inset = 60.dp) {
         Cell("Kebijakan privasi", glyph = PhosphorPaths.LockSimple, glyphColor = p.secondary,
             onClick = { uri.openUri("https://live.smart-agro-demo.pages.dev/privasi.html") })
         Cell("Tane di website", glyph = PhosphorPaths.ArrowUpRight, glyphColor = p.secondary, onClick = { uri.openUri(WEB) })
+        Cell("Kredit suara dan gambar", glyph = PhosphorPaths.Info, glyphColor = p.secondary, onClick = {
+            UiSounds.play(context, UiSounds.Cue.Open)
+            credits = true
+        })
         Cell("Versi", glyph = PhosphorPaths.Info, glyphColor = p.secondary, value = BuildConfig.VERSION_NAME, chevron = false)
+    }
+    if (credits) AgroSheet("Kredit suara dan gambar", { credits = false }, expanded = true) {
+        Footnote("Suara dari Freesound lewat Openverse, dipotong dan diratakan volumenya.")
+        Footnote("\"Wooden hit short soft\" oleh jorickhoofd (CC BY 4.0) · \"Pop down impact_4\" oleh newlocknew (CC BY 4.0) · \"Complete Chime\" oleh FoolBoyMedia (CC BY 4.0)")
+        Footnote("\"Soft UI Button Click\" oleh Jummit · \"Metal tick 1\" oleh kubawolanin · \"UI Series: Hollow pop\" oleh brandondelehoy · \"digital_whoosh_soft\" oleh ludvique · \"Single Water Drop\" oleh paespedro · \"Water drop / Splash\" oleh bxyorna · \"Chime Notification\" oleh Jofae · \"Sparkling Star 01\" oleh MATRIXXX_ (semua CC0)")
+        Footnote("Gambar tanaman, lencana dan ilustrasi dibuat khusus untuk Tane.")
     }
 }
 
@@ -368,6 +383,9 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
 
     TitledScreen("Keamanan", subtitle = state.email, back = "Akun", onBack = model::back, actions = { RefreshAction(state, model) }) {
         notices(state)
+        if (sec == null && state.messageIsError && !state.busy) item(key = "security-error") {
+            EmptyState("Keamanan belum dimuat", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat, onAction = model::loadSecurity)
+        }
         sec?.holdUntil?.takeIf { it.isAfter(Instant.now()) }?.let { until ->
             item(key = "hold") {
                 Banner("Penahanan keamanan aktif hingga ${time(until)}. Tindakan sensitif sementara dibatasi.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))

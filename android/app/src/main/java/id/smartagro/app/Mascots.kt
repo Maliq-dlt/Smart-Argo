@@ -89,21 +89,21 @@ const val RITSU_RATIO = 152f / 190f
  * looks up at a pot/chart; a finger held on him does the same. A tap makes him happy for a moment.
  */
 @Composable fun Nagi(modifier: Modifier = Modifier, face: Face = Face.Neutral, look: Float? = null, interactive: Boolean = false,
-                     onTap: (() -> Unit)? = null, onDoubleTap: (() -> Unit)? = null, draggable: Boolean = true, lookY: Float? = null) =
-    Mascot("Nagi", modifier.aspectRatio(NAGI_RATIO), face, look, lookY, interactive, draggable, ::nagiPose, onTap, onDoubleTap) { pose, dx, dy, ink ->
+                     onTap: (() -> Unit)? = null, onDoubleTap: (() -> Unit)? = null, draggable: Boolean = true, lookY: Float? = null, cheerOnTap: Boolean = true) =
+    Mascot("Nagi", modifier.aspectRatio(NAGI_RATIO), face, look, lookY, interactive, draggable, ::nagiPose, onTap, onDoubleTap, cheerOnTap = cheerOnTap) { pose, dx, dy, ink, scratch ->
         withTransform({ scale(size.width / 188f, size.width / 188f, Offset.Zero); translate(-26f, -16f) }) {
             drawOval(ink.shadow, Offset(84f, 179f), Size(72f, 8f))
             withTransform({ translate(0f, pose.lift); scale(1f, pose.stretch, Offset(120f, 180f)) }) {
                 drawPath(NAGI_FACE, ink.face)
                 // Exact v2.html brand-sheet coordinates & capsule eyes (matches BrandMark / splash icon pixel for pixel).
-                eye(104.5f, 135.5f, pose, dx, dy, false, ink.eye, ink.face)
-                eye(133.5f, 133.5f, pose, dx, dy, true, ink.eye, ink.face)
+                eye(scratch, 104.5f, 135.5f, pose, dx, dy, false, ink.eye, ink.face)
+                eye(scratch, 133.5f, 133.5f, pose, dx, dy, true, ink.eye, ink.face)
                 withTransform({ translate(0f, pose.hat); rotate(pose.tilt, Offset(120f, 118f)) }) {
                     drawPath(HAT_LEFT, ink.hatA)
                     drawPath(HAT_RIGHT, ink.hatB)
-                    drawPath(HAT_WEAVE, ink.weave, style = Stroke(1.6f))
-                    drawPath(HAT_BRIM, ink.brim, style = Stroke(3f, cap = StrokeCap.Round))
-                    drawPath(SPROUT_STEM, ink.stem, style = Stroke(3.2f, cap = StrokeCap.Round))
+                    drawPath(HAT_WEAVE, ink.weave, style = weaveStroke)
+                    drawPath(HAT_BRIM, ink.brim, style = brimStroke)
+                    drawPath(SPROUT_STEM, ink.stem, style = stemStroke)
                     drawPath(SPROUT_LEFT, ink.leafA)
                     drawPath(SPROUT_RIGHT, ink.leafB)
                 }
@@ -114,8 +114,8 @@ const val RITSU_RATIO = 152f / 190f
 /** Ritsu. Same faces as Nagi (he has no caping, so Hidden and Peek read as closed and watching eyes). */
 @Composable fun Ritsu(modifier: Modifier = Modifier, face: Face = Face.Neutral, interactive: Boolean = false,
                       onTap: (() -> Unit)? = null, onDoubleTap: (() -> Unit)? = null, look: Float? = null, tapLabel: String? = null,
-                      lookY: Float? = null) =
-    Mascot("Ritsu", modifier.aspectRatio(RITSU_RATIO), face, look, lookY, interactive, true, ::ritsuPose, onTap, onDoubleTap, tapLabel) { pose, dx, dy, ink ->
+                      lookY: Float? = null, cheerOnTap: Boolean = true) =
+    Mascot("Ritsu", modifier.aspectRatio(RITSU_RATIO), face, look, lookY, interactive, true, ::ritsuPose, onTap, onDoubleTap, tapLabel, cheerOnTap) { pose, dx, dy, ink, scratch ->
         withTransform({ scale(size.width / 152f, size.width / 152f, Offset.Zero); translate(-44f, -14f) }) {
             drawOval(ink.shadow, Offset(84f, 192f), Size(72f, 8f))
             val foot = Offset(120f, 194f)
@@ -123,18 +123,19 @@ const val RITSU_RATIO = 152f / 190f
                 drawPath(DROP, ink.drop)
                 drawPath(DROP_DEEP, ink.dropDeep)
                 // The shine dims when he is sad.
-                drawPath(DROP_SHINE, ink.shine.copy(alpha = .75f + .35f * minOf(0f, pose.brow)), style = Stroke(5f, cap = StrokeCap.Round))
+                drawPath(DROP_SHINE, ink.shine.copy(alpha = .75f + .35f * minOf(0f, pose.brow)), style = shineStroke)
                 drawCircle(ink.shine.copy(alpha = .6f), 4.5f, Offset(84f, 134f))
-                eye(117.5f, 136f, pose, dx, dy, false, ink.eye, ink.drop)
-                eye(142.5f, 134f, pose, dx, dy, true, ink.eye, ink.drop)
+                eye(scratch, 117.5f, 136f, pose, dx, dy, false, ink.eye, ink.drop)
+                eye(scratch, 142.5f, 134f, pose, dx, dy, true, ink.eye, ink.drop)
             }
         }
     }
 
 @Composable private fun Mascot(name: String, modifier: Modifier, face: Face, look: Float?, lookY: Float?, interactive: Boolean, draggable: Boolean, poseOf: (Face) -> Pose,
-                               onTap: (() -> Unit)?, onDoubleTap: (() -> Unit)?, tapLabel: String? = null,
-                               draw: DrawScope.(Pose, Float, Float, MascotInk) -> Unit) {
+                               onTap: (() -> Unit)?, onDoubleTap: (() -> Unit)?, tapLabel: String? = null, cheerOnTap: Boolean = true,
+                               draw: DrawScope.(Pose, Float, Float, MascotInk, Path) -> Unit) {
     val haptics = rememberHaptics()
+    val scratch = remember { Path() }
     val ink = if (palette.dark) DarkInk else LightInk
     var taps by remember { mutableIntStateOf(0) }
     var cheer by remember { mutableStateOf(false) }
@@ -146,7 +147,7 @@ const val RITSU_RATIO = 152f / 190f
     val pull = remember { Animatable(Offset.Zero, Offset.VectorConverter) }
     var held by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    val shown = if (cheer || held) Face.Happy else face
+    val shown = if (cheer && cheerOnTap || held) Face.Happy else face
     val pose = rememberMorph(poseOf(shown))
     // A blink every 3 to 6.5 s, sometimes two in a row: the lids close in 110 ms and open in 160 ms, eased, so it reads as
     // a living face and never as a flicker.
@@ -210,7 +211,7 @@ const val RITSU_RATIO = 152f / 190f
         val now = pose().let { if (blink.value > 0f) it.copy(h = lerp(it.h, 2.5f, blink.value)) else it }
         // Upward gaze stays modest so Nagi's eyes never touch his caping brim.
         val yShift = if (aimAtY.value < 0f) aimAtY.value * 3.2f else aimAtY.value * 4.2f
-        draw(now, lerp(now.dx, aimAt.value * 5f, aimed.value), lerp(now.dy, yShift, aimedY.value), ink)
+        draw(now, lerp(now.dx, aimAt.value * 5f, aimed.value), lerp(now.dy, yShift, aimedY.value), ink, scratch)
     }
 }
 
@@ -264,7 +265,7 @@ private fun ritsuPose(face: Face) = eyes(face).copy(
 }
 
 /** One eye (v2.html): vertical rounded capsule that eases into expressive happy/closed arcs and angled sad/worried eyelids. */
-private fun DrawScope.eye(cx: Float, cy: Float, p: Pose, dx: Float, dy: Float, right: Boolean, ink: Color, face: Color) {
+private fun DrawScope.eye(scratch: Path, cx: Float, cy: Float, p: Pose, dx: Float, dy: Float, right: Boolean, ink: Color, face: Color) {
     val x = cx + dx
     val y = cy + dy
     if (p.open > .01f) {
@@ -272,20 +273,27 @@ private fun DrawScope.eye(cx: Float, cy: Float, p: Pose, dx: Float, dy: Float, r
         val r = minOf(p.w, h) / 2f
         drawRoundRect(ink.copy(alpha = minOf(1f, p.open * 2f)), Offset(x - p.w / 2f, y - h / 2f), Size(p.w, h), CornerRadius(r, r))
     }
-    if (p.open < .99f) drawPath(Path().apply {
+    if (p.open < .99f) drawPath(scratch.apply {
+        rewind()
         moveTo(x - 6f, y + p.arcEnd); quadraticTo(x, y + p.arcMid, x + 6f, y + p.arcEnd)
-    }, ink.copy(alpha = minOf(1f, (1f - p.open) * 2f)), style = Stroke(4.5f, cap = StrokeCap.Round))
+    }, ink.copy(alpha = minOf(1f, (1f - p.open) * 2f)), style = lidStroke)
     if (abs(p.brow) > .01f) {
         val out = if (right) 1f else -1f
         val side = if (p.brow < 0f) out else -out
         val drop = if (p.brow < 0f) 14f else 13f
         val depth = abs(p.brow)
-        drawPath(Path().apply {
+        drawPath(scratch.apply {
+            rewind()
             moveTo(x + side * 9f, cy - 12f); lineTo(x - side * 4f, cy - 12f); lineTo(x + side * 9f, cy - 12f + drop * depth); close()
         }, face)
     }
 }
 
+private val weaveStroke = Stroke(1.6f)
+private val brimStroke = Stroke(3f, cap = StrokeCap.Round)
+private val stemStroke = Stroke(3.2f, cap = StrokeCap.Round)
+private val shineStroke = Stroke(5f, cap = StrokeCap.Round)
+private val lidStroke = Stroke(4.5f, cap = StrokeCap.Round)
 private class MascotInk(val face: Color, val eye: Color, val hatA: Color, val hatB: Color, val weave: Color, val brim: Color, val stem: Color,
                         val leafA: Color, val leafB: Color, val drop: Color, val dropDeep: Color, val shine: Color, val shadow: Color)
 

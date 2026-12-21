@@ -80,18 +80,42 @@ private val illustrationPaths = object : LruCache<String, Path>(192) {
     override fun create(key: String): Path = PathParser().parsePathString(key).toPath()
 }
 
-private fun DrawScope.svg(d: String, color: Color, stroke: Float = 0f) {
+private fun roundStroke(width: Float) = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round)
+private val rootLine = roundStroke(2.2f)
+private val orchidRoot = roundStroke(4.2f)
+private val potLine = roundStroke(1.6f)
+private val genericStem = roundStroke(3f)
+private val chiliStem = roundStroke(4.5f)
+private val orchidStem = roundStroke(3.6f)
+private val deviceLine = Stroke(1.6f)
+private val deviceRing = Stroke(1.4f)
+private val bulbLine = Stroke(1.2f)
+private val petalLine = Stroke(.7f)
+
+private fun DrawScope.svg(d: String, color: Color, stroke: Stroke? = null) {
     drawPath(
         illustrationPaths.get(d),
         color,
-        style = if (stroke > 0f) Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round) else Fill,
+        style = stroke ?: Fill,
     )
 }
 
 private fun smoothstep(t: Float): Float = t.coerceIn(0f, 1f).let { u -> u * u * (3f - 2f * u) }
 private fun dirOf(side: Int, elev: Float): Float = if (side > 0) -elev else 180f + elev
 
-private fun DrawScope.drawRibbon(
+private const val steps = 10
+private fun FloatArray.point(i: Int) = Offset(this[i * 2], this[i * 2 + 1])
+private fun FloatArray.point(i: Int, x: Float, y: Float) { this[i * 2] = x; this[i * 2 + 1] = y }
+private class Ribbon {
+    val left = FloatArray((steps + 1) * 2)
+    val right = FloatArray((steps + 1) * 2)
+    val spine = FloatArray((steps + 1) * 2)
+    val path = Path()
+}
+private val ribbonEdge = roundStroke(1f)
+private val ribLine = Stroke(1.1f, cap = StrokeCap.Round)
+
+private fun DrawScope.drawRibbon(ribbon: Ribbon,
     x: Float,
     y: Float,
     angleDeg: Float,
@@ -102,12 +126,11 @@ private fun DrawScope.drawRibbon(
     fill: Color,
     edge: Color? = null,
     rib: Color? = null,
-    steps: Int = 10,
 ) {
     if (len <= 1.5f) return
-    val left = ArrayList<Offset>(steps + 1)
-    val right = ArrayList<Offset>(steps + 1)
-    val spine = ArrayList<Offset>(steps + 1)
+    val left = ribbon.left
+    val right = ribbon.right
+    val spine = ribbon.spine
     var px = x
     var py = y
     var th = (angleDeg * PI / 180.0).toFloat()
@@ -118,44 +141,45 @@ private fun DrawScope.drawRibbon(
         val w = width * shape(t) * 0.5f
         val nx = -sin(th)
         val ny = cos(th)
-        left.add(Offset(px + nx * w, py + ny * w))
-        right.add(Offset(px - nx * w, py - ny * w))
-        spine.add(Offset(px, py))
+        left.point(i, px + nx * w, py + ny * w)
+        right.point(i, px - nx * w, py - ny * w)
+        spine.point(i, px, py)
         th += dth
         px += cos(th) * step
         py += sin(th) * step
     }
-    val body = Path().apply {
-        moveTo(left[0].x, left[0].y)
-        for (i in 1 until left.size - 1) {
-            val a = left[i]
-            val b = left[i + 1]
+    val body = ribbon.path.apply {
+        rewind()
+        moveTo(left.point(0).x, left.point(0).y)
+        for (i in 1 until steps) {
+            val a = left.point(i)
+            val b = left.point(i + 1)
             quadraticTo(a.x, a.y, (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f)
         }
-        lineTo(left.last().x, left.last().y)
-        val rev = right.asReversed()
-        lineTo(rev[0].x, rev[0].y)
-        for (i in 1 until rev.size - 1) {
-            val a = rev[i]
-            val b = rev[i + 1]
+        lineTo(left.point(steps).x, left.point(steps).y)
+        lineTo(right.point(steps).x, right.point(steps).y)
+        for (i in steps - 1 downTo 1) {
+            val a = right.point(i)
+            val b = right.point(i - 1)
             quadraticTo(a.x, a.y, (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f)
         }
-        lineTo(rev.last().x, rev.last().y)
+        lineTo(right.point(0).x, right.point(0).y)
         close()
     }
     drawPath(body, fill)
-    if (edge != null) drawPath(body, edge, style = Stroke(1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    if (edge != null) drawPath(body, edge, style = ribbonEdge)
     if (rib != null) {
-        val mid = Path().apply {
-            moveTo(spine[0].x, spine[0].y)
-            for (i in 1 until spine.size - 1) {
-                val a = spine[i]
-                val b = spine[i + 1]
+        val mid = ribbon.path.apply {
+            rewind()
+            moveTo(spine.point(0).x, spine.point(0).y)
+            for (i in 1 until steps) {
+                val a = spine.point(i)
+                val b = spine.point(i + 1)
                 quadraticTo(a.x, a.y, (a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f)
             }
-            lineTo(spine.last().x, spine.last().y)
+            lineTo(spine.point(steps).x, spine.point(steps).y)
         }
-        drawPath(mid, rib, style = Stroke(1.1f, cap = StrokeCap.Round))
+        drawPath(mid, rib, style = ribLine)
     }
 }
 
@@ -177,7 +201,6 @@ fun PlantScene(
     speciesId: Int = if (onion) 2 else 1,
     arrival: Any? = null,
 ) {
-    val haptics = rememberHaptics()
     var touch by remember { mutableIntStateOf(0) }
     val response = remember { Animatable(0f) }
     LaunchedEffect(touch) {
@@ -219,8 +242,10 @@ fun PlantScene(
         indication = null,
         role = Role.Button,
         onClickLabel = "Gerakkan daun",
-        onClick = { haptics.tick(); touch++ },
+        onClick = { touch++ },
     )
+    val ribbon = remember { Ribbon() }
+    val shellBrush = remember { Brush.horizontalGradient(listOf(Color(0xFF9B7D6A), Soil, Color(0xFFCEB29C))) }
     Canvas(modifier.then(interaction)) {
         val s = min(size.width / 460f, size.height / 485f)
         withTransform({ translate((size.width - 460 * s) / 2, (size.height - 485 * s) / 2); scale(s, s, Offset.Zero) }) {
@@ -243,11 +268,11 @@ fun PlantScene(
                         drawOval(Color(if (i % 2 == 0) 0xFF7A5A3D else 0xFF5D432E).copy(alpha = 1f - shell * .5f), Offset(cx, cy), Size(20f, 13f))
                     }
                     withTransform({ scale(1f, .28f + growth * .72f, Offset(225f, 315f)) }) {
-                        svg("M192 318Q184 352 204 388T188 424M224 316Q238 348 214 384T236 422M262 318Q278 352 252 390T270 424", Color(0xFFB8C9A8), 4.2f)
+                        svg("M192 318Q184 352 204 388T188 424M224 316Q238 348 214 384T236 422M262 318Q278 352 252 390T270 424", Color(0xFFB8C9A8), orchidRoot)
                     }
                 }
                 svg("M104 313H350L321 444Q226 459 133 444Z", Color(0x42FFFFFF))
-                svg("M104 313H350L321 444Q226 459 133 444Z", Color(0xD8FFFFFF), stroke = 1.6f)
+                svg("M104 313H350L321 444Q226 459 133 444Z", Color(0xD8FFFFFF), potLine)
                 svg("M102 306Q225 295 352 306L350 318Q225 307 104 318Z", Color(0x88FFFFFF))
             } else {
                 svg("M104 313H350L321 444Q226 459 133 444Z", Color(0xFFB99B87))
@@ -256,7 +281,7 @@ fun PlantScene(
                 clipRect(110f, 316f, 342f, 316f + 124f * front.value) { svg(mediaPath, arriving) }
                 // Soil & drainage gravel band when pot wall is cut open.
                 clipPath(illustrationPaths.get(mediaPath)) {
-                    svg("M119 339Q181 334 231 341T335 337M127 372Q175 378 228 371T326 376", Color(0xFF8E745E), 1f)
+                    svg("M119 339Q181 334 231 341T335 337M127 372Q175 378 228 371T326 376", Color(0xFF8E745E), ribbonEdge)
                     drawRect(Color(0xFF8A8579), Offset(114f, 412f), Size(226f, 26f))
                     repeat(10) { i ->
                         drawOval(Color(if (i % 2 == 0) 0xFFA8A396 else 0xFF7C776B), Offset(138f + i * 19f, 416f + (i % 3) * 5f), Size(16f, 10f))
@@ -264,11 +289,12 @@ fun PlantScene(
                 }
                 clipRect(110f, 316f, 342f, 316f + 124f * (1f - shell)) {
                     withTransform({ scale(1f, .28f + growth * .72f, Offset(225f, 315f)) }) {
-                        svg("M226 307Q228 338 215 357T222 415M227 327Q248 344 253 374L270 398M221 335Q189 351 184 379L174 402M222 355Q207 382 204 424", Color(0xFFDBC49D), 2.2f)
-                        svg("m217 350-21 10-16-2m33 17 15 11 5 20m-31-53-18 6-15 15m76-22 21 8 11 24m-20-13-9 20 4 15m-47-1-19 10-9 14m26-1 9 9m-44-23-16 3m57 10 8 9m-23-2-10 8m65-28 12 5", Color(0xFFDBC49D), 1f)
+                        svg("M226 307Q228 338 215 357T222 415M227 327Q248 344 253 374L270 398M221 335Q189 351 184 379L174 402M222 355Q207 382 204 424", Color(0xFFDBC49D), rootLine)
+                        svg("m217 350-21 10-16-2m33 17 15 11 5 20m-31-53-18 6-15 15m76-22 21 8 11 24m-20-13-9 20 4 15m-47-1-19 10-9 14m26-1 9 9m-44-23-16 3m57 10 8 9m-23-2-10 8m65-28 12 5", Color(0xFFDBC49D), ribbonEdge)
                     }
                     // Steel probe tips peeking into cut-open soil below rim-mounted Smart Agro sensor.
-                    for (px in listOf(291f, 307f)) {
+                    repeat(2) { i ->
+                        val px = 291f + i * 16f
                         drawRoundRect(Color(0xFFCDD6CD), Offset(px, 316f), Size(4.4f, 30f), CornerRadius(2f))
                         drawLine(Color(0xFF6A7A70), Offset(px, 326f), Offset(px + 4.4f, 326f), 1.4f)
                         drawLine(Color(0xFF6A7A70), Offset(px, 336f), Offset(px + 4.4f, 336f), 1.4f)
@@ -281,19 +307,20 @@ fun PlantScene(
             drawPotDevice(x = 278f, y = 258f, online = observedMoisture != null)
 
             // Crown
-            for (isOnion in if (speciesId in 1..2) listOf(false, true) else emptyList()) {
+            if (speciesId in 1..2) repeat(2) { index ->
+                val isOnion = index == 1
                 val opacity = if (isOnion) species else 1f - species
                 if (opacity > .001f) withTransform({ rotate(response.value * 1.4f, Offset(225f, 312f)) }) {
-                    plantCrown(isOnion, growth, day ?: 0, opacity, dry, response.value, trailing)
+                    plantCrown(ribbon, isOnion, growth, day ?: 0, opacity, dry, response.value, trailing)
                 }
             }
             if (speciesId !in 1..2) {
-                orchidOrGenericCrown(speciesId, growth, day ?: 0, dry, response.value, trailing)
+                orchidOrGenericCrown(ribbon, speciesId, growth, day ?: 0, dry, response.value, trailing)
             }
             if (!orchid && shell > .001f) {
                 drawPath(
                     illustrationPaths.get("M114 316H340L314 435Q226 450 140 435Z"),
-                    Brush.horizontalGradient(listOf(Color(0xFF9B7D6A).copy(alpha = shell), Soil.copy(alpha = shell), Color(0xFFCEB29C).copy(alpha = shell))),
+                    shellBrush, alpha = shell,
                 )
             }
             if (!orchid) {
@@ -308,22 +335,29 @@ private fun DrawScope.drawPotDevice(x: Float, y: Float, online: Boolean) {
     drawRoundRect(Color(0xFF35525E), Offset(x + 6f, y - 5f), Size(34f, 9f), CornerRadius(3f))
     drawRoundRect(Color(0xFF4F7384), Offset(x + 9f, y - 3f), Size(28f, 5f), CornerRadius(1.5f))
     drawRoundRect(Color(0xFFECE6CF), Offset(x, y + 2f), Size(46f, 48f), CornerRadius(14f))
-    drawRoundRect(Color(0xFF857F5C), Offset(x, y + 2f), Size(46f, 48f), CornerRadius(14f), style = Stroke(1.6f))
+    drawRoundRect(Color(0xFF857F5C), Offset(x, y + 2f), Size(46f, 48f), CornerRadius(14f), style = deviceLine)
     drawRoundRect(Color(0xFF4D6556), Offset(x + 2f, y + 36f), Size(42f, 14f), CornerRadius(8f))
     drawCircle(if (online) Color(0xFF52C88F) else Color(0xFFE0A23A), 3.4f, Offset(x + 14f, y + 17f))
-    drawCircle(Color(0xFF2F5A3C), 2.5f, Offset(x + 28f, y + 18f), style = Stroke(1.4f))
+    drawCircle(Color(0xFF2F5A3C), 2.5f, Offset(x + 28f, y + 18f), style = deviceRing)
 }
 
-private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacity: Float, dry: Float, response: Float, trailing: Float) {
+private val orchidBlooms = arrayOf(Offset(235f, 46f), Offset(222f, 22f), Offset(228f, 0f))
+private val bulbs = arrayOf(-24f to .75f, 22f to .8f, -1f to 1f)
+private val chiliBlooms = arrayOf(Offset(195f, 208f), Offset(256f, 186f), Offset(208f, 152f))
+private val pods = arrayOf(Triple(196f, 198f, 16f), Triple(252f, 182f, -18f), Triple(216f, 148f, 10f))
+private val orchidRoots = arrayOf(180f to -1, 270f to 1, 196f to -1)
+private val orchidLeaves = arrayOf(Triple(-1, 14f, 108f), Triple(1, 14f, 108f), Triple(-1, 32f, 92f), Triple(1, 32f, 92f))
+
+private fun DrawScope.plantCrown(ribbon: Ribbon, onion: Boolean, growth: Float, day: Int, opacity: Float, dry: Float, response: Float, trailing: Float) {
     val h = 214f * growth
     if (onion) {
         val bulbScale = smoothstep(((day - 8f) / 40f).coerceIn(0f, 1f))
         val bw = 18f + 16f * bulbScale
         val bh = 18f + 12f * bulbScale
         // Cluster of purple-rose shallot bulbs at soil level.
-        for ((bx, s) in listOf(-24f to .75f, 22f to .8f, -1f to 1f)) {
+        for ((bx, s) in bulbs) {
             drawOval(Color(0xFFB57681).copy(alpha = opacity), Offset(214f + bx - bw * s * .5f, 314f - bh * s), Size(bw * s, bh * s))
-            drawOval(Color(0xFF8E5368).copy(alpha = opacity), Offset(214f + bx - bw * s * .5f, 314f - bh * s), Size(bw * s, bh * s), style = Stroke(1.2f))
+            drawOval(Color(0xFF8E5368).copy(alpha = opacity), Offset(214f + bx - bw * s * .5f, 314f - bh * s), Size(bw * s, bh * s), style = bulbLine)
         }
         val ripe = ((day - 48f) / 17f).coerceIn(0f, 1f)
         repeat(9) { i ->
@@ -332,7 +366,7 @@ private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacit
             val leafLen = (68f + 150f * growth) * (.68f + .32f * (1f - abs(c)))
             val curve = side * (abs(c) * 18f + dry * 28f + ripe * 24f) + side * (response * (1f - i / 9f) + trailing * (i / 9f) * 2f) * 2.5f
             val fill = lerpColor(Color(if (i % 2 == 0) 0xFF4F8F46 else 0xFF6AA650), Color(0xFFC3BD6A), ripe * .75f).copy(alpha = opacity)
-            drawRibbon(
+            drawRibbon(ribbon,
                 x = 198f + i * 4.5f,
                 y = 304f,
                 angleDeg = -90f + c * 22f,
@@ -347,7 +381,8 @@ private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacit
         }
     } else {
         val green = Color(0xFF52714B).copy(alpha = opacity)
-        svg("M227 311Q217 ${315 - h / 2} 226 ${310 - h}", green, 4.5f)
+        ribbon.path.apply { rewind(); moveTo(227f, 311f); quadraticTo(217f, 315f - h / 2, 226f, 310f - h) }
+        drawPath(ribbon.path, green, style = chiliStem)
         val count = min(7, 2 + day.coerceAtLeast(0) / 8)
         repeat(count * 2) { i ->
             val tier = i / 2
@@ -358,7 +393,7 @@ private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacit
             val twist = side * (response * (1f - tier.toFloat() / count) * 2f + trailing * tier / count * 3f)
             rotate(twist, Offset(225f, y + 10f)) {
                 drawLine(green, Offset(225f, y + 12f), Offset(225f + side * 14f, y + 4f), 2f, cap = StrokeCap.Round)
-                drawRibbon(
+                drawRibbon(ribbon,
                     x = 225f + side * 13f,
                     y = y + 4f,
                     angleDeg = dirOf(side, elev),
@@ -375,7 +410,7 @@ private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacit
         // Flowers after day 31, chili pods after day 56.
         if (day >= 31 && day < 68) {
             val bloomAlpha = smoothstep((day - 31f) / 10f) * (1f - smoothstep((day - 56f) / 12f))
-            listOf(Offset(195f, 208f), Offset(256f, 186f), Offset(208f, 152f)).forEach { fc ->
+            chiliBlooms.forEach { fc ->
                 repeat(5) { k ->
                     rotate(k * 72f, fc) {
                         drawOval(Color(0xFFFBFAF2).copy(alpha = opacity * bloomAlpha), Offset(fc.x - 3f, fc.y - 10f), Size(6f, 10f))
@@ -387,7 +422,7 @@ private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacit
         if (day >= 56) {
             val podScale = smoothstep((day - 56f) / 12f)
             val podColor = lerpColor(Color(0xFF7FAE4E), Color(0xFFC4472F), ((day - 56f) / 30f).coerceIn(0f, 1f)).copy(alpha = opacity)
-            listOf(Triple(196f, 198f, 16f), Triple(252f, 182f, -18f), Triple(216f, 148f, 10f)).forEach { (px, py, rot) ->
+            pods.forEach { (px, py, rot) ->
                 withTransform({ translate(px, py); rotate(rot, Offset.Zero); scale(podScale, podScale, Offset.Zero) }) {
                     svg("M0 0C3 9 4 20 1.5 32C-1 22 -3 10 0 0Z", podColor)
                     drawCircle(Color(0xFF4F7F3A).copy(alpha = opacity), 2.6f, Offset.Zero)
@@ -397,16 +432,16 @@ private fun DrawScope.plantCrown(onion: Boolean, growth: Float, day: Int, opacit
     }
 }
 
-private fun DrawScope.orchidOrGenericCrown(speciesId: Int, growth: Float, day: Int, dry: Float, response: Float, trailing: Float) {
+private fun DrawScope.orchidOrGenericCrown(ribbon: Ribbon, speciesId: Int, growth: Float, day: Int, dry: Float, response: Float, trailing: Float) {
     withTransform({ rotate(response * 1.4f + trailing * 1.2f, Offset(225f, 310f)) }) {
         if (speciesId == 3) {
             // Aerial orchid roots spilling gracefully outside rim.
-            for ((rx, side) in listOf(180f to -1, 270f to 1, 196f to -1)) {
-                drawRibbon(rx, 306f, if (side > 0) -14f else 194f, 66f, side * 78f, 6.2f, { 1f - it * .45f }, Color(0xFFB4C4A6), Color(0xFF8DA07F))
+            for ((rx, side) in orchidRoots) {
+                drawRibbon(ribbon, rx, 306f, if (side > 0) -14f else 194f, 66f, side * 78f, 6.2f, { 1f - it * .45f }, Color(0xFFB4C4A6), Color(0xFF8DA07F))
             }
             // Layered oval leaves
-            listOf(Triple(-1, 14f, 108f), Triple(1, 14f, 108f), Triple(-1, 32f, 92f), Triple(1, 32f, 92f)).forEach { (side, elev, len) ->
-                drawRibbon(
+            orchidLeaves.forEach { (side, elev, len) ->
+                drawRibbon(ribbon,
                     225f + side * 4f, 302f, dirOf(side, elev - dry * 12f), len * growth.coerceAtLeast(.4f), side * (36f + dry * 16f),
                     34f, { sin(PI * it.pow(.78f)).pow(.55).toFloat() }, Color(0xFF2F6B3D), Color(0xFF265A31), Color(0xFFBFE3A8),
                 )
@@ -414,14 +449,15 @@ private fun DrawScope.orchidOrGenericCrown(speciesId: Int, growth: Float, day: I
             // Orchid spike & blooms
             val sp = smoothstep((day - 20f) / 40f).coerceAtLeast(.35f)
             val topY = 300f - 170f * sp
-            svg("M225 300Q244 ${(300f + topY) / 2} 228 $topY", Color(0xFF7D9457), 3.6f)
-            listOf(Offset(235f, topY + 46f), Offset(222f, topY + 22f), Offset(228f, topY)).forEachIndexed { idx, c ->
+            ribbon.path.apply { rewind(); moveTo(225f, 300f); quadraticTo(244f, (300f + topY) / 2, 228f, topY) }
+            drawPath(ribbon.path, Color(0xFF7D9457), style = orchidStem)
+            orchidBlooms.forEachIndexed { idx, c ->
                 val sc = 1f - idx * .12f
-                withTransform({ translate(c.x, c.y); scale(sc, sc, Offset.Zero) }) {
+                withTransform({ translate(c.x, topY + c.y); scale(sc, sc, Offset.Zero) }) {
                     repeat(5) { i ->
                         rotate(i * 72f, Offset.Zero) {
                             drawOval(Color(0xFFF6F1FA), Offset(-11f, -25f), Size(22f, 26f))
-                            drawOval(Color(0xFFD6CFDC), Offset(-11f, -25f), Size(22f, 26f), style = Stroke(.7f))
+                            drawOval(Color(0xFFD6CFDC), Offset(-11f, -25f), Size(22f, 26f), style = petalLine)
                         }
                     }
                     drawOval(Color(0xFFB0467F), Offset(-6f, -3f), Size(12f, 14f))
@@ -430,10 +466,10 @@ private fun DrawScope.orchidOrGenericCrown(speciesId: Int, growth: Float, day: I
             }
         } else {
             val green = Color(0xFF52714B)
-            for (side in listOf(-1, 1)) rotate(side * 24f, Offset(225f, 310f)) {
+            for (side in -1..1 step 2) rotate(side * 24f, Offset(225f, 310f)) {
                 drawOval(green, Offset(if (side < 0) 155f else 225f, 267f), Size(70f, 35f))
             }
-            svg("M225 310Q244 225 228 164", green, 3f)
+            svg("M225 310Q244 225 228 164", green, genericStem)
             if (speciesId == 4) {
                 val center = Offset(228f, 164f)
                 repeat(8) { i ->

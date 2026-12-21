@@ -292,7 +292,7 @@ internal fun menuStep(time: Float, millis: Long, opening: Boolean, scale: Float)
                     translationY = 5.dp.toPx() * (1f - k)
                 }
                 .clip(shape).background(if (active) p.soft else Color.Transparent)
-                .selectable(active, role = Role.RadioButton) { haptics.tick(); onPick(option) }
+                .selectable(active, role = Role.RadioButton) { if (!active) haptics.tick(); onPick(option) }
                 .padding(horizontal = 14.dp, vertical = 9.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.weight(1f)) {

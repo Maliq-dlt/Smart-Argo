@@ -178,11 +178,10 @@ internal fun renderFor(speciesId: Int, day: Int?): PlantRender? {
 /** Brushing the plant: a sideways drag leans it with the finger (vertical drags still scroll); a tap nudges it. */
 @Composable internal fun Modifier.brushes(sway: Sway, tap: Boolean = true): Modifier {
     if (LocalReducedMotion.current) return this
-    val haptics = rememberHaptics()
     return pointerInput(sway) {
         var total = 0f
         detectHorizontalDragGestures(
-            onDragStart = { total = 0f; haptics.tick() },
+            onDragStart = { total = 0f },
             onDragEnd = { sway.release() }, onDragCancel = { sway.release() },
         ) { change, dx -> change.consume(); total += dx; sway.hold(total / size.width * .35f) }
     }.then(if (tap) Modifier.pointerInput(sway) {

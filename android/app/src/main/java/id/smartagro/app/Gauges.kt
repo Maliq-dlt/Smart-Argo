@@ -170,7 +170,7 @@ internal fun phaseAt(phases: List<PhaseSpec>, day: Int) = phases.lastOrNull { da
 
 /**
  * The day ruler: one tick per day, a longer one every ten, chapters for the growth phases and a needle that follows the
- * finger. Changing the day only redraws the illustration; readings never change. A tick haptic marks a new chapter.
+ * finger. Changing the day only redraws the illustration; readings never change. A tick marks each new day.
  */
 @Composable internal fun DayRuler(day: Int, today: Int, maxDay: Int, phases: List<PhaseSpec>, onDay: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = palette
@@ -179,7 +179,7 @@ internal fun phaseAt(phases: List<PhaseSpec>, day: Int) = phases.lastOrNull { da
     val set: (Float, Float) -> Unit = { x, width ->
         val d = (x / width * maxDay).roundToInt().coerceIn(0, maxDay)
         if (d != current) {
-            if (phaseAt(phases, d) != phaseAt(phases, current)) haptics.tick()
+            haptics.tick()
             onDay(d)
         }
     }
@@ -192,7 +192,11 @@ internal fun phaseAt(phases: List<PhaseSpec>, day: Int) = phases.lastOrNull { da
                 contentDescription = "Umur tanaman untuk ilustrasi"
                 stateDescription = "Hari ke-$day, ${phaseAt(phases, day)}"
                 progressBarRangeInfo = ProgressBarRangeInfo(day.toFloat(), 0f..maxDay.toFloat(), maxDay - 1)
-                setProgress { target -> onDay(target.roundToInt().coerceIn(0, maxDay)); true }
+                setProgress { target ->
+                    if (!target.isFinite()) return@setProgress false
+                    val next = target.roundToInt().coerceIn(0, maxDay)
+                    if (next == current) false else { haptics.tick(); onDay(next); true }
+                }
             }) {
             val pad = 2.dp.toPx()
             val w = size.width - pad * 2
@@ -249,6 +253,11 @@ internal enum class CareMark { Water, Check, None }
 
 private val pathCache = HashMap<String, Path>()
 private fun path(d: String) = pathCache.getOrPut(d) { PathParser().parsePathString(d).toPath() }
+private val leafStroke = Stroke(1.8f, cap = StrokeCap.Round)
+private val fruitStroke = Stroke(2.4f, cap = StrokeCap.Round)
+private val bladeStroke = Stroke(2f, cap = StrokeCap.Round)
+private val bladeAngles = floatArrayOf(-26f, -13f, 0f, 12f, 25f)
+private val fruits = arrayOf("M27 27q-1 5 1 7", "M37 25q1 5-1 7")
 private const val POT = "M13 32h38l-4.2 26.4a3 3 0 0 1-3 2.6H20.2a3 3 0 0 1-3-2.6z"
 private const val SOIL = "M17 35h30l-3.6 22.6a1.6 1.6 0 0 1-1.6 1.4H22.2a1.6 1.6 0 0 1-1.6-1.4z"
 
@@ -258,40 +267,44 @@ private const val SOIL = "M17 35h30l-3.6 22.6a1.6 1.6 0 0 1-1.6 1.4H22.2a1.6 1.6
  */
 @Composable internal fun MiniPot(speciesId: Int, day: Int?, moisture: Double?, modifier: Modifier = Modifier, size: Dp = 72.dp) {
     val p = palette
+    val blade = remember { Path() }
     Canvas(modifier.size(size).clearAndSetSemantics { }) {
         val s = this.size.width / 64f
-        withTransform({ scale(s, s, Offset.Zero) }) { miniPot(p, speciesId, day ?: 35, moisture) }
+        withTransform({ scale(s, s, Offset.Zero) }) { miniPot(blade, p, speciesId, day ?: 35, moisture) }
     }
 }
 
-private fun DrawScope.miniPot(p: Palette, speciesId: Int, day: Int, m: Double?) {
+private fun DrawScope.miniPot(blade: Path, p: Palette, speciesId: Int, day: Int, m: Double?) {
     val droop = if (m == null) 0f else ((42f - m.toFloat()) / 40f).coerceIn(0f, 1f) * 24f
     when (speciesId) {
         1 -> {
             val g = minOf(1f, day / 62f)
             val h = 8f + 16f * g
             val n = 2 + (3 * g).roundToInt()
-            drawPath(Path().apply { moveTo(32f, 33f); quadraticTo(31f, 33f - h / 2, 32f, 33f - h) }, p.leaf, style = Stroke(1.8f, cap = StrokeCap.Round))
+            drawPath(blade.apply { rewind(); moveTo(32f, 33f); quadraticTo(31f, 33f - h / 2, 32f, 33f - h) }, p.leaf, style = leafStroke)
             for (k in 0 until n) {
                 val y = 33f - (k + 1) * h / (n + .4f)
                 val r = 4.2f + 2.6f * g - k * .3f
-                for (side in listOf(-1, 1)) rotate(side * (-28f + droop), Offset(32f, y)) {
+                for (side in -1..1 step 2) rotate(side * (-28f + droop), Offset(32f, y)) {
                     drawOval(if (k % 2 == 1) p.leaf2 else p.leaf, Offset(32f + side * r * .9f - r, y - (1.6f + .9f * g)), Size(2 * r, 2 * (1.6f + .9f * g)))
                 }
             }
-            if (day >= 56) for (d in listOf("M27 27q-1 5 1 7", "M37 25q1 5-1 7")) drawPath(path(d), p.fruit, style = Stroke(2.4f, cap = StrokeCap.Round))
+            if (day >= 56) for (d in fruits) drawPath(path(d), p.fruit, style = fruitStroke)
         }
         2 -> {
             val l = 9f + 15f * minOf(1f, day / 48f)
-            for (a in listOf(-26f, -13f, 0f, 12f, 25f)) {
+            for (a in bladeAngles) {
                 val rad = Math.toRadians((a * (1 + droop / 30f)).toDouble())
-                drawPath(Path().apply {
+                drawPath(blade.apply { rewind()
                     moveTo(32f, 33f)
                     quadraticTo(32f + sin(rad).toFloat() * l * .4f, 33f - l * .6f, 32f + sin(rad).toFloat() * l, 33f - cos(rad).toFloat() * l + droop * .3f)
-                }, p.leaf, style = Stroke(2f, cap = StrokeCap.Round))
+                }, p.leaf, style = bladeStroke)
             }
         }
-        else -> for ((a, l, c) in listOf(Triple(-24f, 12f, p.leaf), Triple(22f, 11f, p.leaf2), Triple(-6f, 8f, p.leaf))) {
+        else -> for (i in 0..2) {
+            val a = if (i == 0) -24f else if (i == 1) 22f else -6f
+            val l = if (i == 0) 12f else if (i == 1) 11f else 8f
+            val c = if (i == 1) p.leaf2 else p.leaf
             val cx = 32f + if (a < -10) -l * .5f else if (a > 10) l * .5f else 0f
             val cy = if (a > -10 && a < 10) 22f else 26f
             rotate(a, Offset(32f, 30f)) { drawOval(c, Offset(cx - l, cy - 3.6f), Size(2 * l, 7.2f)) }

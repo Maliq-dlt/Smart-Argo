@@ -1,6 +1,12 @@
 package id.smartagro.app
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animate
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Job
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -26,9 +32,19 @@ import kotlin.math.*
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.translate
 
-internal fun waterAmount(text: String) = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it <= 100_000 }
+internal const val WATER_MAX_ML = 100_000
+private const val STEP = 25
+private const val LAST = WATER_MAX_ML / STEP
+internal fun waterAmount(text: String) = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it <= WATER_MAX_ML }
 internal fun waterFraction(amount: Double) = (amount / 1000).toFloat().coerceIn(.05f, 1f)
 internal fun snappedWater(fraction: Float) = (fraction.coerceIn(.05f, 1f) * 20).roundToInt() * 50.0
+
+internal fun snapWaterAmount(ml: Float) = (ml / STEP).roundToInt().coerceIn(1, LAST) * STEP
+internal fun waterColor(ml: Double, p: Palette): Color =
+    lerp(p.tint, p.water, waterShare(ml))
+
+// Log scale so the first few hundred millilitres are visible even with a 100 L ceiling.
+private fun waterShare(ml: Double) = (ln(ml.coerceIn(25.0, WATER_MAX_ML.toDouble()) / STEP) / ln(LAST.toDouble())).toFloat()
 
 // The pot is the subject here, so the plant's canvas is drawn larger than the box and its leaves fade out above it.
 private const val ZOOM = 2.4f
@@ -327,5 +343,127 @@ private class Granules(val x: Float, val y: Float, val fall: Animatable<Float, *
                 }
             }
         })
+    }
+}
+
+/** [header] draws the small pot and the figure; Rincian turns it off because its sheet already shows the plant's own pot and amount. */
+@Composable internal fun WaterRuler(amount: Double, color: State<Color>, enabled: Boolean, edit: () -> Unit,
+                                    header: Boolean = true, set: (Int) -> Unit) {
+    val p = palette
+    val still = LocalReducedMotion.current
+    val context = LocalContext.current
+    val haptics = rememberHaptics()
+    val scope = rememberCoroutineScope()
+    val update by rememberUpdatedState(set)
+    var motion by remember { mutableStateOf<Job?>(null) }
+    var position by remember { mutableFloatStateOf((amount / STEP).toFloat().coerceIn(1f, LAST.toFloat())) }
+    var selected by remember { mutableIntStateOf(snapWaterAmount(amount.toFloat())) }
+    var lastTick by remember { mutableLongStateOf(-40L) }
+    var precise by remember { mutableStateOf(amount != selected.toDouble()) }
+    var tilt by remember { mutableFloatStateOf(0f) }
+    val slope = animateFloatAsState(if (still) 0f else tilt, Motion.element(), label = "Miring")
+    val fill = animateFloatAsState(.08f + .9f * waterShare(amount), if (still) snap() else Motion.screen(), label = "Takaran")
+    fun choose(at: Float) {
+        val next = at.coerceIn(1f, LAST.toFloat())
+        tilt = (next - position).coerceIn(-1f, 1f)
+        position = next
+        val ml = snapWaterAmount(next * STEP)
+        if (!precise && ml == selected) return
+        precise = false
+        selected = ml
+        update(ml)
+        val now = android.os.SystemClock.uptimeMillis()
+        if (now - lastTick >= 40) {
+            haptics.tick()
+            UiSounds.play(context, UiSounds.Cue.Step)
+            lastTick = now
+        }
+    }
+    LaunchedEffect(enabled) { if (!enabled) motion?.cancel() }
+    val number = amount.toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')
+    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (header) Spacer(Modifier.size(96.dp, 72.dp).drawWithCache {
+            val pot = Path().apply {
+                moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width * .86f, size.height)
+                lineTo(size.width * .14f, size.height); close()
+            }
+            val water = Path()
+            val rim = Stroke(3.dp.toPx(), join = StrokeJoin.Round)
+            onDrawBehind {
+                val y = size.height * (1f - fill.value)
+                val d = slope.value * 4.dp.toPx()
+                water.rewind()
+                water.moveTo(0f, y + d); water.lineTo(size.width, y - d)
+                water.lineTo(size.width, size.height); water.lineTo(0f, size.height); water.close()
+                drawPath(pot, p.cell)
+                clipPath(pot) { drawPath(water, color.value, alpha = .78f) }
+                drawPath(pot, p.pot, style = rim)
+                drawLine(p.potRim, Offset(-4.dp.toPx(), 0f), Offset(size.width + 4.dp.toPx(), 0f), 6.dp.toPx(), StrokeCap.Round)
+            }
+        })
+        fun type() {
+            motion?.cancel()
+            UiSounds.play(context, UiSounds.Cue.Open)
+            edit()
+        }
+        if (header) Column(Modifier.padding(top = 8.dp).clearAndSetSemantics {
+            contentDescription = "$number mililiter"
+            if (enabled) onClick("Ketik takaran") { type(); true }
+        }.pointerInput(enabled) { if (enabled) detectTapGestures(onDoubleTap = { type() }) },
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            RollingText(number, if (largeText() || number.length > 6) T.title2 else T.figure, p.ink)
+            Text("mL", style = T.headline, color = p.secondary)
+        }
+        Canvas(Modifier.fillMaxWidth().height(64.dp).semantics {
+            contentDescription = "Takaran air"
+            stateDescription = "$number mililiter"
+            progressBarRangeInfo = ProgressBarRangeInfo(selected.toFloat(), STEP.toFloat()..WATER_MAX_ML.toFloat(), LAST - 2)
+            if (!enabled) disabled() else setProgress { target ->
+                if (!target.isFinite() || !precise && snapWaterAmount(target) == selected) false else {
+                    motion?.cancel()
+                    choose(snapWaterAmount(target).toFloat() / STEP)
+                    tilt = 0f
+                    true
+                }
+            }
+        }.pointerInput(enabled, still) {
+            if (!enabled) return@pointerInput
+            val pitch = 16.dp.toPx()
+            var origin = 0f
+            horizontalTouch(start = {
+                motion?.cancel()
+                origin = position
+            }, tap = { at ->
+                motion?.cancel()
+                choose((position + (at.x - size.width / 2f) / pitch).roundToInt().toFloat())
+                tilt = 0f
+            }, end = { velocity ->
+                val v = if (still) 0f else -velocity / pitch
+                val target = (position + v * .12f).roundToInt().coerceIn(1, LAST).toFloat()
+                motion = scope.launch {
+                    try {
+                        if (still) choose(target) else animate(position, target, v, spring(dampingRatio = 1f, stiffness = 260f)) { x, _ ->
+                            choose(x)
+                        }
+                    } finally { tilt = 0f }
+                }
+            }) { _, delta ->
+                val raw = origin - delta.x / pitch
+                choose(raw)
+                origin += position - raw
+            }
+        }) {
+            val pitch = 16.dp.toPx()
+            val reach = (center.x / pitch).toInt() + 1
+            val at = if (still) selected.toFloat() / STEP else position
+            val middle = at.roundToInt()
+            for (i in max(1, middle - reach)..min(LAST, middle + reach)) {
+                val x = center.x + (i - at) * pitch
+                val h = if (i % 4 == 0 || i == 1) 14.dp.toPx() else 8.dp.toPx()
+                drawLine(if (i <= middle) color.value else p.tertiary, Offset(x, center.y - h), Offset(x, center.y + h),
+                    2.dp.toPx(), StrokeCap.Round)
+            }
+            drawLine(color.value, Offset(center.x, 8.dp.toPx()), Offset(center.x, size.height - 8.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+        }
     }
 }

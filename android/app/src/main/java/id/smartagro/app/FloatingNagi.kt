@@ -72,6 +72,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The pot Hari ini puts first, reported by that screen so Nagi talks about the pot the owner is looking at. */
+internal val LocalGardenReaction = staticCompositionLocalOf<MutableState<GardenReaction?>?> { null }
 internal val LocalMascotSubject = staticCompositionLocalOf<MutableState<String?>?> { null }
 
 /**
@@ -361,6 +362,7 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 }
             val activeGaze = homeGaze ?: interestGaze ?: stillGaze
             TalkingMascot(model, unit?.id, Speaker.Nagi, { unit?.let { potFacts(state, it, now) } }, carry,
+                reaction = LocalGardenReaction.current?.value.takeIf { state.screen == Screen.Products },
                 face = if (held || watered) Face.Happy else mood,
                 look = when { held -> (lean / 14f).coerceIn(-1f, 1f); walkDir != 0f -> walkDir * .9f; activeGaze != null -> activeGaze.x; else -> glance },
                 lookY = if (held || walkDir != 0f) null else activeGaze?.y,

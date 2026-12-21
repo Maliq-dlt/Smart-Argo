@@ -291,10 +291,11 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
 @Composable private fun ActionButton(action: WalletAction, selected: Boolean, onClick: () -> Unit) {
     val p = palette
     val still = LocalReducedMotion.current
+    val haptics = rememberHaptics()
     val back by animateColorAsState(if (selected) p.tint else p.soft, if (still) snap() else tween(220), label = "Tombol dompet")
     val ink by animateColorAsState(if (selected) p.onTint else p.onSoft, if (still) snap() else tween(220), label = "Ikon dompet")
     Column(Modifier.widthIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
-        .selectable(selected, role = Role.Tab, onClick = onClick).padding(vertical = 4.dp),
+        .selectable(selected, role = Role.Tab) { if (!selected) haptics.tick(); onClick() }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Box(Modifier.size(48.dp).clip(CircleShape).background(back), contentAlignment = Alignment.Center) {
             Icon(icon(action.path), null, Modifier.size(22.dp), tint = ink)
@@ -340,8 +341,18 @@ internal fun resample(values: List<Long>): FloatArray {
     val day = series[selected.coerceIn(0, series.lastIndex)]
     Text("${DAY.format(day.first).replaceFirstChar { it.uppercase() }} · ${grouped(day.second)} ${Sinar.NAME}",
         Modifier.padding(top = 14.dp), style = T.footnote, color = p.secondary)
-    fun pick(x: Float, width: Float) { selected = (x / width * (series.size - 1)).roundToInt().coerceIn(0, series.lastIndex) }
+    val haptics = rememberHaptics()
+    fun pick(x: Float, width: Float) {
+        val next = (x / width * (series.size - 1)).roundToInt().coerceIn(0, series.lastIndex)
+        if (selected != next) { haptics.tick(); selected = next }
+    }
     val line = p.sun
+    val path = remember { Path() }
+    val area = remember { Path() }
+    val wash = remember(line) { Brush.verticalGradient(listOf(line.copy(alpha = .22f), line.copy(alpha = 0f))) }
+    val edge = with(androidx.compose.ui.platform.LocalDensity.current) {
+        remember(density) { Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    }
     Canvas(Modifier.padding(top = 8.dp).fillMaxWidth().height(110.dp)
         .clearAndSetSemantics { contentDescription = "Saldo ${series.size} hari: dari ${grouped(values.first())} ke ${grouped(values.last())} ${Sinar.NAME}" }
         .nagiScrub().pointerInput(series) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
@@ -350,10 +361,10 @@ internal fun resample(values: List<Long>): FloatArray {
         val m = morph.value
         fun y(k: Int) = pad + (1f - (from[k] + (to[k] - from[k]) * m)) * (size.height - pad * 2)
         fun x(k: Int) = pad + k / (SAMPLES - 1f) * (size.width - pad * 2)
-        val path = Path().apply { moveTo(x(0), y(0)); for (k in 1 until SAMPLES) lineTo(x(k), y(k)) }
-        val area = Path().apply { addPath(path); lineTo(x(SAMPLES - 1), size.height); lineTo(x(0), size.height); close() }
-        drawPath(area, Brush.verticalGradient(listOf(line.copy(alpha = .22f), line.copy(alpha = 0f))))
-        drawPath(path, line, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        path.apply { rewind(); moveTo(x(0), y(0)); for (k in 1 until SAMPLES) lineTo(x(k), y(k)) }
+        area.apply { rewind(); addPath(path); lineTo(x(SAMPLES - 1), size.height); lineTo(x(0), size.height); close() }
+        drawPath(area, wash)
+        drawPath(path, line, style = edge)
         val share = if (series.size == 1) 1f else selected / (series.size - 1f)
         val sx = pad + share * (size.width - pad * 2)
         val k = (share * (SAMPLES - 1)).roundToInt().coerceIn(0, SAMPLES - 1)
@@ -414,7 +425,11 @@ internal fun resample(values: List<Long>): FloatArray {
         if (day.windows == 0L) "belum ada bacaan" else "${wh(day.solarWh)} · +${grouped(day.creditedPoints)} ${Sinar.NAME}") {
         val bar = p.sun
         val rest = p.sun.copy(alpha = .32f)
-        fun pick(x: Float, width: Float) { selected = (x / width * days.size).toInt().coerceIn(0, days.lastIndex) }
+        val haptics = rememberHaptics()
+        fun pick(x: Float, width: Float) {
+            val next = (x / width * days.size).toInt().coerceIn(0, days.lastIndex)
+            if (selected != next) { haptics.tick(); selected = next }
+        }
         Canvas(Modifier.padding(top = 14.dp).fillMaxWidth().height(120.dp).clearAndSetSemantics { contentDescription = spoken }
             .nagiScrub().pointerInput(days) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
             .pointerInput(days) { detectHorizontalDragGestures { change, _ -> pick(change.position.x, size.width.toFloat()) } }) {
@@ -475,13 +490,20 @@ internal fun resample(values: List<Long>): FloatArray {
         }
         if (eras.size > 1) {
             val spoken = "Jadwal halving: era ${policy.era + 1} sekarang, 1 ${Sinar.NAME} per ${wh(policy.effectiveWh)}. $nextText"
-            fun pick(x: Float, width: Float) { selected = (x / width * eras.size).toInt().coerceIn(0, eras.lastIndex) }
+            val haptics = rememberHaptics()
+            fun pick(x: Float, width: Float) {
+                val next = (x / width * eras.size).toInt().coerceIn(0, eras.lastIndex)
+                if (selected != next) { haptics.tick(); selected = next }
+            }
+            val path = remember { Path() }
+            val width = with(androidx.compose.ui.platform.LocalDensity.current) { 3.dp.toPx() }
+            val solid = remember(width) { Stroke(width, cap = StrokeCap.Round) }
+            val dashed = remember(width) { Stroke(width, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
             Canvas(Modifier.padding(top = 14.dp).fillMaxWidth().height(110.dp).clearAndSetSemantics { contentDescription = spoken }
                 .nagiScrub().pointerInput(eras) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
                 .pointerInput(eras) { detectHorizontalDragGestures { change, _ -> pick(change.position.x, size.width.toFloat()) } }) {
                 val slot = size.width / eras.size
-                val stroke = 3.dp.toPx()
-                val pad = stroke
+                val pad = width
                 val usable = size.height - pad * 2
                 // Height = Sinar per Wh relative to the first era: 1, 1/2, 1/4 … so each step is half the one before.
                 fun y(i: Int) = pad + usable * (1f - (eras[0].whPerSinar / eras[i].whPerSinar).toFloat())
@@ -489,14 +511,14 @@ internal fun resample(values: List<Long>): FloatArray {
                 eras.indices.forEach { i ->
                     val part = (shown - i).coerceIn(0f, 1f)
                     if (part <= 0f) return@forEach
-                    val path = Path().apply {
+                    path.apply {
+                        rewind()
                         moveTo(i * slot, if (i == 0) y(0) else y(i - 1))
                         lineTo(i * slot, y(i))
                         lineTo(i * slot + slot * part, y(i))
                     }
                     val color = when { i == now -> p.sun; i < now -> p.tertiary; else -> p.sun.copy(alpha = .45f) }
-                    drawPath(path, color, style = Stroke(stroke, cap = androidx.compose.ui.graphics.StrokeCap.Round,
-                        pathEffect = if (i > now) PathEffect.dashPathEffect(floatArrayOf(10f, 8f)) else null))
+                    drawPath(path, color, style = if (i > now) dashed else solid)
                 }
                 drawCircle(if (selected == now) p.sun else p.ink, 6.dp.toPx(), Offset(selected * slot + slot / 2, y(selected)))
             }
