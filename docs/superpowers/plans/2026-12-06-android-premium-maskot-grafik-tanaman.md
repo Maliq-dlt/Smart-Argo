@@ -142,6 +142,10 @@ Di luar lingkup sesi ini: video iklan (Maliq akan konsultasi terpisah setelah se
 | 14 Des sore · Maliq (untuk rencana) | Web belum satu keluarga dengan Android: font, gerak beberapa elemen. Angka yang berubah (mis. setelah disiram) berkedip/melompat; harus bergulir perlahan sampai nilainya sama. Pindah tanaman dan menu → pot masih berkedip. Pemilih tanaman di Aktivitas masih kotak bawaan yang kaku. Rombak UI: mirip aplikasi, tidak 1:1, beda secukupnya agar tidak jenuh dan tidak asing. | 35 · Paritas rasa web ↔ Android |
 | 14 Des · Maliq | Analisis bug mayor/minor web, iOS, Android lalu perbaiki; cek semua file env; push ke GitHub + rilis; commit kerja Codex dengan co-author Codex agar kontribusinya bertambah | 33 (selesai 14 Des: merge rilis v0.2.5, perbaikan gateway/lint/merge, env lengkap, rilis Android v0.2.6) |
 | 21 Des · Maliq | Cari referensi di skill calm-fluid-ui agar aplikasi mobile terasa seperti aplikasi Apple premium; tunjukkan elemen yang masih kurang premium beserta alasannya; ambil yang unik tapi masuk tema. | 39 · Usulan dari skill calm-fluid-ui |
+| 21 Des · Maliq | Lanjut ke Codex, cek, gabung ke main, rilis baru (model astra 6.3 high). | 39 (selesai, rilis v0.2.9) |
+| 21 Des · Maliq (HP fisik v0.2.9) | Island tidak selalu aktif di dalam aplikasi (di luar ada); efek riak notifikasi hilang; tidak ada animasi sukses setelah siram seperti Liquid Glass *Action button*; tab bar masih tembus pandang; animasi ketuk pot terlalu cepat sampai terasa berkedip; cari elemen/animasi dari changelog Liquid Glass dan minta konfirmasi. | 40 |
+| 21 Des · Maliq | Ralat: yang tembus pandang lingkaran di tanaman atas, tab bar sudah bagus. Cari referensi di docs Liquid Glass; rombak "Setahun merawat" (terlalu kecil, animasi terlalu memaksa). | 40d, 40f, 40g |
+| 21 Des · Maliq | Cari komponen yang belum premium; ambil referensi dari 21st.dev, liquidglassdesign.com dan docs Liquid Glass (prompt dan pratinjaunya sama, jadi aman dijadikan acuan); setelah cocok kirim ke Codex lalu Claude cek. | 41 |
 
 ## Keputusan pengguna
 
@@ -592,3 +596,24 @@ Sumber: `~/.claude/skills/calm-fluid-ui/references/` (`sources.md`, `liquid-glas
 **Hasil 21 Des.** Codex sesi `01a29588-fb03-7990-ac83-b4ae7c55a52c` (1 dari 2 kiriman). Berkas baru: `PotPeek.kt` (tahan 120 ms tertarik, 450 ms terbuka, geser lalu lepas untuk memilih), `ThinkingSteps.kt`, `FirstLink.kt` (suara `Linked`), `BatteryEstimate.kt`, `Kit.kt` `Placeholder`/`LoadingContent`, `Part39Test.kt`. Penyimpangan: 39c tampil di sheet "Kenapa?" (kartu tindakan hanya ada di latihan); kapsul baterai 39f dan langkah 39c hanya untuk akun asli. Perbaikan Claude: angka grafik saat diam kembali bergulir (bukan memudar), lapisan gelap intip = sheet (hitam 32 %), galeri debug bisa dibuka dari mode latihan. Bukti: 281 tes lulus, lint 0 galat; emulator API 35 terang/gelap, 360 dp + teks 200 %, kurangi gerak; `motion_audit` intip dan perayaan 0 pantulan/kedip. Gambar `.tmp/hibrida/39/`. Belum: API 30, HP fisik, akun asli untuk 39c/39f.
 
 Tidak diambil: Rive (maskot sudah digambar dengan kode; pertimbangkan nanti untuk paritas iOS/web), palet Flexoki/OKLCH (palet sudah disetujui), sapuan tema (38e sudah), shader/scroll 3D (tingkat 3, memicu pusing).
+
+## 40 · Laporan HP fisik v0.2.9 (21 Des)
+
+- [x] 40a Island Tane selalu tampil di dalam aplikasi seperti di luar (Hyper Island HyperOS) — `ShellIsland.kt` dipulihkan + pengaturan di Akun › Tampilan.
+- [x] 40b Efek riak notifikasi kembali muncul — riak kedatangan di `ShellIsland.kt`, riak ganda dihapus dari `LiveIslandBridge`.
+- [x] 40c Sapuan sukses setelah siram ([Liquid Glass *Action button*](https://liquidglass.onemorethink.dev/docs/action-button)) + suara — `WateringButton` menampilkan `DrawnCheck` + "Tersiram" selama 380 ms sebelum "Urungkan", diikuti `pageRipple.sweep` + suara `Watered`.
+- [x] 40d Lingkaran pot terpilih di deretan tanaman atas Aktivitas tembus di bawah tombol filter (`clipToBounds` di `ActivityScreen.kt`).
+- [x] 40e Buka pot dari ketukan tanpa kesan berkedip (`zoom` di `PotTile`).
+- [x] 40f Usulan elemen dari [changelog](https://liquidglass.onemorethink.dev/changelog) dan [docs](https://liquidglass.onemorethink.dev/docs) Liquid Glass — *Slide to Confirm* hapus akun (`Kit.kt`/`ProfileScreens.kt`) dan *Input* tetes hapus + pil galat (`PlantScreens.kt`/`AuthScreens.kt`).
+- [x] 40g "Setahun merawat" dirombak (`YearCare.kt`): 12 batang bulanan + kalender interaktif tanpa lensa ikan.
+
+## 41 · Komponen yang belum premium (21 Des, disetujui Maliq: 41a–41d, menu versi standar)
+
+Sumber: 21st.dev, https://liquidglassdesign.com/, https://liquidglass.onemorethink.dev/docs. Usulan dan tautan ditunjukkan dulu; setelah disetujui dikirim ke Codex.
+
+- [x] 41a Kartu kelembapan Rincian: angka besar + pita penggaris dengan rentang ideal dan penanda yang meluncur (`MoistureRuler.kt`, `DetailScreen.kt`).
+- [x] 41b Pemilih spesies: kartu render tanaman bergaya coverflow, kartu tengah membesar (`GardenDialogs.kt`). Daftar cari + `ClearDroplet` tetap untuk TalkBack dan pencarian.
+- [x] 41c Panduan fase: pil yang tumbuh jadi kartu berisi tanaman di fase itu, fase sekarang terbuka (`PhaseGuide` di `GardenScreen.kt`).
+- [x] 41d Menu "+" Tambah: kaca tombol dilempar jadi pil lalu mengembang menjadi menu, isi fokus dari 1,2× (`Opening.Throw` di `TanePopup.kt` + `Kit.kt`).
+
+**Hasil 21 Des (Bagian 40–41 + penyeragaman font + rilis v0.2.10).** Codex mengerjakan bagian 40 (sesi `01a295e2-d1da-7b12-aa6e-0b8ece33d4e1`) dan 41 (sesi `01a295fe-bc17-7912-9e8d-a29b6b56d337`); Claude memulihkan 40a/40b/40d/40e dan memeriksa mode latihan; Antigravity menyelesaikan verifikasi akun lokal Docker (41b coverflow + pencarian, 41c `PhaseGuide`, 41d `Opening.Throw`, 40C `SlideToConfirm`, mode gelap, 360 dp + teks 200 %), menyeragamkan sisa font lama (`ShellIsland.kt` dari `inter_medium` → `General`, `styles.xml` & `care_widget.xml` ke `@font/general_*`, `Theme.kt` `displayLarge`/`displayMedium`, menghapus `inter_medium.ttf`), memperbarui dokumen Markdown, lalu menerbitkan rilis `android-v0.2.10` (14). Belum: API 30, HP fisik.

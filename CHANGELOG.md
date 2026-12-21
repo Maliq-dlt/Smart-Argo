@@ -5,11 +5,15 @@ Notable changes to Tane. Dates are UTC+7.
 ## [Unreleased]
 
 ### Added
+- **Android v0.2.10 (parts 40–41)**: restored always-on in-app Notch Island (`ShellIsland.kt`) with arrival ripple and camera alignment settings; watering Action Button beat (`Tersiram` check for 380 ms before `Urungkan` + delayed sweep ripple & sound); 12-bar monthly `Setahun merawat` chart with interactive calendar; `SlideToConfirm` destructive account deletion with TalkBack custom action; `ClearDroplet` input clear button and auto-fading `FieldError` pill; `MoistureRuler` band gauge in Pot Detail; coverflow `SpeciesPicker` carousel; expandable `PhaseGuide` accordion pills; and `Opening.Throw` animation for the `+` Add menu.
+- **Android v0.2.9 (parts 36–39)**: hold-to-peek pot preview (`PotPeek`), linked 3-chart scrub cursor, animated advice `ThinkingSteps`, one-time `FirstLink` celebration, content skeleton `Placeholder`/`LoadingContent`, solar `BatteryEstimate`, living charts, pour-pot watering, pot pager, day-to-night sky, and lock-screen privacy masking for island notifications.
 - **Tane rebrand & Apple-style native Android (`android-v0.2.0`)**: full Tane visual refresh across welcome, Today, Pot Detail, Activity, Sinar Wallet, and Account screens; interactive Nagi & Ritsu mascots (gaze, idle return, reduced-motion aware); photographic plant growth stage renders; 24-hour/7-day scrubbable charts; in-app light/dark/auto appearance switcher.
 - **Tane web UI & domain modules**: `src/components/tane/`, `src/lib/taneDomain.ts`, `src/lib/taneHooks.ts`, `src/lib/appearance.ts`, and `public/plants/` growth stage assets (`tests/taneDomain.test.ts`).
 - **Owner energy & unit creation migrations**: `20261206000000_owner_energy_summary.sql`, `20261206010000_unit_creation_receipt.sql`, `20261206020000_energy_daily_allowance.sql`, and SQL contract checks in `tests/android-owner-backend.sql`.
 
 ### Fixed
+- **Android typography unification**: replaced leftover Inter (`inter_medium.ttf`) in `ShellIsland.kt` and system `sans`/Roboto defaults in `styles.xml`, `care_widget.xml`, and Material3 `displayLarge`/`displayMedium` slots with General Sans + Fraunces Soft across the entire app.
+- **Android v0.2.10 UI polish**: clipped Activity pot ring overflow behind filter controls (`clipToBounds`) and smoothed pot-tile detail entry without flash (`zoom`).
 - Android release build: R8 removed the constructor WorkManager uses to open its database, so the release APK crashed at start (debug builds are not minified, so tests and the emulator tour passed), and it removed the Play services provider Google sign-in needs. `app/proguard-rules.pro` keeps both, and CI fails if R8's report lists them again.
 - Account recovery waits for the other sessions to be signed out before it reports success; a failure answers 503 and the same code works again within ten minutes.
 

@@ -2,9 +2,9 @@
 
 Aplikasi native Kotlin dan Jetpack Compose untuk Android 8.0 (API 26) ke atas. Tane memakai akun dan backend yang sama dengan [web](../README.md) dan [iOS](../ios/README.md). Pilih **Coba tanpa akun** untuk mempelajari aplikasi dengan data latihan.
 
-[![Hari ini, grafik mingguan dan Detail dalam mode gelap di emulator Android API 35](../docs/images/android.webp)](../docs/android-v0.2.9.md)
+[![Hari ini, grafik mingguan dan Detail dalam mode gelap di emulator Android API 35](../docs/images/android.webp)](../docs/android-v0.2.10.md)
 
-Di **Detail**, pilih **Sematkan pot ini** untuk mengubah pot yang tampil di indikator kamera. Ketuk indikator untuk melihat ringkasan, lalu ketuk lagi untuk membuka pot. Matikan sematan untuk kembali ke pilihan otomatis. Lihat [catatan rilis dan hasil pengujian](../docs/android-v0.2.5.md).
+Di **Detail**, pilih **Sematkan pot ini** untuk mengubah pot yang tampil di indikator kamera. Ketuk indikator untuk melihat ringkasan, lalu ketuk lagi untuk membuka pot. Matikan sematan untuk kembali ke pilihan otomatis. Lihat [catatan rilis dan hasil pengujian](../docs/android-v0.2.10.md).
 
 ## Navigasi dan data
 
