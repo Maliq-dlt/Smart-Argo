@@ -104,7 +104,7 @@ export default function YearCare({ entries, examplePotId }: { entries: TaneCareE
       if (t < 0.98) {
         ctx.globalAlpha = 1 - t
         ctx.fillStyle = label
-        ctx.font = `500 ${Math.max(9, Math.min(12, s * 0.9))}px "General Sans", system-ui, sans-serif`
+        ctx.font = `500 ${Math.max(9, Math.min(12, s * 0.9))}px "Geist", system-ui, sans-serif`
         let last = -1
         for (let u = 0; u < WEEKS; u++) {
           const m = new Date(year.start + u * 7 * DAY).getMonth()

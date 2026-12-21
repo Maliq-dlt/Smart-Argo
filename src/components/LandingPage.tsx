@@ -112,8 +112,8 @@ export default function LandingPage() {
       socials={[]}
       copyright="Tane · Render perangkat dan klip adegan dibuat dengan Google Veo sebagai konsep, bukan foto produk · Foto pot cabai: Tinjure20 (CC0) · Pola komponen: joyco, ajith66310, hyperiux, kedhareswer di 21st.dev."
       legal={[]}
-      fontFamily='"General Sans", "Segoe UI", system-ui, sans-serif'
-      serifFamily='"Fraunces", Georgia, serif'
+      fontFamily='"Geist", "Segoe UI", system-ui, sans-serif'
+      serifFamily='"Geist", "Segoe UI", system-ui, sans-serif'
     />
   </div>
 }

@@ -437,7 +437,7 @@ internal const val WATER_BEAT_MS = 380L
     // FlowRow keeps "lembap" intact as one word on narrow focus cards instead of breaking mid-word ("lemb/ap", section 15).
     FlowRow(modifier.clearAndSetSemantics { contentDescription = spoken }, horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalArrangement = Arrangement.spacedBy(0.dp), itemVerticalAlignment = Alignment.Bottom) {
-        val figure = T.largeTitle.copy(fontFeatureSettings = "tnum", fontSize = capped(56), lineHeight = capped(60))
+        val figure = T.figure.copy(fontSize = capped(56), lineHeight = capped(60))
         if (value == null) Text("—", style = figure, color = p.ink)
         else RollingText("${value.roundToInt()}%", figure, p.ink)
         if (value != null) Text("lembap", Modifier.padding(bottom = 9.dp), style = T.callout, color = p.secondary, maxLines = 1, softWrap = false)

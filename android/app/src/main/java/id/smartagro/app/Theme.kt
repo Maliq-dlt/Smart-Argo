@@ -30,8 +30,15 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
-val General = FontFamily(Font(R.font.general_regular), Font(R.font.general_medium, FontWeight.Medium), Font(R.font.general_semibold, FontWeight.SemiBold))
-val Fraunces = FontFamily(Font(R.font.fraunces_soft))
+val Geist = FontFamily(
+    Font(R.font.geist_regular),
+    Font(R.font.geist_medium, FontWeight.Medium),
+    Font(R.font.geist_semibold, FontWeight.SemiBold),
+    Font(R.font.geist_bold, FontWeight.Bold),
+)
+// Aliases kept so existing callers stay binary-compatible.
+val General = Geist
+val Fraunces = Geist
 // Still read by the old illustrations; they leave with A4b.
 val Moss = Color(0xFF2F5A3C)
 val Sage = Color(0xFFC3DF95)
@@ -84,25 +91,24 @@ internal fun contrast(a: Color, b: Color): Double {
     return (hi + .05) / (lo + .05)
 }
 
-/** The HIG text styles (iOS default sizes), in General Sans; Fraunces only for the large and screen titles. */
+/** Full Geist typography (Apple Swiss): clean neo-grotesk across titles, UI copy, and tabular numerals. */
 object T {
     private val trim = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None)
-    private fun g(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, track: Double = 0.0) =
-        TextStyle(fontFamily = General, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight, letterSpacing = track.em, lineHeightStyle = trim)
-    private fun f(size: Int, line: Int, track: Double) =
-        TextStyle(fontFamily = Fraunces, fontSize = size.sp, lineHeight = line.sp, letterSpacing = track.em, lineHeightStyle = trim)
-    val largeTitle = f(34, 41, -0.02)
-    val title1 = f(28, 34, -0.015)
-    val title2 = g(22, 28, FontWeight.SemiBold, -0.01)
-    val title3 = g(20, 25, FontWeight.SemiBold, -0.005)
-    val headline = g(17, 22, FontWeight.SemiBold)
+    private fun g(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, track: Double = 0.0, features: String? = null) =
+        TextStyle(fontFamily = Geist, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight,
+            letterSpacing = track.em, fontFeatureSettings = features, lineHeightStyle = trim)
+    val largeTitle = g(34, 40, FontWeight.SemiBold, -0.025)
+    val title1 = g(28, 34, FontWeight.SemiBold, -0.02)
+    val title2 = g(22, 28, FontWeight.SemiBold, -0.015)
+    val title3 = g(20, 25, FontWeight.SemiBold, -0.01)
+    val headline = g(17, 22, FontWeight.SemiBold, -0.005)
     val body = g(17, 22)
     val callout = g(16, 21)
     val subhead = g(15, 20)
     val footnote = g(13, 18)
     val caption = g(12, 16, FontWeight.Medium)
-    /** Big readings (moisture, temperature): numerals people glance at. */
-    val figure = g(44, 48, FontWeight.Medium, -0.03)
+    /** Big finance-grade readings (moisture, temperature, Sinar balance): tabular numerals that never jitter. */
+    val figure = g(44, 48, FontWeight.Medium, -0.035, features = "tnum")
 }
 
 /** Older names for the [Motion] springs; all critically damped, so nothing overshoots. */

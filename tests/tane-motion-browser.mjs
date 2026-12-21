@@ -37,8 +37,7 @@ try {
       await document.fonts.ready
       return [...document.fonts].filter(f => f.status === 'loaded').map(f => f.family)
     })
-    assert.ok(fontsLoaded.some(f => f.includes('General Sans')), fontsLoaded.join(', '))
-    assert.ok(fontsLoaded.some(f => f.includes('Fraunces')), fontsLoaded.join(', '))
+    assert.ok(fontsLoaded.some(f => f.includes('Geist')), fontsLoaded.join(', '))
     const profile = page.locator('.nav-tab[href="#profil"]')
     if (mobile) await profile.tap()
     else await profile.click()

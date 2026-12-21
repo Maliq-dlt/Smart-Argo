@@ -6,20 +6,22 @@
     <meta name="theme-color" content="#2f5a3c" />
     <meta name="description" content="Tane — asisten perawatan tanaman dalam pot. Kelembapan tanah, suhu, pH, jadwal siram, dan Dompet Sinar." />
     <title>Tane — Asisten Perawatan Tanaman</title>
-    <link rel="preload" href="%BASE_URL%fonts/fraunces-soft.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="preload" href="%BASE_URL%fonts/general-sans-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="%BASE_URL%fonts/geist-400.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="%BASE_URL%fonts/geist-600.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
     <!-- Installable to a phone's home screen (no service worker: the data must come fresh from the server). -->
     <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
     <link rel="apple-touch-icon" href="%BASE_URL%icons/apple-touch-icon.png" />
     <!-- First paint of the loading curtain, before scripts run; React's curtain takes over in place. -->
     <style>
-      @font-face { font-family: 'Fraunces'; src: url('%BASE_URL%fonts/fraunces-soft.woff2') format('woff2'); font-weight: 300 600; font-display: swap; }
-      @font-face { font-family: 'General Sans'; src: url('%BASE_URL%fonts/general-sans-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+      @font-face { font-family: 'Geist'; src: url('%BASE_URL%fonts/geist-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+      @font-face { font-family: 'Geist'; src: url('%BASE_URL%fonts/geist-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+      @font-face { font-family: 'Geist'; src: url('%BASE_URL%fonts/geist-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+      @font-face { font-family: 'Geist'; src: url('%BASE_URL%fonts/geist-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
       #boot { position: fixed; inset: 0; z-index: 299; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; background: #22382b; color: #eef1e9; text-align: center; }
       #boot i { width: 92px; height: 92px; }
-      #boot b { margin-top: 8px; font: 420 34px/1.1 'Fraunces', Georgia, serif; font-variation-settings: 'SOFT' 100; letter-spacing: -.02em; }
-      #boot span { font: 500 14px/1.4 'General Sans', 'Segoe UI', system-ui, sans-serif; color: rgb(238 241 233 / .72); }
+      #boot b { margin-top: 8px; font: 600 34px/1.1 'Geist', ui-sans-serif, system-ui, sans-serif; letter-spacing: -.025em; }
+      #boot span { font: 500 14px/1.4 'Geist', 'Segoe UI', system-ui, sans-serif; color: rgb(238 241 233 / .72); }
       #boot s { display: block; width: 160px; height: 2px; margin-top: 14px; border-radius: 2px; background: rgb(238 241 233 / .18); }
       :root:is([data-direct], [data-still=true]) #boot { background: #ecefe7; color: #18211b; }
       :root[data-theme=dark]:is([data-direct], [data-still=true]) #boot { background: #111210; color: #eceeec; }

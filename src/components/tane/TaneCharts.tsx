@@ -648,7 +648,7 @@ export function Landscape3D({ rows, sensor }: { rows: DayRow[]; sensor: TaneSens
       ctx.fill()
 
       const n = rows.length
-      ctx.font = '500 11px "General Sans", system-ui, sans-serif'
+      ctx.font = '500 11px "Geist", system-ui, sans-serif'
       for (let d = 0; d < n; d++) {
         const z = depth * (1 - (2 * d) / Math.max(1, n - 1))
         ctx.beginPath()

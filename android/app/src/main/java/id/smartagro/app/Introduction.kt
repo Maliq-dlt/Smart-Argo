@@ -175,7 +175,9 @@ internal fun IntroStep.shot(cast: Cast, w: Float, h: Float): Shot {
 /** The shot moved just enough that its whole view lies inside the world. */
 internal fun Shot.held(w: Float, h: Float): Shot {
     val k = scale.coerceAtLeast(1f)
-    return Shot(k, x.coerceIn(w / (2f * k), w - w / (2f * k)), y.coerceIn(h * EYE / k, h - h * (1f - EYE) / k))
+    val minX = w / (2f * k); val maxX = (w - minX).coerceAtLeast(minX)
+    val minY = h * EYE / k; val maxY = (h - h * (1f - EYE) / k).coerceAtLeast(minY)
+    return Shot(k, x.coerceIn(minX, maxX), y.coerceIn(minY, maxY))
 }
 
 /**

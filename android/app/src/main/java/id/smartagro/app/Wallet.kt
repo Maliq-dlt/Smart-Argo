@@ -162,7 +162,7 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
     val p = palette
     val still = LocalReducedMotion.current
     val context = LocalContext.current
-    val big = T.largeTitle.copy(fontSize = capped(48), lineHeight = capped(54), fontFeatureSettings = "tnum")
+    val big = T.figure.copy(fontSize = capped(48), lineHeight = capped(54), fontWeight = FontWeight.SemiBold)
     val target = balance?.available
     val today = summary?.days?.lastOrNull()
     // Where the balance starts this visit: practice shows today's credit arriving; an account, what came since last seen.

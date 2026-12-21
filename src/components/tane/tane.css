@@ -103,20 +103,18 @@
 }
 .tane-large-title {
   font-family: var(--font-display);
-  font-weight: 420;
-  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+  font-weight: 600;
   font-size: clamp(1.85rem, 3.2vw, 2.35rem);
   line-height: 1.12;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--t-ink);
 }
 .tane-title1 {
   font-family: var(--font-display);
-  font-weight: 420;
-  font-variation-settings: 'SOFT' 100, 'WONK' 0;
+  font-weight: 600;
   font-size: clamp(1.5rem, 2.5vw, 1.85rem);
   line-height: 1.18;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   color: var(--t-ink);
 }
 .tane-title2 {
@@ -1135,7 +1133,7 @@ a.tane-cell:hover {
 .tane-wallet-token > div { flex: 1; min-width: 0; }
 .tane-wallet-coin { display: grid; place-items: center; width: 2.25rem; height: 2.25rem; border-radius: 50%; background: color-mix(in srgb, var(--t-sun) 16%, transparent); color: var(--t-sun); }
 .tane-wallet-balance { display: flex; align-items: baseline; gap: .5rem; }
-.tane-wallet-amount { font-family: var(--font-display, 'Fraunces'); font-variation-settings: 'SOFT' 100; font-weight: 420; font-size: clamp(2.6rem, 5vw, 3.4rem); line-height: 1.05; font-variant-numeric: tabular-nums; color: var(--t-ink);
+.tane-wallet-amount { font-family: var(--font-display, 'Geist'); font-weight: 600; font-size: clamp(2.6rem, 5vw, 3.4rem); line-height: 1.05; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; color: var(--t-ink);
   animation: tane-count-in 150ms cubic-bezier(.22, 1, .36, 1); }
 @keyframes tane-count-in { from { transform: translateY(4px); opacity: .5; } }
 .tane-balance-chart { display: grid; gap: .375rem; }

@@ -4,11 +4,10 @@
  * a staircase of blocks between scenes, a shape mask that opens onto video, a click-to-grow moment.
  * Palette "Sage dan lumut" (light and dark), Fraunces Soft for headings only, General Sans for everything else.
  * Photo and render stages keep their own fixed ink, because the imagery is the same in both themes. */
-@font-face { font-family: 'General Sans'; src: url('/fonts/general-sans-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
-@font-face { font-family: 'General Sans'; src: url('/fonts/general-sans-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
-@font-face { font-family: 'General Sans'; src: url('/fonts/general-sans-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
-@font-face { font-family: 'Fraunces'; src: url('/fonts/fraunces-soft.woff2') format('woff2'); font-weight: 300 600; font-style: normal; font-display: swap; }
-@font-face { font-family: 'Fraunces'; src: url('/fonts/fraunces-soft-italic.woff2') format('woff2'); font-weight: 300 600; font-style: italic; font-display: swap; }
+@font-face { font-family: 'Geist'; src: url('/fonts/geist-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+@font-face { font-family: 'Geist'; src: url('/fonts/geist-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+@font-face { font-family: 'Geist'; src: url('/fonts/geist-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'Geist'; src: url('/fonts/geist-700.woff2') format('woff2'); font-weight: 700; font-display: swap; }
 
 :root:has(.sa), :root:has(.sa) body { background: #ecefe7; }
 :root[data-theme=dark]:has(.sa), :root[data-theme=dark]:has(.sa) body { background: #161d19; }
@@ -30,11 +29,11 @@
   /* The garden scene behind the leaf reveal is a picture too: one palette in both themes. */
   --garden-sky-a: #eceddc; --garden-sky-b: #c3ccae; --garden-sun: #f7f0d4; --garden-hill: #a7b794; --garden-hill-near: #869b75; --garden-ground: #3e5437;
   --shallot: #a65468; --shallot-edge: #6d2d3d; --shallot-leaf: #6f9868;
-  --display: 'Fraunces', Georgia, serif;
+  --display: 'Geist', ui-sans-serif, system-ui, sans-serif;
   --pad: clamp(20px, 4vw, 56px); --max: 1240px; --top: clamp(96px, 12vh, 128px);
   --ease: cubic-bezier(.22, 1, .36, 1);
   position: relative; isolation: isolate; background: var(--bg); color: var(--ink);
-  font-family: 'General Sans', 'Segoe UI', system-ui, sans-serif; font-size: 17px; line-height: 1.6; letter-spacing: -.003em;
+  font-family: 'Geist', 'Segoe UI', system-ui, sans-serif; font-size: 17px; line-height: 1.6; letter-spacing: -.003em;
   -webkit-font-smoothing: antialiased; overflow-x: clip; transition: background-color .4s, color .4s;
 }
 /* Tokens: dark, soft green charcoal rather than black */

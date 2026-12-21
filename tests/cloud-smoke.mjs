@@ -24,7 +24,7 @@ for (let attempt = 0; attempt < 18; attempt++) {
   await new Promise(resolve => setTimeout(resolve, 5000))
 }
 assert.equal(status, 200)
-for (const asset of [...assets, './fonts/fraunces-soft.woff2', './fonts/general-sans-400.woff2']) {
+for (const asset of [...assets, './fonts/geist-400.woff2', './fonts/geist-600.woff2']) {
   if (asset.startsWith('./assets/')) assert.ok(html.includes(asset), `Production must serve the current build: ${asset}`)
   // A new file can reach the edge a little after the new index.html that names it (2026-11-16: react-*.js came back as the
   // HTML fallback 0.1 s after publishing, and was served fine seconds later), so give each asset the same 60 s of retries.
