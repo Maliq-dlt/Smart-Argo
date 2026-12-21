@@ -92,6 +92,15 @@ object Appearance {
         if (!on) LiveIslandNotifications.cancel(context)
     }
 
+    /** Akun › Tampilan › "Suara": the interface sounds, played at the phone's media volume. */
+    var sounds by mutableStateOf(true)
+        private set
+
+    fun setSounds(context: Context, on: Boolean) {
+        sounds = on
+        prefs(context).edit().putBoolean("sounds", on).apply()
+    }
+
     /** Whether the first-entry notification confirmation sheet has already been answered. */
     var islandPromptAnswered by mutableStateOf(false)
         private set
@@ -103,6 +112,7 @@ object Appearance {
 
     fun load(context: Context) {
         island = prefs(context).getBoolean("island", true)
+        sounds = prefs(context).getBoolean("sounds", true)
         islandPromptAnswered = prefs(context).getBoolean("islandPromptAnswered", false)
         choice = prefs(context).getInt("choice", 0).coerceIn(0, 2)
         syncSystemNightMode(context, choice)

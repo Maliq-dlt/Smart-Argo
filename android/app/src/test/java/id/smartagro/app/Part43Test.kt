@@ -36,6 +36,23 @@ class Part43Test {
         assertEquals(120f, pullDistance(500f), 0f)
     }
 
+    // A fling waits for animateToHidden; at rest it must return at once (no frame clock here, so any animation throws).
+    @OptIn(ExperimentalMaterial3Api::class)
+    @Test fun restingPullNeverHoldsTheFling() = kotlinx.coroutines.runBlocking {
+        val pull = HomePull(false, {}, {})
+        pull.animateToHidden()
+        assertEquals(0f, pull.dp, 0f)
+    }
+
+    @Test fun soundsFollowSilentVibrateAndDoNotDisturb() {
+        val all = android.app.NotificationManager.INTERRUPTION_FILTER_ALL
+        assertTrue(soundAllowed(android.media.AudioManager.RINGER_MODE_NORMAL, all))
+        assertFalse(soundAllowed(android.media.AudioManager.RINGER_MODE_VIBRATE, all))
+        assertFalse(soundAllowed(android.media.AudioManager.RINGER_MODE_SILENT, all))
+        assertFalse(soundAllowed(android.media.AudioManager.RINGER_MODE_NORMAL, android.app.NotificationManager.INTERRUPTION_FILTER_PRIORITY))
+        assertFalse(soundAllowed(android.media.AudioManager.RINGER_MODE_NORMAL, android.app.NotificationManager.INTERRUPTION_FILTER_NONE))
+    }
+
     @Test fun waterSnapsToTwentyFiveMillilitres() {
         assertEquals(25, snapWaterAmount(-10f))
         assertEquals(125, snapWaterAmount(137.49f))

@@ -1,10 +1,10 @@
 package id.smartagro.app
 
 import android.content.Context
+import android.app.NotificationManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.SoundPool
-import android.provider.Settings
 import java.util.concurrent.ConcurrentHashMap
 
 object UiSounds {
@@ -21,7 +21,9 @@ object UiSounds {
     private val ready = ConcurrentHashMap.newKeySet<Int>()
     private val pool by lazy {
         SoundPool.Builder().setMaxStreams(3)
-            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+            // Media volume, not the system stream: on many phones (HyperOS) that one follows "touch sounds" and stays low,
+            // so on a real phone the sounds never played. Silent, vibrate and Do Not Disturb still mute them (soundAllowed).
+            .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build())
             .build().apply {
                 setOnLoadCompleteListener { _, id, status -> if (status == 0) ready.add(id) }
@@ -35,11 +37,18 @@ object UiSounds {
 
     @Synchronized fun play(context: Context, cue: Cue) {
         runCatching {
-            val audio = context.getSystemService(AudioManager::class.java) ?: return
-            if (audio.ringerMode != AudioManager.RINGER_MODE_NORMAL) return
-            if (Settings.System.getInt(context.contentResolver, Settings.System.SOUND_EFFECTS_ENABLED, 1) == 0) return
+            if (!Appearance.sounds) return
+            val audio = context.getSystemService(AudioManager::class.java)
+            val filter = context.getSystemService(NotificationManager::class.java)?.currentInterruptionFilter
+            if (!soundAllowed(audio?.ringerMode, filter)) return
             val id = preload(context).getValue(cue.sound)
             if (id in ready) pool.play(id, cue.volume, cue.volume, 1, 0, 1f)
         }
     }
 }
+
+/** Quiet like the phone: silent or vibrate, or Do Not Disturb on, means no interface sounds (media volume decides the rest). */
+internal fun soundAllowed(ringerMode: Int?, interruptionFilter: Int?) =
+    (ringerMode == null || ringerMode == AudioManager.RINGER_MODE_NORMAL) &&
+        (interruptionFilter == null || interruptionFilter == NotificationManager.INTERRUPTION_FILTER_ALL ||
+            interruptionFilter == NotificationManager.INTERRUPTION_FILTER_UNKNOWN)

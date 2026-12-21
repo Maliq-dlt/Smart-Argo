@@ -325,6 +325,10 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                 }
             },
         )
+        ToggleCell("Suara", Appearance.sounds, { on ->
+            Appearance.setSounds(context, on)
+            if (on) UiSounds.play(context, UiSounds.Cue.Confirm)
+        }, subtitle = "Ikut volume media; diam saat HP senyap atau Jangan Ganggu")
         if (BuildConfig.DEBUG) Cell("Uji perayaan", onClick = { previewStreak = true })
         Cell(
             "Pengaturan notifikasi HP",

@@ -118,13 +118,16 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
         if (!ticked && pullProgress(next) == 1f) { ticked = true; tick() }
         if (next == 0f) ticked = false
     }
+    // The box calls these on every fling too, and suspends the fling until they return: a tween from 0 to 0 still
+    // runs its full 300 ms, which froze the list for that long after each swipe. Return at once when already there.
     override suspend fun animateToThreshold() {
+        if (distance.value == 72f) return
         distance.animateTo(72f, tween(if (still) Motion.REDUCED_FADE else 220, easing = Motion.EaseOut))
     }
     override suspend fun animateToHidden() {
         if (ticked && pullProgress(dp) == 1f) refresh()
         ticked = false
-        if (!loading) distance.animateTo(0f, tween(if (still) Motion.REDUCED_FADE else 300, easing = Motion.EaseOut))
+        if (!loading && distance.value != 0f) distance.animateTo(0f, tween(if (still) Motion.REDUCED_FADE else 300, easing = Motion.EaseOut))
     }
 }
 
