@@ -133,7 +133,7 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
                 heat?.let { previous.put("readings", it.first) }
                 cache.save(key, previous.toString(), cache.load(key)?.at ?: java.time.Instant.now())
                 CareWidget.refresh(context)
-                if (news) LiveIslandNotifications.refresh(context, previous)
+                if (news) LiveIslandNotifications.notifyBackgroundChanges(context, previous)
                 if (CareNotifications.enabled(context)) {
                     CareNotifications.notifyChanges(context, overview, kinds, heat?.second)
                     CareNotifications.markChecked(context)
@@ -145,7 +145,7 @@ class CareCheckWorker(context: Context, params: WorkerParameters) : CoroutineWor
             // Offline the last reading keeps ageing, so the status bar must say how old it is.
             if (news) SessionStore(context, config.url).read()?.let { session ->
                 OverviewCache(java.io.File(context.filesDir, "care-cache")).load(config.url + ":" + session.email)
-                    ?.let { LiveIslandNotifications.refresh(context, JSONObject(it.json)) }
+                    ?.let { LiveIslandNotifications.notifyBackgroundChanges(context, JSONObject(it.json)) }
             }
             val transient = error is java.io.IOException || error is ApiFailure && (error.status in setOf(408, 429) || error.status in 500..599)
             return if (transient && runAttemptCount < 3) Result.retry() else Result.failure()

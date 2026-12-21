@@ -130,7 +130,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                         onClick = { model.navigate(Screen.Rewards) })
                 }
             }
-            item(key = "appearance") { AppearanceGroup() }
+            item(key = "appearance") { AppearanceGroup(state) }
             item(key = "about") { AboutGroup() }
             if (BuildConfig.DEBUG) item(key = "debug") {
                 Group {
@@ -201,7 +201,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                     }
                 }
             }
-            item(key = "appearance") { AppearanceGroup() }
+            item(key = "appearance") { AppearanceGroup(state) }
             item(key = "security-group") {
                 SectionTitle("Keamanan")
                 val mfaLabel = state.security?.let { if (it.mfaEnabled) "Verifikasi dua langkah aktif" else "Verifikasi dua langkah mati" }
@@ -257,13 +257,13 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable private fun AppearanceGroup() {
+@Composable private fun AppearanceGroup(state: AppState) {
     SectionTitle("Tampilan")
     Group(footer = "Geser mataharinya untuk mode gelap. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
     val context = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var allowed by remember { mutableStateOf(LiveIslandNotifications.hasPermission(context)) }
+    var previewHint by remember { mutableStateOf<String?>(null) }
     DisposableEffect(context, owner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
@@ -280,16 +280,17 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
     val hyperOs = remember { LiveIslandNotifications.isHyperOs() }
     val footer = if (hyperOs) {
-        "Kabar pot tampil di sekitar kamera HP. Bila belum muncul, izinkan notifikasi Tane di pengaturan HP."
+        "Muncul otomatis di HyperIsland saat ada kabar baru, lalu menutup sendiri. Aktifkan notifikasi mengambang di pengaturan HP bila belum tampil."
     } else {
-        "Kabar pot tampil di bagian atas HP. Ketuk untuk langsung membuka potnya."
+        "Muncul otomatis di island atau bilah atas HP saat ada kabar baru, lalu menutup sendiri tanpa menumpuk."
     }
-    Group(footer = footer) {
+    Group(footer = previewHint ?: footer) {
         ToggleCell(
-            "Kabar pot aktif di bilah atas",
+            "Kabar pot di bilah atas",
             Appearance.island && allowed,
             { on ->
                 Appearance.markIslandPromptAnswered(context, true)
+                previewHint = null
                 if (on && Build.VERSION.SDK_INT >= 33 &&
                     androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
                     android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -302,41 +303,31 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                     Appearance.setIsland(context, on)
                 }
             },
-            subtitle = if (Appearance.island && !allowed) "Izin notifikasi belum aktif" else "Selalu aktif saat memantau kebun",
+            subtitle = if (Appearance.island && !allowed) "Izin notifikasi belum aktif" else "Muncul otomatis saat ada kabar baru",
+        )
+        Cell(
+            "Uji kabar island",
+            subtitle = "Kirim contoh kabar ke island HP selama 10 detik",
+            onClick = {
+                if (!LiveIslandNotifications.hasPermission(context)) {
+                    if (Build.VERSION.SDK_INT >= 33 &&
+                        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+                        android.content.pm.PackageManager.PERMISSION_GRANTED
+                    ) {
+                        askIsland.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+                    } else {
+                        context.startActivity(LiveIslandNotifications.settingsIntent(context))
+                    }
+                } else {
+                    val sent = LiveIslandNotifications.notifyPreview(context, state)
+                    previewHint = if (sent) "Contoh kabar dikirim ke island HP." else "Izin notifikasi belum aktif di pengaturan HP."
+                }
+            },
         )
         Cell(
             "Pengaturan notifikasi HP",
             onClick = { context.startActivity(LiveIslandNotifications.settingsIntent(context)) },
         )
-    }
-    // Inside Tane the island is drawn by the app (ShellIsland.kt): its place and size around the camera stay adjustable.
-    val camera = islandCamera()
-    if (camera != null && Appearance.island) {
-        val aligned = Appearance.alignCamera
-        val offset = Appearance.cameraOffset
-        Group(footer = if (aligned) "Di dalam Tane, ketuk kapsul atau tepat di bawahnya untuk membuka kabar. Atur bila belum pas dengan kamera."
-            else "Di dalam Tane, kapsul tampil di bawah bilah status.") {
-            ToggleCell("Sejajarkan dengan kamera", aligned, { Appearance.setCameraAlignment(context, it, offset) },
-                subtitle = when {
-                    !aligned -> null
-                    offset < 0 -> "${-offset} langkah ke atas"
-                    offset > 0 -> "$offset langkah ke bawah"
-                    else -> "Posisi otomatis"
-                })
-            if (aligned) {
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PlainButton("Naik", { Appearance.setCameraAlignment(context, true, offset - 1) }, enabled = offset > -6)
-                    PlainButton("Atur ulang", { Appearance.setCameraAlignment(context, true, 0); Appearance.setIslandSize(context, 0) },
-                        enabled = offset != 0 || Appearance.islandSize != 0)
-                    PlainButton("Turun", { Appearance.setCameraAlignment(context, true, offset + 1) }, enabled = offset < 6)
-                }
-                val size = Appearance.islandSize
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                    PlainButton("Kecilkan", { Appearance.setIslandSize(context, size - 1) }, enabled = size > -3)
-                    PlainButton("Besarkan", { Appearance.setIslandSize(context, size + 1) }, enabled = size < 3)
-                }
-            }
-        }
     }
 }
 

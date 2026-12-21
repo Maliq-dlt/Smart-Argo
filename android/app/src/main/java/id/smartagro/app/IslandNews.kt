@@ -2,6 +2,8 @@ package id.smartagro.app
 
 import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.floor
 import kotlin.math.roundToInt
@@ -13,6 +15,7 @@ internal enum class IslandKind { Water, Hot, Power, Stale, Wet, Saved, Status }
 internal data class IslandNews(
     val unit: PlantUnit, val attention: Attention, val kind: IslandKind,
     val words: String, val value: String, val spoken: String,
+    val speciesId: Int = 1, val day: Int = 45, val moisture: Double? = null,
 ) {
     val key get() = unit.id to kind
     val announce get() = kind != IslandKind.Status && kind != IslandKind.Saved
@@ -22,14 +25,18 @@ internal data class IslandNews(
     val headline get() = if (kind == IslandKind.Water) "Waktunya siram" else words
 }
 
-private fun islandItem(state: AppState, unit: PlantUnit, cycle: Int?, now: Instant): IslandNews {
+private fun islandItem(state: AppState, unit: PlantUnit, cycle: GardenPlant?, now: Instant): IslandNews {
     val h = health(state, unit, now)
-    val species = cycle?.let { SpeciesCatalog.byCode(it) } ?: SpeciesCatalog.ofCrop(unit.crop)
+    val species = cycle?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(unit.crop)
+    val today = now.atZone(ZoneId.systemDefault()).toLocalDate()
+    val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, today).toInt().coerceAtLeast(0) }
+        ?: (if (state.demo) practiceDay(unit.id) else 30)
     val moisture = h.moisture?.takeIf { it in 0.0..100.0 }
     val word = moistureWord(moisture, if (state.demo && species.curated) referenceFor(species.speciesId) else null)
     val care = potCare(state, unit, h, word, now)
     fun item(kind: IslandKind, words: String, value: String = "–", reading: String = "") =
-        IslandNews(unit, care.attention, kind, words, value, listOf(unit.name, words, reading).filter { it.isNotBlank() }.joinToString(", "))
+        IslandNews(unit, care.attention, kind, words, value, listOf(unit.name, words, reading).filter { it.isNotBlank() }.joinToString(", "),
+            speciesId = species.speciesId, day = day, moisture = moisture)
 
     val ov = state.overviews.find { it.id == unit.id }
     if (ov == null || "device_revoked" in ov.alerts)
@@ -87,7 +94,7 @@ internal fun wateringHeld(state: AppState, now: Instant): Set<Pair<String, Islan
 internal fun islandItems(state: AppState, now: Instant): List<IslandNews> {
     val cycles = state.garden?.plants.orEmpty().filter { it.endedOn == null }
     val items = state.units.map { unit ->
-        islandItem(state, unit, cycles.firstOrNull { it.unitId == unit.id }?.species, now)
+        islandItem(state, unit, cycles.firstOrNull { it.unitId == unit.id }, now)
     }
     val alerts = items.filter { it.announce }.sortedBy { it.kind.ordinal }
     val first = items.firstOrNull { it.unit.id == state.islandUnitId } ?: alerts.firstOrNull()

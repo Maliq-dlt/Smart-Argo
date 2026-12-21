@@ -193,25 +193,18 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     Box(modifier.fillMaxWidth()) {
         // No glass while nothing is under the bar: a transparent layer would still blur every frame.
         if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.edgeGlass(haze, p, 24.dp))
-        val island = LocalIslandVisible.current
-        val safe = if (island) Modifier.padding(top = islandSafeTop()) else Modifier.statusBarsPadding()
-        Box(Modifier.fillMaxWidth().then(safe).heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
-            // Keep the inline title below the capsule, including when the large title scrolls away.
+        Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
             if (progress > .01f) {
-                val titleSpace = if (island) Modifier.padding(horizontal = 100.dp).padding(top = IslandLabelTop)
-                    else Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp)
+                val titleSpace = Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp)
                 Text(title, titleSpace.graphicsLayer { alpha = progress },
-                    style = if (island) T.headline.copy(fontSize = capped(15), lineHeight = capped(20))
-                        else T.headline.copy(fontSize = capped(17)),
+                    style = T.headline.copy(fontSize = capped(17)),
                     color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                // A long back label must never extend underneath the island's touch target.
-                val side = if (island) Modifier.weight(1f) else Modifier
-                Box(side) { if (back != null && onBack != null) BackButton(back, onBack, floating) }
-                Spacer(if (island) Modifier.width(IslandWidth + 4.dp) else Modifier.weight(1f))
+                Box { if (back != null && onBack != null) BackButton(back, onBack, floating) }
+                Spacer(Modifier.weight(1f))
                 CompositionLocalProvider(LocalBarGlass provides floating) {
-                    Row(side, horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
+                    Row(horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically, content = actions)
                 }
             }
         }
@@ -275,7 +268,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     } }
     val titleIn = ((scroll - .48f) / .52f).coerceIn(0f, 1f)
     val glassIn = (scroll * 2f).coerceAtMost(1f)
-    val top = if (LocalIslandVisible.current) islandSafeTop() else WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The list is also what the bar's glass buttons bend (Android 13+), as on iOS 26 where bar buttons are glass.
     val under = rememberShellBackdrop(p.canvas)
     Box(modifier.fillMaxSize().background(p.canvas)) {

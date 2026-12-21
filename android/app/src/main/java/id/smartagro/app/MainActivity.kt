@@ -80,6 +80,7 @@ internal fun number(value: Double?) = value?.let { String.format(Locale.forLangu
 class MainActivity : ComponentActivity() {
     private val model: AgroViewModel by viewModels()
     private var incomingCareUnit by mutableStateOf<String?>(null)
+    private var incomingWaterUnit by mutableStateOf<String?>(null)
     private var incomingSerial by mutableStateOf<String?>(null)
     private var incomingLinkVersion by mutableIntStateOf(0)
     private var handoff by mutableStateOf<LaunchHandoff?>(null)
@@ -90,6 +91,8 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         incomingCareUnit = careLinkUnit(intent)
+        incomingWaterUnit = waterLinkUnit(intent)
+        if (incomingWaterUnit != null) LiveIslandNotifications.cancel(this)
         incomingSerial = productLinkSerial(intent.dataString)
         incomingLinkVersion++
     }
@@ -103,6 +106,8 @@ class MainActivity : ComponentActivity() {
             legacyCodes.delete()
         }
         incomingCareUnit = if (savedInstanceState == null) careLinkUnit(intent) else savedInstanceState.getString("care-unit")
+        incomingWaterUnit = if (savedInstanceState == null) waterLinkUnit(intent) else savedInstanceState.getString("water-unit")
+        if (incomingWaterUnit != null) LiveIslandNotifications.cancel(this)
         incomingSerial = savedInstanceState?.getString("product-link-serial") ?: productLinkSerial(intent.dataString)
         enableEdgeToEdge()
         // Snapshot what theme Android's system splash actually painted BEFORE syncing UiModeManager, so even on a
@@ -141,13 +146,22 @@ class MainActivity : ComponentActivity() {
         // Held through sign-in (and rotation) until handled, then dropped so a later rotation does not reopen Produk.
         setContent {
             val target = incomingCareUnit
-            if (target != null) {
+            val waterTarget = incomingWaterUnit
+            if (target != null || waterTarget != null) {
                 // Wait for cold start or a return refresh to finish. Never carry an old tap across sign-in.
                 val pending = model.restoringSession || model.state.busy
-                LaunchedEffect(target, pending, incomingLinkVersion) {
+                LaunchedEffect(target, waterTarget, pending, incomingLinkVersion) {
                     if (!pending) {
+                        val openId = waterTarget ?: target
+                        val shouldWater = waterTarget != null
                         incomingCareUnit = null
-                        if (incomingSerial == null && model.signedIn) careDestination(model.state, target)?.let(model::openUnit)
+                        incomingWaterUnit = null
+                        if (incomingSerial == null && model.signedIn && openId != null) {
+                            careDestination(model.state, openId)?.let { unit ->
+                                model.openUnit(unit)
+                                if (shouldWater) model.recordCareWithUndo(unit.id, "watering", null)
+                            }
+                        }
                     }
                 }
             }
@@ -164,6 +178,7 @@ class MainActivity : ComponentActivity() {
     }
     override fun onSaveInstanceState(outState: Bundle) {
         incomingCareUnit?.let { outState.putString("care-unit", it) }
+        incomingWaterUnit?.let { outState.putString("water-unit", it) }
         incomingSerial?.let { outState.putString("product-link-serial", it) }
         super.onSaveInstanceState(outState)
     }
@@ -321,7 +336,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             LocalMascotSubject provides mascotSubject,
             LocalNagiInterest provides nagiInterest,
             LocalRippleConfiguration provides null,
-            LocalIslandVisible provides (showTabs && Appearance.island && state.units.isNotEmpty()),
+            LocalIslandVisible provides false,
             LocalShellHaze provides shellHaze,
             LocalShellBackdrop provides shellBackdrop,
             LocalStatusOverMedia provides overMedia,
@@ -461,9 +476,8 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     )
                     }
                     }
-                    // The island around the front camera (ShellIsland.kt): above the screens and the tab bar, under sheets. It
-                    // carries the arrival ripple; the system notification (Island.kt) keeps the news outside Tane.
-                    if (showTabs) ShellIsland(state, taps) { model.openUnit(it) }
+                    // 100 % native event-driven OS Island (Android 16 Live Updates / HyperOS HyperIsland / Now Bar / Live Alerts).
+                    // Zero fake in-app camera pill overlay; only pops when a fresh care event arrives, then auto-dismisses.
                     val liveActive = showTabs && state.units.isNotEmpty()
                     LiveIslandBridge(state, active = liveActive)
                     var promptDismissed by rememberSaveable { mutableStateOf(false) }

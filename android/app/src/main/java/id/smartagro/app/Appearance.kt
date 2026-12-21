@@ -82,8 +82,7 @@ object Appearance {
     internal var capture: (suspend () -> ImageBitmap)? = null
     private fun prefs(context: Context) = context.getSharedPreferences("appearance", Context.MODE_PRIVATE)
 
-    /** Akun › Tampilan › "Kabar pot aktif di bilah atas": the island inside Tane (ShellIsland.kt) and, outside it, the
-     * ongoing notification / HyperIsland, on or off together. */
+    /** Akun › Tampilan › "Kabar pot di bilah atas": native OS event-driven Island (HyperIsland / Live Updates). */
     var island by mutableStateOf(true)
         private set
 
@@ -91,26 +90,6 @@ object Appearance {
         island = on
         prefs(context).edit().putBoolean("island", on).apply()
         if (!on) LiveIslandNotifications.cancel(context)
-    }
-
-    var alignCamera by mutableStateOf(true)
-        private set
-    var cameraOffset by mutableIntStateOf(0)
-        private set
-
-    fun setCameraAlignment(context: Context, align: Boolean, offset: Int) {
-        alignCamera = align
-        cameraOffset = offset.coerceIn(-6, 6)
-        prefs(context).edit().putBoolean("alignCamera", align).putInt("cameraOffset", cameraOffset).apply()
-    }
-
-    /** The capsule's own size around the camera, in 2 dp steps of height (−3…3), as island apps let you tune it. */
-    var islandSize by mutableIntStateOf(0)
-        private set
-
-    fun setIslandSize(context: Context, step: Int) {
-        islandSize = step.coerceIn(-3, 3)
-        prefs(context).edit().putInt("islandSize", islandSize).apply()
     }
 
     /** Whether the first-entry notification confirmation sheet has already been answered. */
@@ -123,9 +102,6 @@ object Appearance {
     }
 
     fun load(context: Context) {
-        islandSize = prefs(context).getInt("islandSize", 0).coerceIn(-3, 3)
-        alignCamera = prefs(context).getBoolean("alignCamera", true)
-        cameraOffset = prefs(context).getInt("cameraOffset", 0).coerceIn(-6, 6)
         island = prefs(context).getBoolean("island", true)
         islandPromptAnswered = prefs(context).getBoolean("islandPromptAnswered", false)
         choice = prefs(context).getInt("choice", 0).coerceIn(0, 2)
