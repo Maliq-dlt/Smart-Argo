@@ -5,8 +5,25 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 
 class TodayTest {
-    private data class Pot(val id: String, val attention: Attention)
-    private fun focus(vararg pots: Pot, last: String? = null) = pickFocus(pots.toList(), { it.attention }, last) { it.id }
+    private data class Pot(val id: String, val attention: Attention, val margin: Double = 0.0, val check: String? = null, val wet: Boolean = false)
+    private fun focus(vararg pots: Pot, last: String? = null) =
+        pickFocus(pots.toList(), { PotCare(it.attention, it.wet, it.check, it.margin) }, last) { it.id }
+
+    @Test fun theDriestPotLeadsAndADoubtfulReadingWaitsBehindIt() {
+        val damp = Pot("a", Attention.NeedsWater, margin = -8.0)
+        val driest = Pot("b", Attention.NeedsWater, margin = -20.0)
+        val doubtful = Pot("c", Attention.NeedsWater, margin = -30.0, check = "Periksa posisi sensor")
+        assertEquals("b", focus(damp, doubtful, driest)?.id)
+        assertEquals("c", focus(Pot("w", Attention.Fine, wet = true), doubtful)?.id)
+        // Too wet is a need too: it comes before a pot that is merely silent, and before the pot opened last.
+        assertEquals("w", focus(Pot("s", Attention.Stale), Pot("f", Attention.Fine), Pot("w", Attention.Fine, wet = true), last = "f")?.id)
+    }
+
+    @Test fun aPotToCheckIsNeverToldToWater() {
+        assertEquals("Perlu dicek", statusWords(Attention.NeedsWater, check = "Cek aliran air dulu"))
+        val line = statusSentence(Attention.NeedsWater, false, false, null, "Cek aliran air dulu")
+        assertEquals("Tanah terbaca kering. Cek aliran air dulu.", line)
+    }
 
     @Test fun focusGoesToThePotThatNeedsTheMostCare() {
         assertEquals("b", focus(Pot("a", Attention.Stale), Pot("b", Attention.NeedsWater), Pot("c", Attention.Learning))?.id)

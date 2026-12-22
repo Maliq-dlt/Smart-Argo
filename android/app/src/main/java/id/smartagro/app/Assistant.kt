@@ -79,6 +79,8 @@ internal data class PotFacts(
     val moisture: Double?, val word: Word?, val temperature: Double?, val hot: Boolean, val ph: Double?, val phWord: Word?,
     /** Share of the shown range the moisture sat within its reference, and that range in words ("24 jam", "7 hari"). */
     val okShare: Float?, val range: String?,
+    /** What to check before watering, when the rule doubts the reading. */
+    val check: String? = null,
 ) {
     val reading get() = moisture != null || temperature != null || ph != null
 }
@@ -96,7 +98,7 @@ internal fun potFacts(state: AppState, unit: PlantUnit, now: Instant): PotFacts 
         zoneSplit(state.history, Sensor.Moisture, ref, window).takeIf { it.total > 0 }?.let { it.share(it.ok) } else null
     return PotFacts(unit.name, species.name, species.speciesId, day, day?.let { phaseAt(species.phases, it) },
         h.moisture, moistureWord(h.moisture, ref), h.temperature, ref != null && h.temperature != null && h.temperature >= ref.hotC,
-        h.ph, phWord(h.ph, ref), share, state.historyRange.label)
+        h.ph, phWord(h.ph, ref), share, state.historyRange.label, checkFirst(state, unit.id))
 }
 
 private fun pct(v: Double) = "${v.roundToInt()}%"
@@ -107,6 +109,7 @@ internal fun summaryLine(f: PotFacts): String {
     return when {
         !f.reading -> "Aku belum dapat kabar dari ${f.name}. Periksa daya dan Wi-Fi alatnya, ya."
         m == null -> "Sensor lembap ${f.name} belum siap. Suhu dan pH tetap kupantau."
+        f.word?.tone == Tone.Dry && f.check != null -> "Tanah ${f.name} terbaca kering, ${pct(m)}. ${f.check}, ya."
         f.word?.text == "Kering" -> "Tanah ${f.name} kering, ${pct(m)}. Siram hari ini, ya."
         f.word?.tone == Tone.Dry -> "Tanah ${f.name} mulai kering, ${pct(m)}. Siram nanti sore."
         f.word?.tone == Tone.Wet -> "Tanah ${f.name} masih basah, ${pct(m)}. Tunda siram dulu."
@@ -206,7 +209,8 @@ private fun phaseAnswer(f: PotFacts): String {
  */
 @Composable internal fun TalkingMascot(model: AgroViewModel, unitId: String?, who: Speaker, facts: () -> PotFacts?, modifier: Modifier = Modifier, face: Face = Face.Neutral,
                                      look: Float? = null, lookY: Float? = null, draggable: Boolean = true, greeting: String? = null,
-                                     dismissBubble: Int = 0, onActivity: (() -> Unit)? = null, onTalkingChange: ((Boolean) -> Unit)? = null) {
+                                     dismissBubble: Int = 0, onActivity: (() -> Unit)? = null, onTalkingChange: ((Boolean) -> Unit)? = null,
+                                     reaction: GardenReaction? = null) {
     val owner = model.state.email
     var said by remember(owner, unitId) { mutableStateOf<String?>(null) }
     var turn by remember { mutableIntStateOf(0) }
@@ -220,7 +224,12 @@ private fun phaseAnswer(f: PotFacts): String {
     // A first hello that says what he can do: skipped if the owner already dragged or tapped him before it fires.
     if (greeting != null) LaunchedEffect(greeting) { delay(1400); if (said == null && !asking && !dismissed) said = greeting }
     Box(modifier) {
-        when (who) {
+        if (reaction != null) {
+            ReactionMascot(reaction, who == Speaker.Ritsu, Modifier.fillMaxWidth(), face, look, lookY, ask) {
+                onActivity?.invoke()
+                said = it
+            }
+        } else when (who) {
             Speaker.Nagi -> Nagi(Modifier.fillMaxWidth(), face, look, interactive = true, onTap = speak, onDoubleTap = ask, draggable = draggable, lookY = lookY)
             Speaker.Ritsu -> Ritsu(Modifier.fillMaxWidth(), face, interactive = true, onTap = speak, onDoubleTap = ask, look = look, lookY = lookY)
         }
@@ -229,6 +238,52 @@ private fun phaseAnswer(f: PotFacts): String {
     if (asking) key(owner, unitId) { AskSheet(who, facts(), unitId, model.state.demo, onDismiss = { asking = false }) { topic ->
         model.askMascot(owner, requireNotNull(unitId), topic)
     } }
+}
+
+@Composable internal fun ReactionMascot(reaction: GardenReaction, water: Boolean, modifier: Modifier,
+    face: Face = Face.Neutral, look: Float? = null, lookY: Float? = null, ask: (() -> Unit)? = null,
+    say: ((String) -> Unit)? = null) {
+    val still = LocalReducedMotion.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val p = palette
+    var taps by remember { mutableIntStateOf(0) }
+    var active by remember { mutableStateOf<GardenReaction?>(null) }
+    val halo = remember { Animatable(1f) }
+    val tone = when (active?.face) {
+        Face.Worried -> p.dryInk
+        Face.Surprised -> p.water
+        else -> p.tint
+    }
+    LaunchedEffect(taps) {
+        if (taps == 0) return@LaunchedEffect
+        halo.snapTo(0f)
+        halo.animateTo(1f, tween(if (still) Motion.REDUCED_FADE else 400, easing = LinearEasing))
+        delay(1800)
+        active = null
+    }
+    val tap: () -> Unit = {
+        active = reaction
+        taps++
+        UiSounds.play(context, when (reaction.face) {
+            Face.Happy -> UiSounds.Cue.Happy
+            Face.Worried, Face.Surprised -> UiSounds.Cue.Worried
+            else -> UiSounds.Cue.Open
+        })
+        say?.invoke(reaction.line)
+    }
+    Box(modifier.drawBehind {
+        val t = halo.value
+        if (t < 1f) drawCircle(tone, size.maxDimension * (if (still) .65f else .5f + .3f * Motion.EaseOut.transform(t)),
+            alpha = .14f * (1f - t))
+    }) {
+        val body = Modifier.fillMaxWidth().graphicsLayer {
+            if (!still) rotationZ = -5f * kotlin.math.sin(halo.value * kotlin.math.PI).toFloat()
+        }
+        val shown = active?.face ?: face
+        if (water) Ritsu(body, shown, interactive = true, onTap = tap, onDoubleTap = ask, cheerOnTap = false, look = look, lookY = lookY)
+        else Nagi(body, shown, look, interactive = true, onTap = tap, onDoubleTap = ask, cheerOnTap = false, draggable = false, lookY = lookY)
+        if (say == null) SpeechBubble(active?.line) { active = null }
+    }
 }
 
 /** Above the anchor when there is room, else below it, always inside the window; reports where the tail should point. */
@@ -266,13 +321,15 @@ private class BubblePlacement(private val gap: Int, private val margin: Int, pri
             exit = fadeOut(tween(150)) + scaleOut(tween(150), targetScale = .96f)) {
             val letters = remember(shown) { Animatable(if (still) shown.length.toFloat() else 0f) }
             LaunchedEffect(shown) { letters.animateTo(shown.length.toFloat(), tween((shown.length * 22).coerceAtMost(1800), easing = LinearEasing)) }
+            val path = remember { Path() }
             val tailSize = with(density) { 8.dp.toPx() }
             val shape = RoundedCornerShape(18.dp)
             Box(Modifier.padding(vertical = 8.dp).widthIn(max = 264.dp)
                 .drawBehind {
                     // The tail, pointing at the mascot from the bubble's near edge.
                     val x = tail.floatValue.coerceIn(tailSize * 2, size.width - tailSize * 2)
-                    val path = Path().apply {
+                    path.apply {
+                        rewind()
                         if (below.value) { moveTo(x - tailSize, 0f); lineTo(x, -tailSize); lineTo(x + tailSize, 0f) }
                         else { moveTo(x - tailSize, size.height); lineTo(x, size.height + tailSize); lineTo(x + tailSize, size.height) }
                         close()

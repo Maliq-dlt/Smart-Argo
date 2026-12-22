@@ -71,7 +71,7 @@ internal val LightPalette = Palette(false,
     tint = Color(0xFF2F5A3C), onTint = Color(0xFFF6F7F2), soft = Color(0xFFE3E8D8), onSoft = Color(0xFF1C2F12),
     warn = Color(0xFFB84A33), water = Color(0xFF2E6E84), sun = Color(0xFFB8860B),
     bar = Color(0xB8F4F8EF), barEdge = Color(0x66FFFFFF), shadow = Color(0x2E18211B),
-    dryInk = Color(0xFF8A5A12), okInk = Color(0xFF5E4631), wetInk = Color(0xFF2E6E84), band = Color(0x212F5A3C), onTint2 = Color(0xD6F6F7F2),
+    dryInk = Color(0xFF8A5A12), okInk = Color(0xFF3F6B45), wetInk = Color(0xFF2E6E84), band = Color(0x212F5A3C), onTint2 = Color(0xD6F6F7F2),
     pot = Color(0xFFC4866A), potRim = Color(0xFFA86C52), soilDry = Color(0xFFDBC69E), soilWet = Color(0xFF4E3B2C),
     leaf = Color(0xFF4D7A3E), leaf2 = Color(0xFF6E9A52), fruit = Color(0xFFC2412F))
 internal val DarkPalette = Palette(true,
@@ -81,7 +81,7 @@ internal val DarkPalette = Palette(true,
     tint = Color(0xFFC4DE9F), onTint = Color(0xFF151913), soft = Color(0xFF294936), onSoft = Color(0xFFDDE3D4),
     warn = Color(0xFFD8907A), water = Color(0xFF8FB3C0), sun = Color(0xFFD6BC82),
     bar = Color(0xB8193229), barEdge = Color(0x1AFFFFFF), shadow = Color(0x73000000),
-    dryInk = Color(0xFFD6B07A), okInk = Color(0xFFC9A086), wetInk = Color(0xFF8FB3C0), band = Color(0x24C4DE9F), onTint2 = Color(0xD1151913),
+    dryInk = Color(0xFFD6B07A), okInk = Color(0xFFA9C79C), wetInk = Color(0xFF8FB3C0), band = Color(0x24C4DE9F), onTint2 = Color(0xD1151913),
     pot = Color(0xFF94695A), potRim = Color(0xFF775448), soilDry = Color(0xFFA0907A), soilWet = Color(0xFF382D25),
     leaf = Color(0xFF8FA582), leaf2 = Color(0xFFA9BC9C), fruit = Color(0xFFD27462))
 
@@ -121,7 +121,6 @@ object Springs {
 /** Haptics that mirror iOS feedback: a tick for selection, confirm/reject for outcomes. Silent when the system turns them off. */
 class Haptics(private val view: View) {
     fun tick() { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
-    fun press() { view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
     fun success() { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY) }
     fun reject() { view.performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.REJECT else HapticFeedbackConstants.LONG_PRESS) }
 }

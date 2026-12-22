@@ -72,6 +72,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The pot Hari ini puts first, reported by that screen so Nagi talks about the pot the owner is looking at. */
+internal val LocalGardenReaction = staticCompositionLocalOf<MutableState<GardenReaction?>?> { null }
 internal val LocalMascotSubject = staticCompositionLocalOf<MutableState<String?>?> { null }
 
 /**
@@ -141,7 +142,7 @@ internal const val NAGI_HOME_LOOK_MS = 450L
 /** Whether a saved place ([FloatingNagi]'s `left`, x and y as shares of the room) is on the bar; null is his perch. */
 internal fun onBarNow(left: FloatArray?) = left?.let { it[1] > .999f } ?: true
 /** How long Nagi sits in full view when he has something to show, before he slips behind the bar (38f). */
-internal const val NAGI_SEEN_MS = 5_000L
+internal const val NAGI_SEEN_MS = 2_000L
 private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk dua kali untuk bertanya. Geser aku ke mana saja."
 
 /**
@@ -361,6 +362,7 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 }
             val activeGaze = homeGaze ?: interestGaze ?: stillGaze
             TalkingMascot(model, unit?.id, Speaker.Nagi, { unit?.let { potFacts(state, it, now) } }, carry,
+                reaction = LocalGardenReaction.current?.value.takeIf { state.screen == Screen.Products },
                 face = if (held || watered) Face.Happy else mood,
                 look = when { held -> (lean / 14f).coerceIn(-1f, 1f); walkDir != 0f -> walkDir * .9f; activeGaze != null -> activeGaze.x; else -> glance },
                 lookY = if (held || walkDir != 0f) null else activeGaze?.y,

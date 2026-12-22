@@ -69,7 +69,7 @@ internal class PeekState {
 }
 
 internal class PeekHost(val peek: PeekState, val state: AppState, val model: AgroViewModel) {
-    fun actions(pot: Pot) = potActions(pot.attention == Attention.NeedsWater, pot.awaitingReading, state.islandUnitId == pot.unitId)
+    fun actions(pot: Pot) = potActions(pot.attention == Attention.NeedsWater && pot.care.check == null, pot.awaitingReading, state.islandUnitId == pot.unitId)
     fun enabled(action: PotAction) = when (action) {
         PotAction.Water -> !state.busy && state.pendingCare == null
         PotAction.Open -> true
@@ -104,7 +104,7 @@ internal val LocalPeek = compositionLocalOf<PeekHost> { error("Outside home") }
             peek.restored = false
             peek.anchor = bounds.value
             peek.source = pot
-            haptics.success()
+            haptics.tick()
             UiSounds.play(context, UiSounds.Cue.Open)
         }
     }

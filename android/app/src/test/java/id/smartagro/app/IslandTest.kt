@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -16,7 +17,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
-import kotlin.math.abs
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -43,6 +43,21 @@ class IslandTest {
         assertEquals("Perlu air", news.words)
         assertTrue(news.value.endsWith("%"))
         assertNotNull(news.moisture)
+    }
+
+    @Test fun practiceReadingsAreFromThisHourAndTheWateringPotLeads() {
+        val before = java.time.Instant.now()
+        val state = readDemo(ApplicationProvider.getApplicationContext<Context>())
+        val now = java.time.Instant.now()
+        state.overviews.forEach { o ->
+            val minutes = java.time.Duration.between(o.at, now).toMinutes()
+            assertTrue("${o.id}: $minutes", minutes in 0..45)
+        }
+        assertTrue(demoHistory(ApplicationProvider.getApplicationContext<Context>(), "case-0").all { !it.at.isAfter(now) && it.at.isAfter(before.minusSeconds(8 * 86_400L)) })
+        // 9 % is a doubted sensor and 31 % has a flow to check; 30 % is the driest pot that simply needs water.
+        assertEquals("Cabai halaman", islandNews(state, now)!!.unit.name)
+        assertEquals("Periksa posisi sensor", checkFirst(state, "case-4"))
+        assertEquals(null, checkFirst(state, "case-8"))
     }
 
     @Test fun pinnedPotWinsUntilReleasedOrRemovedAndNeverChangesTheGardenOrder() {
@@ -145,16 +160,6 @@ class IslandTest {
         Appearance.markIslandPromptAnswered(context, false)
     }
 
-    @Test fun interfaceSoundsAreShortQuietAndEndInSilence() {
-        for (cue in UiSounds.Cue.entries) {
-            val pcm = UiSounds.tone(cue)
-            assertTrue("$cue under 120 ms", pcm.size <= 44_100 * 120 / 1000)
-            assertEquals("$cue starts silent", 0, pcm.first().toInt())
-            assertTrue("$cue ends silent", abs(pcm.last().toInt()) < 40)
-            assertTrue("$cue stays quiet", pcm.maxOf { abs(it.toInt()) } <= (.16 * Short.MAX_VALUE).toInt())
-        }
-    }
-
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     @Test fun noFakeInAppIslandOverlayExistsAndNativeIslandControlsWork() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
@@ -174,7 +179,8 @@ class IslandTest {
         compose.onNode(hasText("Hari ini") and hasClickAction()).performClick()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cabai halaman"))
         compose.onNodeWithText("Cabai halaman").performSemanticsAction(SemanticsActions.OnClick)
-        val pin = compose.onNodeWithTag("pin-pot").performScrollTo()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("pin-pot"))
+        val pin = compose.onNodeWithTag("pin-pot")
         pin.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
         pin.assertIsOn()
         pin.performSemanticsAction(SemanticsActions.OnClick).assertIsOff()

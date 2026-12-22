@@ -8,7 +8,6 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.lazy.LazyListState
@@ -21,6 +20,7 @@ import androidx.compose.ui.input.pointer.util.VelocityTracker
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -112,22 +112,6 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
             spring.snapTo(start)
             direct = Float.NaN
             spring.animateTo(0f, Motion.screen(), initialVelocity = velocity.coerceIn(-start * 16f, 1400f))
-        }
-    }
-    PredictiveBackHandler(enabled = home && enabled) { events ->
-        var start = Float.NaN
-        try {
-            events.collect { event ->
-                if (start.isNaN()) {
-                    catchPage(Offset(event.touchX, event.touchY))
-                    start = position()
-                }
-                direct = start + (220f - start) * event.progress
-            }
-            finish(true)
-        } catch (cancelled: CancellationException) {
-            finish(false)
-            throw cancelled
         }
     }
     return Modifier.onSizeChanged { width = it.width; height = it.height }
@@ -224,24 +208,36 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
     val ref = view.ref
     val today = view.today
     var shownDay by rememberSaveable(unit.id, today) { mutableIntStateOf(today ?: 0) }
-    LaunchedEffect(unit.id, state.demo, state.email) {
+    LaunchedEffect(unit.id, state.demo, state.email, state.screen) {
+        if (state.screen != Screen.Dashboard) return@LaunchedEffect
         if (!state.demo && state.email.isNotBlank() && (!state.careLoaded || state.careUnitId != unit.id)) model.loadCareJournal(unit.id)
         if (!state.demo && state.email.isNotBlank()) model.loadCareDetails(unit.id)
     }
     // Live: the chart and Sorotan read this pot's readings, loaded once per pot and range (as Aktivitas does on open).
-    LaunchedEffect(unit.id, state.historyRange) { if (!state.demo && state.email.isNotBlank() && !state.historyLoaded) model.loadHistory() }
+    LaunchedEffect(unit.id, state.historyRange, state.screen) { if (state.screen == Screen.Dashboard && !state.demo && state.email.isNotBlank() && !state.historyLoaded) model.loadHistory() }
     val weather = view.weather
     val condition = view.condition
     val outdoor = view.outdoor
     val sky = view.sky
     val moistureAt = h.samples[Sensor.Moisture]?.at
     val word = moistureWord(h.moisture, ref)
+    val latest = h.samples[Sensor.Moisture]?.takeIf { h.moisture != null }
+    val day = remember(unit.id, state.history, latest) { SoilDay(state.history, latest) }
+    val moment = rememberSoilTime(unit.id, day, h.moisture)
+    val endMinute = remember(day) { (day.end ?: now).atZone(ZoneId.systemDefault()).toLocalTime().toSecondOfDay() / 60 }
+    val dayMinute = { Math.floorMod(endMinute - moment.back.toInt(), 1440) }
+    // The first hour back turns the present weather into the sky of that hour; the light on the plant changes by its phase.
+    val away = { (moment.back / 60f).coerceIn(0f, 1f) }
+    val pastHour by remember(moment, endMinute) { derivedStateOf { if (moment.back < 30f) null else Math.floorMod(endMinute - moment.back.toInt(), 1440) / 60 } }
 
     val list = key(unit.id) { rememberLazyListState() }
     val density = LocalDensity.current
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val large = largeText()
     val windowHeight = androidx.compose.ui.platform.LocalWindowInfo.current.containerSize.height
-    val stage = with(density) { (windowHeight.toDp() * .35f).coerceIn(210.dp, 318.dp) }
+    // Three navigation buttons take more room than the gesture bar; the stage gives it back, so the main button stays clear.
+    val navExtra = (WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() - 24.dp).coerceAtLeast(0.dp)
+    val stage = with(density) { (windowHeight.toDp() * (if (large) .35f else .40f) - navExtra).coerceIn(210.dp, 400.dp) }
     val covered by remember(density, top, stage, list) {
         derivedStateOf { list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > with(density) { (stage - 26.dp - 52.dp - top).toPx() } }
     }
@@ -296,6 +292,12 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     alpha = if (i == 0) 1f else (if (other) -pager.f else pager.f).coerceIn(0f, 1f)
                 })
             }
+            val travelling by remember(moment) { derivedStateOf { moment.back > 0f } }
+            if (travelling) {
+                if (outdoor) HourSky(dayMinute, Modifier.matchParentSize().graphicsLayer { alpha = away() * (1f - abs(pager.f)) })
+                // Indoors there is no sky to show, only the dark coming in.
+                else Box(Modifier.matchParentSize().graphicsLayer { alpha = away() * .5f * (1f - plotSky(dayMinute()).daylight) }.background(Sky.Night.top))
+            }
             for (i in pots.indices) key("plant", pots[i].id) {
                 val pot = pots[i]
                 val scene = views[i]
@@ -324,9 +326,14 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                         alpha = ((1f - distance) / .3f).coerceIn(0f, 1f)
                     }
                 }
-                if (plant != null) PlantStage(plant, layer.padding(top = top + 30.dp, bottom = 26.dp), sway,
-                    dryness = scene.ref?.let { r -> data.moisture?.let { m -> ((r.low + 10 - m) / 20).toFloat().coerceIn(0f, 1f) } } ?: 0f,
-                    breeze = !covered, light = scene.sky.light)
+                val fraction = if (i == 0) ({ moment.level.value }) else ({ ((data.moisture ?: 0.0) / 100).toFloat().coerceIn(0f, 1f) })
+                val low = scene.ref?.low
+                if (plant != null) OpenPot(plant, layer.padding(top = top, bottom = 26.dp), sway, breeze = !covered,
+                    light = if (i != 0) scene.sky.light else pastHour?.let { skyFor(if (it == 19) 20 else it, "cerah", outdoor).light } ?: scene.sky.light,
+                    // Thirsty leaves hang a little, and lift again at the hours the soil was wet.
+                    wilt = { if (still || low == null || data.moisture == null) 0f else ((low + 10 - fraction() * 100) / 20).toFloat().coerceIn(0f, 1f) * .3f },
+                    night = { if (i != 0) (if (scene.sky == Sky.Night) 1f else 0f)
+                        else away().let { a -> (if (scene.sky == Sky.Night) 1f - a else 0f) + a * (1f - plotSky(dayMinute()).daylight) } }, fraction = fraction)
                 else PlantScene(layer.padding(top = top + 44.dp, bottom = 34.dp), onion = scene.species.speciesId == 2,
                     speciesId = scene.species.speciesId, moisture = data.moisture, cutaway = true, day = day, arrival = data.samples[Sensor.Moisture]?.at)
             }
@@ -347,9 +354,10 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                         contentAlignment = Alignment.Center) { PotPosition(pager) }
                     if (condition != null && outdoor) {
                         var expanded by remember(unit.id) { mutableStateOf(false) }
-                        Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 6.dp)) {
+                        // The weather is known for now only, so its capsule leaves as the hour moves back.
+                        Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 6.dp).graphicsLayer { alpha = 1f - away() }) {
                             TanePopup("Cuaca luar", expanded, { expanded = false }, Opening.Unfold, trigger = {
-                                Box(Modifier.heightIn(min = 48.dp).clickable(role = Role.Button, onClickLabel = "Lihat cuaca") {
+                                Box(Modifier.heightIn(min = 48.dp).clickable(!moment.past, role = Role.Button, onClickLabel = "Lihat cuaca") {
                                     expanded = true
                                 }, contentAlignment = Alignment.Center) {
                                     WeatherPill(condition, weather?.tempC, sky == Sky.Night)
@@ -377,7 +385,9 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                 val care = state.carePlants.firstOrNull { it.unitId == unit.id }?.let { careState(it, now) }
                 val attention = attentionOf(care, word, h.sensorStatuses[Sensor.Moisture] == SensorStatus.Ready)
                 val sentence = if (attention == Attention.NeedsWater && awaitingReading) "Tunggu bacaan berikutnya."
-                    else statusSentence(attention, care == "above" || word?.tone == Tone.Wet, false, moistureAt?.let { time(it) })
+                    else statusSentence(attention, care == "above" || word?.tone == Tone.Wet, false, moistureAt?.let { time(it) }, checkFirst(state, unit.id))
+                val then = if (moment.past) day.at(moment.minutes.toFloat()) else h.moisture?.toFloat()
+                val words = if (moment.past) pastSentence(then, ref, day.watered(moment.minutes.toFloat())) else sentence
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)).background(p.canvas)
                     .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 8.dp)) {
                     // At very large text the name takes the whole width (one size smaller) and the capsule goes under it.
@@ -390,14 +400,21 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     }
                     Text(listOfNotNull(unit.crop, today?.let { "Hari ke-$it" }).joinToString(" · "), Modifier.padding(top = 2.dp),
                         style = T.subhead, color = p.secondary)
-                    RollingPercent(h.moisture, Modifier.padding(top = 14.dp))
-                    MoistureRuler(h.moisture, ref, Modifier.padding(top = 8.dp))
-                    Text(sentence, Modifier.padding(top = 6.dp), style = T.body, color = p.ink)
+                    val hour = day.end?.takeIf { moment.past }?.let { hourLabel(it.minusSeconds(moment.minutes * 60L), it) }
+                    if (large) {
+                        RollingPercent(then?.toDouble(), Modifier.padding(top = 14.dp), roll = !moment.moving)
+                        Text(hour ?: "Sekarang", style = T.title3, color = p.secondary)
+                    } else Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.Bottom) {
+                        RollingPercent(then?.toDouble(), Modifier.weight(1f), roll = !moment.moving)
+                        if (hour != null) Text(hour, Modifier.padding(bottom = 9.dp), style = T.title3.copy(fontFeatureSettings = "tnum"), color = p.ink)
+                    }
+                    Text(words, Modifier.padding(top = 6.dp), style = T.body, color = p.ink)
                     Text(when {
-                        state.demo -> "Data latihan"
+                        moment.past -> sinceThen(then, h.moisture?.toFloat() ?: day.at(0f))
                         moistureAt != null -> "Diukur " + ago(moistureAt, now).replaceFirstChar { it.lowercase() }
                         else -> "Menunggu bacaan pertama"
                     }, Modifier.padding(top = 4.dp), style = T.footnote, color = p.secondary)
+                    if (day.ready) SoilTrack(day, moment, ref, then?.let { "${it.roundToInt()} persen. $words" } ?: words, Modifier.padding(top = 10.dp))
                 }
             }
             state.message?.let { message -> item(key = "message") { Sheet { Banner(message, Modifier.padding(horizontal = 16.dp, vertical = 4.dp), state.messageIsError) } } }
@@ -486,22 +503,12 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     }
                 }
             }
-            // Sorotan: two or three plain sentences, each read from this pot's readings or journal (none made up).
-            // Practice scenarios are snapshots from another day: they are told as of their own last reading.
-            val notes = highlights(state.history, state.careJournal.filter { it.unitId == unit.id },
-                if (state.demo) state.history.maxOfOrNull { it.at } ?: now else now)
-            if (notes.isNotEmpty()) item(key = "highlights") {
-                Sheet {
-                    SectionTitle("Sorotan")
-                    Panel { notes.forEachIndexed { i, line -> Text(line, Modifier.padding(top = if (i == 0) 0.dp else 8.dp), style = T.body, color = p.ink) } }
-                }
-            }
-            item(key = "chart") { Sheet { MoistureCard(state, model, ref, onOpen = { chart = Sensor.Moisture }, Modifier.padding(top = 10.dp)) } }
             item(key = "kondisi") {
                 Sheet {
                     SectionTitle("Kondisi")
                     val volts = h.battery?.volts ?: state.unitHealth?.takeIf { state.careDetailsUnit == unit.id }?.volts
-                    Group(footer = if (state.demo) "Data latihan" else product?.let { "Bacaan tiap 30 menit" }) {
+                    Group(footer = if (state.demo) null else product?.let { "Bacaan tiap 30 menit" }) {
+                        ConditionRow(Sensor.Moisture, h, ref, state.demo) { chart = Sensor.Moisture }
                         ConditionRow(Sensor.Temperature, h, ref, state.demo) { chart = Sensor.Temperature }
                         ConditionRow(Sensor.Ph, h, ref, state.demo) { chart = Sensor.Ph }
                         volts?.let { Cell("Baterai", subtitle = if (it < 3.4) "Lemah" else "Cukup",
@@ -539,7 +546,9 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                 }
             }
             // Riwayat: the cycle at a glance, the last three notes, and the whole journal in Aktivitas.
-            if (state.demo || (state.careLoaded && state.careUnitId == unit.id)) item(key = "care") {
+            if (!state.demo && !state.careLoaded && !state.busy && state.messageIsError) item(key = "care-error") {
+                EmptyState("Jurnal belum dimuat", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat) { model.loadCareJournal(unit.id) }
+            } else if (state.demo || (state.careLoaded && state.careUnitId == unit.id)) item(key = "care") {
                 Sheet {
                     val to = LocalDate.now()
                     val from = cycle?.plantedOn?.let { maxOf(it, to.minusDays(89)) } ?: to.minusDays(29)
@@ -547,14 +556,18 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     val marks = remember(journal, from, to) { careMarks(journal, from, to) }
                     val waters = marks.count { it == CareMark.Water }
                     SectionTitle("Riwayat")
-                    Panel {
-                        Text(if (waters == 0) "Belum ada siraman tercatat dalam ${marks.size} hari" else "Siram tercatat pada $waters dari ${marks.size} hari",
-                            style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
-                        CareStrip(marks, Modifier.padding(top = 12.dp))
-                    }
-                    Group(inset = 62.dp, modifier = Modifier.padding(top = 8.dp)) {
-                        journal.take(3).forEach { JournalRow(it, withDay = true) }
-                        Cell("Lihat semua", onClick = { model.openHistoryFor(unit, Sensor.Moisture) })
+                    if (journal.isEmpty()) EmptyState("Jurnal masih kosong", "Catatan perawatan pot ini akan muncul di sini.", "Buka Aktivitas", water = true) {
+                        model.openHistoryFor(unit, Sensor.Moisture)
+                    } else {
+                        Panel {
+                            Text(if (waters == 0) "Belum ada siraman tercatat dalam ${marks.size} hari" else "Siram tercatat pada $waters dari ${marks.size} hari",
+                                style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
+                            CareStrip(marks, Modifier.padding(top = 12.dp))
+                        }
+                        Group(inset = 62.dp, modifier = Modifier.padding(top = 8.dp)) {
+                            journal.take(3).forEach { JournalRow(it, withDay = true) }
+                            Cell("Lihat semua", onClick = { model.openHistoryFor(unit, Sensor.Moisture) })
+                        }
                     }
                 }
             }
@@ -651,7 +664,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                                    onWater: () -> Unit, onWhy: () -> Unit, onUndo: () -> Unit, onSimulate: () -> Unit) {
     val p = palette
     val stored = state.explanation.takeIf { state.explanationUnitId == unit.id }
-    val (action, reason) = stored?.let { it.action to it.reason } ?: state.demoAdvice[unit.id] ?: (null to null)
+    val (action, reason) = stored?.let { it.action to it.reason } ?: state.demoAdvice[unit.id]?.let { it.action to it.reason } ?: (null to null)
     val pending = state.pendingCare?.takeIf { it.unitId == unit.id && it.kind == "watering" }
     val recent = state.careJournal.filter { it.unitId == unit.id && it.kind == "watering" }.maxByOrNull { it.observedAt }
         ?.takeIf { Duration.between(it.observedAt, Instant.now()).toHours() < 3 }
@@ -703,7 +716,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                 if (state.demo && pending == null && after == null) LinkButton("Simulasikan bacaan berikutnya", fg, onSimulate)
             }
         } else Row(Modifier.padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (word?.tone == Tone.Dry) CardButton("Catat siram", PhosphorPaths.Drop, if (act) p.onTint else p.tint, if (act) p.tint else p.onTint, onWater)
+            if (word?.tone == Tone.Dry && checkFirst(state, unit.id) == null) CardButton("Catat siram", PhosphorPaths.Drop, if (act) p.onTint else p.tint, if (act) p.tint else p.onTint, onWater)
             if (!state.demo) LinkButton(if (action == null) "Minta saran" else "Kenapa?", fg, onWhy)
         }
         // Practice is marked once per screen, by the Latihan capsule in the header.
@@ -711,8 +724,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
 }
 
 @Composable private fun CardButton(text: String, path: String, bg: Color, fg: Color, onClick: () -> Unit) {
-    val haptics = rememberHaptics()
-    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(bg).clickable(role = Role.Button) { haptics.press(); onClick() }
+    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(50)).background(bg).clickable(role = Role.Button) { onClick() }
         .padding(horizontal = 18.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Icon(icon(path), null, Modifier.size(18.dp), tint = fg)
         Text(text, style = T.headline, color = fg)
@@ -753,27 +765,35 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
 /** Picking the amount is the one input a watering note needs; the last amount used is chosen already. */
 @Composable private fun WaterSheet(unitName: String, render: PlantRender?, last: Double?, onDismiss: () -> Unit, onSave: (Double) -> Unit) {
     val p = palette
-    val options = listOf(100.0, 250.0, 500.0, 1000.0)
+    val haptics = rememberHaptics()
     var amount by rememberSaveable { mutableStateOf((last ?: 250.0).toInt().toString()) }
     val actual = waterAmount(amount)
     var valid by rememberSaveable { mutableDoubleStateOf(actual ?: 250.0) }
+    var exact by rememberSaveable { mutableStateOf(false) }
     fun edit(text: String) {
         amount = text.take(12)
         waterAmount(amount)?.let { valid = it }
     }
     var saving by remember { mutableStateOf(false) }
     val still = LocalReducedMotion.current
+    val color = androidx.compose.animation.animateColorAsState(waterColor(valid, p), Motion.fade(150), label = "Warna air")
     val wash = animateFloatAsState(waterFraction(valid), if (still) snap() else Motion.screen(), label = "Air")
     AgroSheet("Catat siram", onDismiss, expanded = true, closeRequested = saving, surface = Modifier.drawBehind {
         drawRect(p.water, alpha = ((wash.value - .05f) / .95f) * if (p.dark) .20f else .14f)
     }) {
         Text("Takaran untuk $unitName", Modifier.padding(horizontal = 20.dp), style = T.subhead, color = p.secondary)
         PourPot(render, valid, saving) { edit(it.toInt().toString()) }
-        Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
-            Segmented(options.map { if (it == 1000.0) "1 L" else "${it.toInt()} mL" }, options.indexOf(actual),
-                { edit(options[it].toInt().toString()) })
+        if (exact) {
+            Group {
+                FieldRow("Takaran (mL)", amount, ::edit, "250", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal,
+                    enabled = !saving, error = if (actual == null) "Isi lebih dari 0 hingga 100.000 mL." else null,
+                    onIme = { if (actual == null) haptics.reject() else exact = false })
+                PlainButton("Gunakan penggaris", { if (actual == null) haptics.reject() else exact = false })
+            }
+        } else {
+            WaterRuler(valid, color, !saving, { exact = true }, header = false) { edit(it.toString()) }
+            PlainButton("Ketik takaran", { exact = true }, Modifier.align(Alignment.CenterHorizontally))
         }
-        Group { FieldRow("Volume (mL)", amount, ::edit, "250", keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal) }
         Footnote("Catatan dikirim lima detik setelah disimpan. Sebelum itu masih bisa diurungkan.")
         PrimaryButton("Simpan", { if (!saving && actual != null) { saving = true; onSave(actual) } }, Modifier.padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth(), path = PhosphorPaths.Drop, enabled = actual != null && !saving)
     }

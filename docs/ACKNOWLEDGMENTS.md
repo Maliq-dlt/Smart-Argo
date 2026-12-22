@@ -15,7 +15,7 @@ Gemini, working in Google Antigravity, added:
 
 ### OpenAI Codex
 
-[OpenAI Codex](https://openai.com/codex/) assisted with the Supabase production-origin configuration, Cloudflare Pages deployment workflow, release checks, and deployment documentation in [commit d059896](https://github.com/Maliq-dlt/Smart-Argo/commit/d059896f27ec989678af479a40d78d1f76d32aa2).
+[OpenAI Codex](https://openai.com/codex/) assisted with the Supabase production-origin configuration, Cloudflare Pages deployment workflow, release checks, and deployment documentation in [commit d059896](https://github.com/Maliq-dlt/Smart-Argo/commit/d059896f27ec989678af479a40d78d1f76d32aa2). In Android part 43 (2026-12-21) it built the Baseline Profile module, predictive back, the haptic map, pull to refresh, the water ruler, mascot reactions, empty and error states, recorded interface sounds, the care streak with its celebration and the monthly recap, from briefs written and checked by Claude.
 
 Landing imagery and component credits: [public/landing/CREDITS.md](../public/landing/CREDITS.md). Typography: [Geist](https://vercel.com/font) by Vercel under the SIL Open Font License 1.1 (`OFL-geist.txt`, in `public/fonts/` and `android/licenses/`; replaces Fraunces Soft and General Sans since 2026-12-21). Smooth scrolling on the landing uses [Lenis](https://github.com/darkroomengineering/lenis) 1.3.27 (MIT). Icons: [Phosphor Icons](https://phosphoricons.com/) via `@phosphor-icons/react` 2.1.10 (MIT).
 
@@ -48,6 +48,24 @@ Models and texture maps: [Poly Haven](https://polyhaven.com), [CC0](https://poly
 - [Periwinkle Plant](https://polyhaven.com/a/periwinkle_plant)
 - [Flower Empodium](https://polyhaven.com/a/flower_empodium)
 - [Rock Moss Set 01](https://polyhaven.com/a/rock_moss_set_01)
+
+## Android badges, empty states and sounds (2026-12-21)
+
+The six illustrations in `android/app/src/main/res/drawable-nodpi/art_*.webp` (care-streak badges for 3, 7 and 30 days; no pot yet; offline; something went wrong) were generated with OpenAI GPT Image from text prompts written for Tane, in the same soft-render style as the plant renders (no reference images, no third-party artwork), then cut out to transparency and exported as WebP.
+
+The interface sounds in `android/app/src/main/res/raw/sfx_*.ogg` are recordings from [Freesound](https://freesound.org), found through [Openverse](https://openverse.org). They were trimmed, faded, peak-normalized and converted to mono OGG; nothing else was changed.
+
+- `sfx_press`: "Soft UI Button Click" by Jummit, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_step`: "Metal tick 1" by kubawolanin, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_open`: "UI Series: Hollow pop" by brandondelehoy, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_close`: "Wooden hit short soft" by jorickhoofd, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- `sfx_pull`: "digital_whoosh_soft.wav" by ludvique, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_watered`: "Single Water Drop" by paespedro, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_ripple`: "Water drop / Splash" by bxyorna, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_confirm`: "Chime Notification" by Jofae, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_happy`: "Sparkling Star 01.wav" by MATRIXXX_, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_worried`: "Pop down impact_4(9lrs,mltprcssng).wav" by newlocknew, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- `sfx_streak`: "Complete Chime" by FoolBoyMedia, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
 
 ## Carousel interaction
 

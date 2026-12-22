@@ -9,6 +9,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.ui.res.painterResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -264,10 +266,22 @@ internal fun androidx.compose.foundation.lazy.LazyListScope.notices(state: AppSt
 }
 
 /** An empty screen invites the next action (HIG writing). */
-@Composable internal fun EmptyState(title: String, detail: String, action: String, onAction: () -> Unit) {
+@Composable internal fun EmptyState(title: String, detail: String, action: String, water: Boolean = false,
+                                    reaction: GardenReaction? = null, @androidx.annotation.DrawableRes image: Int? = null, onAction: () -> Unit) {
     val p = palette
     Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 40.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Nagi(Modifier.width(96.dp), interactive = true)
+        val still = LocalReducedMotion.current
+        val breath = remember(image, still) { Animatable(1f) }
+        LaunchedEffect(breath) {
+            if (!still) breath.animateTo(if (image == null) .97f else 1.015f, androidx.compose.animation.core.infiniteRepeatable(
+                tween(if (image == null) 1600 else 2000, easing = CubicBezierEasing(.45f, 0f, .2f, 1f)),
+                androidx.compose.animation.core.RepeatMode.Reverse))
+        }
+        val breathing = Modifier.graphicsLayer { scaleX = breath.value; scaleY = scaleX }
+        val body = breathing.width(if (water) 58.dp else 84.dp)
+        if (image != null) Image(painterResource(image), null, breathing.height(if (LocalDensity.current.fontScale >= 2f) 96.dp else 140.dp))
+        else if (reaction != null) ReactionMascot(reaction, water, body)
+        else if (water) Ritsu(body, interactive = true) else Nagi(body, interactive = true)
         Text(title, style = T.title3, color = p.ink, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 16.dp))
         Text(detail, style = T.subhead, color = p.secondary, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
         PlainButton(action, onAction, Modifier.padding(top = 8.dp), path = PhosphorPaths.ArrowUpRight)

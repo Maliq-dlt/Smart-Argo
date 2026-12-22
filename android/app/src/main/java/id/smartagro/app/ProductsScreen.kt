@@ -53,9 +53,11 @@ internal fun ProductsManageScreen(
     var unplacing by remember { mutableStateOf<Pair<OwnedDevice, PlantUnit>?>(null) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<Uri?>(null) }
 
+    val haptics = rememberHaptics()
     fun handleQrString(raw: String) {
         val parsed = runCatching { parseProductScan(raw) }.getOrNull()
         if (parsed == null) {
+            haptics.reject()
             scanWarning = "QR tidak memuat nomor seri Tane yang valid."
         } else {
             serialInput = parsed.serial
@@ -70,14 +72,14 @@ internal fun ProductsManageScreen(
         if (ok && uri != null) {
             val decoded = decodeQrFromUri(context, uri)
             if (decoded != null) handleQrString(decoded)
-            else scanWarning = "QR tidak terbaca pada foto. Pastikan fokus dan cahaya cukup, atau ketik nomor seri."
+            else { haptics.reject(); scanWarning = "QR tidak terbaca pada foto. Pastikan fokus dan cahaya cukup, atau ketik nomor seri." }
         }
     }
     val photoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
             val decoded = decodeQrFromUri(context, uri)
             if (decoded != null) handleQrString(decoded)
-            else scanWarning = "QR tidak ditemukan pada gambar tersebut."
+            else { haptics.reject(); scanWarning = "QR tidak ditemukan pada gambar tersebut." }
         }
     }
     fun photographQr() {
@@ -101,7 +103,7 @@ internal fun ProductsManageScreen(
                 .setBarcodeFormats(Barcode.FORMAT_QR_CODE).enableAutoZoom().build())
         }.getOrNull() ?: return photographQr()
         scanner.startScan()
-            .addOnSuccessListener { code -> code.rawValue?.let(::handleQrString) ?: run { scanWarning = "QR tidak memuat teks." } }
+            .addOnSuccessListener { code -> code.rawValue?.let(::handleQrString) ?: run { haptics.reject(); scanWarning = "QR tidak memuat teks." } }
             .addOnFailureListener { photographQr() }
     }
 
@@ -166,7 +168,14 @@ internal fun ProductsManageScreen(
                     }
                 }
                 if (state.units.isEmpty()) {
-                    item { Footnote("Belum ada unit aktif. Klaim produk, buat unit baru di atas, atau pulihkan arsip.") }
+                    item {
+                        val product = expandableProducts.firstOrNull()
+                        if (state.messageIsError && !state.catalogLoaded) EmptyState("Produk belum dimuat", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat, onAction = model::refreshCurrent)
+                        else EmptyState("Belum ada unit aktif", "Hubungkan alat untuk mulai membaca kondisi pot.",
+                            if (product == null) "Buka QR" else "Tambah unit") {
+                            if (product == null) tab = 1 else creatingForProduct = product
+                        }
+                    }
                 } else {
                     state.units.forEach { u ->
                         val devs = state.devices.filter { it.productId == u.productId }
@@ -387,7 +396,7 @@ internal fun ProductsManageScreen(
             else -> {
                 item(key = "transfer-out") {
                     SectionTitle("Transfer produk keluar")
-                    if (state.products.isEmpty()) Footnote("Belum ada produk yang bisa ditransfer.")
+                    if (state.products.isEmpty()) EmptyState("Belum ada produk", "Daftarkan produk sebelum memindahkannya.", "Buka QR") { tab = 1 }
                     else Group {
                         state.products.forEach { prod ->
                             Cell(
@@ -572,6 +581,7 @@ internal fun ProductsManageScreen(
 internal fun CreateUnitSheet(product: Product, state: AppState, model: AgroViewModel, onDismiss: () -> Unit) {
     val p = palette
     var label by rememberSaveable(product.id) { mutableStateOf("") }
+    val haptics = rememberHaptics()
     var selectedProfileId by rememberSaveable(product.id) { mutableStateOf<String?>(null) }
     LaunchedEffect(product.id, state.unitProfilesLoaded) {
         if (!state.demo && !state.unitProfilesLoaded) model.loadUnitProfiles()
@@ -587,10 +597,8 @@ internal fun CreateUnitSheet(product: Product, state: AppState, model: AgroViewM
         SectionTitle("Profil tanaman")
         when {
             state.unitProfiles.isEmpty() && state.busy -> Footnote("Memuat daftar profil terbit…")
-            state.unitProfiles.isEmpty() -> {
-                Footnote("Daftar profil belum termuat.")
-                PlainButton("Muat ulang profil", { model.loadUnitProfiles() }, Modifier.padding(horizontal = 16.dp), enabled = !state.busy)
-            }
+            state.unitProfiles.isEmpty() -> EmptyState("Belum ada profil tanaman", "Periksa koneksi lalu coba lagi.",
+                "Muat ulang profil", image = R.drawable.art_galat, onAction = model::loadUnitProfiles)
             else -> Group {
                 state.unitProfiles.forEach { prof ->
                     val chosen = selectedProfileId == prof.id
@@ -600,7 +608,7 @@ internal fun CreateUnitSheet(product: Product, state: AppState, model: AgroViewM
                         trailing = if (chosen) ({ Icon(icon(PhosphorPaths.CheckBold), "Dipilih", Modifier.size(18.dp), tint = p.tint) }) else null,
                         chevron = false,
                         enabled = !state.busy,
-                        onClick = { selectedProfileId = prof.id },
+                        onClick = { if (!chosen) haptics.tick(); selectedProfileId = prof.id },
                     )
                 }
             }
@@ -622,6 +630,7 @@ internal fun CreateUnitSheet(product: Product, state: AppState, model: AgroViewM
 @Composable
 internal fun ProfileInspectAssignSheet(unit: PlantUnit, state: AppState, model: AgroViewModel, onDismiss: () -> Unit) {
     val p = palette
+    val haptics = rememberHaptics()
     var inspectedId by rememberSaveable(unit.id) { mutableStateOf(unit.profileVersionId) }
     LaunchedEffect(unit.id, state.unitProfilesLoaded) {
         if (!state.demo && !state.unitProfilesLoaded) model.loadUnitProfiles()
@@ -666,7 +675,8 @@ internal fun ProfileInspectAssignSheet(unit: PlantUnit, state: AppState, model: 
         }
         SectionTitle("Profil terbit yang tersedia")
         if (state.unitProfiles.isEmpty()) {
-            PlainButton("Muat daftar profil", { model.loadUnitProfiles() }, Modifier.padding(horizontal = 16.dp), enabled = !state.busy)
+            if (!state.busy) EmptyState("Belum ada profil tanaman", "Periksa koneksi lalu coba lagi.",
+                "Muat daftar profil", image = R.drawable.art_galat, onAction = model::loadUnitProfiles)
         } else {
             Group {
                 state.unitProfiles.forEach { prof ->
@@ -678,7 +688,7 @@ internal fun ProfileInspectAssignSheet(unit: PlantUnit, state: AppState, model: 
                         trailing = if (viewing) ({ Icon(icon(PhosphorPaths.CheckBold), "Sedang dilihat", Modifier.size(18.dp), tint = p.tint) }) else null,
                         chevron = false,
                         enabled = !state.busy,
-                        onClick = { inspectedId = prof.id },
+                        onClick = { if (!viewing) haptics.tick(); inspectedId = prof.id },
                     )
                 }
             }

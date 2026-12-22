@@ -20,12 +20,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.compositeOver
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalContext
@@ -237,6 +233,7 @@ internal class Slice(val label: String, val millis: Long, val color: Color)
         Box(Modifier.size(132.dp).clearAndSetSemantics {
             contentDescription = slices.joinToString(", ") { "${it.label} ${spanText(it.millis)}" }
         }, contentAlignment = Alignment.Center) {
+            val arc = remember { Paint().apply { style = PaintingStyle.Stroke } }
             Canvas(Modifier.fillMaxSize().pointerInput(slices) {
                 detectTapGestures { at ->
                     val c = Offset(size.width / 2f, size.height / 2f)
@@ -259,8 +256,9 @@ internal class Slice(val label: String, val millis: Long, val color: Color)
                     if (s.millis > 0 && visible > gap) {
                         val width = stroke * (1f + .18f * focus[i].value)
                         val radius = r - stroke * .6f
-                        drawArc(s.color.copy(alpha = .45f + .55f * focus[i].value), start + gap / 2, visible - gap, false,
-                            Offset(center.x - radius, center.y - radius), Size(radius * 2, radius * 2), style = Stroke(width))
+                        arc.strokeWidth = width
+                        arc.color = s.color.copy(alpha = .45f + .55f * focus[i].value)
+                        drawContext.canvas.drawArc(androidx.compose.ui.geometry.Rect(center, radius), start + gap / 2, visible - gap, false, arc)
                     }
                     start += sweep
                 }
@@ -400,6 +398,7 @@ internal fun rhythmSummary(rows: List<DayRow>, sensor: Sensor): String {
         }
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val pitch = (constraints.maxWidth - gutter) / bins
+            val border = remember(pitch) { Stroke(pitch * .14f * .9f) }
             val hourRow = hours.first().size.height + with(density) { 6.dp.toPx() }
             val rowPitch = maxOf(pitch, days.first().size.height + with(density) { 2.dp.toPx() })
             val flatHeight = rowPitch * n + hourRow
@@ -560,7 +559,7 @@ internal fun rhythmSummary(rows: List<DayRow>, sensor: Sensor): String {
                         if (solid < 1f) {
                             drawRoundRect(top, Offset(fx0, fy0), Size(s, s), radius, alpha = alpha * (1f - solid))
                             if (chosen) drawRoundRect(p.ink, Offset(fx0 - gap / 2, fy0 - gap / 2), Size(s + gap, s + gap), CornerRadius(cell * .36f),
-                                style = Stroke(gap * .9f), alpha = 1f - solid)
+                                style = border, alpha = 1f - solid)
                         }
                     }
                 }

@@ -10,11 +10,12 @@ import kotlin.math.max
 import kotlin.math.round
 import kotlin.math.sin
 
-private val epoch = Instant.parse("2026-11-15T00:00:00Z")
+/** When this practice garden was opened: every scenario's own "now" lands here, so its hours match the phone's clock. */
+@Volatile private var opened: Instant = Instant.now()
 private fun scenarios(context: Context) = context.assets.open("demo-scenarios.json").bufferedReader().use { JSONArray(it.readText()).objects(30) }
 private fun samples(json: org.json.JSONObject): List<Reading> = json.array("samples").objects(200).flatMap { sample ->
     val valid = sample.getBoolean("valid")
-    val at = epoch.plusSeconds((sample.getDouble("t_h")*3600).toLong())
+    val at = opened.minusSeconds(((json.getDouble("now_h") - sample.getDouble("t_h")) * 3600).toLong())
     listOf(Sensor.Moisture to "moisture", Sensor.Temperature to "temp_c", Sensor.Ph to "ph").map { (sensor, key) ->
         val value = sample.nullableNumber(key)
         Reading(sensor, if (!valid) "error" else if (value == null) "not_measured" else "ok", if (valid) value else null, at)
@@ -46,6 +47,7 @@ private val PRACTICE_NAMES = listOf(
 internal fun practicePotName(index: Int, crop: String): String = PRACTICE_NAMES.getOrElse(index) { "$crop ${index + 1}" }
 
 fun readDemo(context: Context): AppState {
+    opened = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
     val json = scenarios(context)
     val crops = json.map { it.getJSONObject("profile").text("crop") }.distinct()
     val products = crops.mapIndexed { i, _ -> Product("demo-$i", "LATIHAN-${i+1}", "single_pot") }
@@ -57,7 +59,7 @@ fun readDemo(context: Context): AppState {
         val latest = samples(item).takeLast(3)
         Overview("case-$i", latest.first().at, emptyList(), latest, null)
     }
-    val advice = json.mapIndexed { i, item -> val result = item.getJSONObject("result"); "case-$i" to (result.text("action") to result.text("reason", 2000)) }.toMap()
+    val advice = json.mapIndexed { i, item -> val result = item.getJSONObject("result"); "case-$i" to Advice(result.text("action"), result.text("reason", 2000), result.text("decision")) }.toMap()
     val titles = json.mapIndexed { i, item -> "case-$i" to item.text("name") }.toMap()
     return AppState(screen = Screen.Products, products = products, units = units, overviews = overviews,
         catalogLoaded = true, demo = true, demoAdvice = advice, demoScenarios = titles, email = "Mode latihan tanpa akun")

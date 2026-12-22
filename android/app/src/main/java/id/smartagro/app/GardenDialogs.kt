@@ -143,6 +143,7 @@ internal fun PlantSlotSheet(slot: GardenSlot, state: AppState, model: AgroViewMo
 
 @Composable
 internal fun SwitchPlantSheet(plant: GardenPlant, state: AppState, model: AgroViewModel, dismiss: () -> Unit) {
+    val haptics = rememberHaptics()
     var outcomeIdx by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var nextSpecies by rememberSaveable { mutableIntStateOf(if (plant.species == 1) 2 else 1) }
@@ -154,7 +155,7 @@ internal fun SwitchPlantSheet(plant: GardenPlant, state: AppState, model: AgroVi
                     label,
                     chevron = false,
                     trailing = { if (outcomeIdx == idx) Icon(icon(PhosphorPaths.CheckBold), "Dipilih", Modifier.size(18.dp), tint = palette.tint) },
-                    onClick = { outcomeIdx = idx },
+                    onClick = { if (idx != outcomeIdx) haptics.tick(); outcomeIdx = idx },
                 )
             }
         }
@@ -226,12 +227,11 @@ internal fun CommunityKnowledgeSheet(speciesId: Int, state: AppState, model: Agr
             }
         }) {
             when {
-                state.demo -> Footnote("Pengetahuan komunitas tersedia setelah masuk akun.")
-                data == null -> {
-                    state.communityError?.let { Banner(it, Modifier.padding(horizontal = 16.dp), error = true) }
-                    PlainButton("Coba lagi", { model.loadCommunityKnowledge(speciesId) }, enabled = !state.busy)
-                }
-                data.zones.isEmpty() -> Footnote("Belum cukup siklus anonim (minimal 3 pemilik & 5 siklus di zona sama) untuk spesies ini.")
+                state.demo -> EmptyState("Kebun komunitas", "Masuk untuk melihat pengalaman pemilik lain.", "Kembali", onAction = dismiss)
+                data == null -> EmptyState("Kabar belum dimuat", state.communityError ?: "Periksa koneksi lalu coba lagi.",
+                    "Coba lagi", image = R.drawable.art_galat) { model.loadCommunityKnowledge(speciesId) }
+                data.zones.isEmpty() -> EmptyState("Belum cukup catatan", "Perlu 5 masa tanam dari 3 pemilik di wilayah yang sama.",
+                    "Kembali", water = true, onAction = dismiss)
                 else -> Group(footer = "Sumber: ${data.source} (${data.label})") {
                     data.zones.forEach { z ->
                         Cell(
@@ -254,7 +254,7 @@ internal fun SpeciesPicker(query: String, onQuery: (String) -> Unit, selectedId:
     val context = LocalContext.current
     val haptics = rememberHaptics()
     fun select(id: Int) {
-        haptics.tick()
+        if (id != selectedId) haptics.tick()
         UiSounds.play(context, UiSounds.Cue.Press)
         onSelect(id)
     }
@@ -310,7 +310,7 @@ internal fun SpeciesPicker(query: String, onQuery: (String) -> Unit, selectedId:
     }
     Group {
         if (matches.isEmpty()) {
-            Cell("Tidak ada spesies yang cocok", chevron = false)
+            EmptyState("Tanaman tidak ditemukan", "Coba nama lain.", "Hapus pencarian") { onQuery("") }
         } else matches.forEach { sp ->
             val on = sp.speciesId == selectedId
             val tierTag = if (sp.curated) "Acuan terkurasi" else "Mode belajar"
@@ -377,7 +377,7 @@ internal fun ModeBelajarCard(
                 Box(
                     Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(14.dp))
                         .background(if (active) p.soft else p.fill)
-                        .clickable(enabled = !busy, role = Role.Button) { haptics.tick(); onInspect(st) }
+                        .clickable(enabled = !busy, role = Role.Button) { if (!active) haptics.tick(); onInspect(st) }
                         .padding(horizontal = 8.dp, vertical = 10.dp)
                         .semantics { stateDescription = if (active) "Terakhir dipilih" else "" },
                     contentAlignment = Alignment.Center,

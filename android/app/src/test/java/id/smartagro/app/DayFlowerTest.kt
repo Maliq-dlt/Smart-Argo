@@ -28,4 +28,15 @@ class DayFlowerTest {
     }
 
     @Test fun empty() { assertTrue(flowerHours(emptyList()).all { it.isNaN() }) }
+
+    @Test fun theFlowerSpeaksInHours() {
+        val h = 3_600_000L
+        assertEquals("Tanah pas sekitar 6 dari 24 jam.", fitSentence(Sensor.Moisture, ZoneSplit(18 * h, 6 * h, 0), false))
+        assertEquals("Suhu selalu pas.", fitSentence(Sensor.Temperature, ZoneSplit(0, 24 * h, 0), false))
+        assertEquals("pH belum pas.", fitSentence(Sensor.Ph, ZoneSplit(3 * h, 0, 0), false))
+        assertEquals("Tanah pas kurang dari 1 jam.", fitSentence(Sensor.Moisture, ZoneSplit(20 * h, h / 4, 0), false))
+        assertEquals("Tanah pas sekitar 2 dari 7 hari.", fitSentence(Sensor.Moisture, ZoneSplit(120 * h, 48 * h, 0), true))
+        // A pause in sending is left out, never counted as bad time.
+        assertEquals("Tanah pas sekitar 5 dari 10 jam.", fitSentence(Sensor.Moisture, ZoneSplit(5 * h, 5 * h, 0), false))
+    }
 }

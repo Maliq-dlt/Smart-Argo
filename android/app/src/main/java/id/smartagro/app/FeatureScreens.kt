@@ -24,6 +24,11 @@ import androidx.compose.ui.unit.dp
 internal fun WeatherSection(site: GardenSite?, weather: WeatherSnapshot?, busy: Boolean, message: String?, reload: () -> Unit) {
     val p = palette
     val uri = rememberSafeUriHandler()
+    if (site != null && site.placement != "indoor" && site.latitude != null && site.longitude != null &&
+        weather == null && !busy && message != null) {
+        EmptyState("Cuaca belum dimuat", "Bacaan pot tetap bisa dilihat.", "Coba lagi", image = R.drawable.art_galat, onAction = reload)
+        return
+    }
     Panel {
         LoadingContent(site != null && weather == null && busy, "Memuat prakiraan…", shapes = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -193,15 +198,13 @@ internal fun RewardsScreen(
                 0 -> {
                     if (data == null) {
                         item(key = "rewards-loading") {
-                            Panel {
-                                Text(if (state.busy) "Memuat katalog…" else "Katalog belum tersedia. Coba muat ulang.", style = T.body, color = p.secondary)
-                                if (state.messageIsError) TintedButton("Coba muat reward lagi", reload, Modifier.padding(top = 12.dp).fillMaxWidth(), enabled = !state.busy)
-                            }
+                            if (state.busy) Footnote("Memuat katalog…")
+                            else EmptyState("Katalog belum tersedia", "Periksa koneksi lalu coba lagi.", "Coba lagi", image = R.drawable.art_galat, onAction = reload)
                         }
                     } else {
                         item(key = "catalog-title") {
                             SectionTitle("Tukar ${Sinar.NAME}")
-                            if (data.catalog.isEmpty()) Footnote("Belum ada item yang disediakan operator.")
+                            if (data.catalog.isEmpty()) EmptyState("Belum ada hadiah", "Hadiah baru akan muncul di sini.", "Segarkan", water = true, onAction = reload)
                         }
                         items(data.catalog, key = { "item-${it.id}" }) { item ->
                             Panel(Modifier.padding(bottom = 10.dp).animateContentSize(Springs.smooth())) {
@@ -230,7 +233,7 @@ internal fun RewardsScreen(
                         }
                         item(key = "redemptions-title") {
                             SectionTitle("Penukaran saya")
-                            if (data.redemptions.isEmpty()) Footnote("Belum ada penukaran pada akun ini.")
+                            if (data.redemptions.isEmpty()) EmptyState("Belum ada penukaran", "Hadiah yang dipilih akan muncul di sini.", "Segarkan", water = true, onAction = reload)
                         }
                         items(data.redemptions, key = { "redemption-${it.id}" }) { redemption ->
                             Panel(Modifier.padding(bottom = 10.dp).animateContentSize(Springs.smooth())) {
@@ -258,25 +261,25 @@ internal fun RewardsScreen(
                 }
                 1 -> {
                     summary?.let { s ->
-                        item(key = "wallet-week") { EnergyWeek(s) }
+                        item(key = "wallet-week") {
+                            if (s.days.isEmpty()) EmptyState("Belum ada bacaan", "Tunggu kabar dari panel.", "Segarkan", water = true, onAction = reload)
+                            else EnergyWeek(s)
+                        }
                         s.policy?.let { policy -> item(key = "wallet-halving") { HalvingSteps(policy) } }
                     }
                     item(key = "wallet-plan") { OnChainPlan() }
                     val energyStatus = state.energySection.status
                     val ev = state.energyEvidence
                     if (energyStatus == RewardLoad.Failed && ev != null) {
-                        item(key = "energy-stale") { Footnote("Bukti energi belum dapat diperbarui. Menampilkan data sebelumnya.") }
+                        item(key = "energy-stale") { EmptyState("Energi belum diperbarui", "Yang tampil masih data sebelumnya.", "Segarkan", image = R.drawable.art_galat, onAction = reload) }
                     }
                     if (ev == null) {
                         item(key = "energy-status") {
-                            if (energyStatus == RewardLoad.Failed) Panel {
-                                Text("Bukti energi belum dapat dimuat. Coba segarkan.", style = T.body, color = p.secondary)
-                                TintedButton("Coba muat bukti energi", reload, Modifier.padding(top = 12.dp).fillMaxWidth(), enabled = !state.busy)
-                            } else Footnote("Memuat bukti energi dan meter perangkat…")
+                            if (energyStatus == RewardLoad.Failed) EmptyState("Bukti energi", "Bukti energi belum dapat dimuat. Coba segarkan.", "Coba lagi", image = R.drawable.art_galat, onAction = reload) else Footnote("Memuat bukti energi dan meter perangkat…")
                         }
                     } else {
                         item(key = "meters-title") { SectionTitle("Meter terkalibrasi (${ev.meters.size})") }
-                        if (ev.meters.isEmpty()) item(key = "meters-empty") { Footnote("Belum ada meter energi yang terdaftar pada akun.") }
+                        if (ev.meters.isEmpty()) item(key = "meters-empty") { EmptyState("Belum ada meter", "Meter yang terhubung akan muncul di sini.", "Segarkan", water = true, onAction = reload) }
                         else item(key = "meters") {
                             Group {
                                 ev.meters.forEach { m ->
@@ -290,7 +293,7 @@ internal fun RewardsScreen(
                             }
                         }
                         item(key = "windows-title") { SectionTitle("Jendela energi 15 menit (${ev.windows.size})") }
-                        if (ev.windows.isEmpty()) item(key = "windows-empty") { Footnote("Belum ada jendela energi terverifikasi.") }
+                        if (ev.windows.isEmpty()) item(key = "windows-empty") { EmptyState("Belum ada hasil energi", "Tunggu bacaan berikutnya dari panel.", "Segarkan", water = true, onAction = reload) }
                         else items(ev.windows, key = { it.id }) { w ->
                             Panel(Modifier.padding(bottom = 8.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -306,7 +309,9 @@ internal fun RewardsScreen(
                     }
                 }
                 3 -> item(key = "wallet-history") {
-                    if (data == null) Panel { Text(if (state.busy) "Memuat riwayat…" else "Riwayat belum tersedia. Coba segarkan.", style = T.body, color = p.secondary) }
+                    if (data == null && state.busy) Footnote("Memuat riwayat…")
+                    else if (data == null || data.ledger.isEmpty()) EmptyState("Riwayat Sinar", if (data == null) "Riwayat belum dimuat." else "Belum ada Sinar masuk atau keluar.", "Segarkan", water = true,
+                        image = if (data == null) R.drawable.art_galat else null, onAction = reload)
                     else LedgerDays(data.ledger)
                 }
                 else -> {
@@ -348,17 +353,14 @@ internal fun RewardsScreen(
                     val cases = state.casesSection.data
                     item(key = "cases-title") { SectionTitle("Kasus & anomali (${cases?.size ?: 0})") }
                     if (casesStatus == RewardLoad.Failed && cases != null) {
-                        item(key = "cases-stale") { Footnote("Data banding belum dapat diperbarui. Menampilkan data sebelumnya.") }
+                        item(key = "cases-stale") { EmptyState("Banding belum diperbarui", "Yang tampil masih data sebelumnya.", "Segarkan", image = R.drawable.art_galat, onAction = reload) }
                     }
                     when {
                         cases == null && casesStatus == RewardLoad.Failed -> item(key = "appeals-failed") {
-                            Panel {
-                                Text("Data banding belum dapat dimuat. Coba segarkan.", style = T.body, color = p.secondary)
-                                TintedButton("Coba muat data banding", reload, Modifier.padding(top = 12.dp).fillMaxWidth(), enabled = !state.busy)
-                            }
+                            EmptyState("Data banding", "Data banding belum dapat dimuat. Coba segarkan.", "Coba lagi", image = R.drawable.art_galat, onAction = reload)
                         }
                         cases == null -> item(key = "appeals-loading") { Footnote("Memuat kasus peninjauan reward…") }
-                        cases.isEmpty() -> item(key = "appeals-empty") { Footnote("Belum ada kasus peninjauan reward.") }
+                        cases.isEmpty() -> item(key = "appeals-empty") { EmptyState("Belum ada banding", "Hasil peninjauan akan muncul di sini.", "Segarkan", water = true, onAction = reload) }
                         else -> items(cases, key = { it.id }) { c ->
                             Panel(Modifier.padding(bottom = 8.dp)) {
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -396,20 +398,14 @@ internal fun ProofsScreen(state: AppState, reload: () -> Unit, onBack: (() -> Un
         notices(state)
         if (state.demo) {
             item(key = "demo-proofs") {
-                Panel { Text("Bukti milik akun tersedia setelah masuk.", style = T.body, color = p.secondary) }
+                EmptyState("Bukti kepemilikan", "Masuk untuk melihat bukti milikmu.", "Kembali", onAction = onBack ?: reload)
             }
         } else if (state.proofs.isEmpty()) {
             item(key = "empty-proofs") {
-                Panel {
-                    Text(
-                        if (state.proofsLoaded) "Belum ada bukti kepemilikan."
-                        else if (state.busy) "Memuat bukti…"
-                        else "Bukti belum dimuat. Coba muat ulang.",
-                        style = T.body,
-                        color = p.secondary,
-                    )
-                    if (state.messageIsError) TintedButton("Coba muat bukti lagi", reload, Modifier.padding(top = 12.dp).fillMaxWidth(), enabled = !state.busy)
-                }
+                if (state.busy) Footnote("Memuat bukti…")
+                else EmptyState(if (state.proofsLoaded) "Belum ada bukti kepemilikan." else "Bukti belum dimuat",
+                    "Bukti untuk produk yang terdaftar akan muncul di sini.", "Segarkan", water = true,
+                    image = if (state.proofsLoaded) null else R.drawable.art_galat, onAction = reload)
             }
         } else {
             items(state.proofs, key = { it.event }) { proof ->

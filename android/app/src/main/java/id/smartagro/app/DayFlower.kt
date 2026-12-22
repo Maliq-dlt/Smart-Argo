@@ -15,6 +15,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -35,8 +37,37 @@ internal fun flowerHours(samples: List<Pair<Int, Double>>): DoubleArray {
     return DoubleArray(24) { if (counts[it] == 0) Double.NaN else sums[it] / counts[it] }
 }
 
+/** How long a sensor stayed in its range: "6", 24, "jam". Under one it says "<1", so a short good spell is not a zero. */
+internal fun fitTime(split: ZoneSplit, week: Boolean): Triple<String, Int, String> {
+    val unit = if (week) 86_400_000.0 else 3_600_000.0
+    val all = (split.total / unit).roundToInt().coerceAtLeast(1)
+    val ok = (split.ok / unit).roundToInt()
+    return Triple(if (ok == 0 && split.ok > 0) "<1" else ok.coerceAtMost(all).toString(), all, if (week) "hari" else "jam")
+}
+
+/** The flower in one plain sentence. */
+internal fun fitSentence(sensor: Sensor, split: ZoneSplit, week: Boolean): String {
+    val (ok, all, unit) = fitTime(split, week)
+    val subject = when (sensor) { Sensor.Moisture -> "Tanah"; Sensor.Temperature -> "Suhu"; Sensor.Ph -> "pH" }
+    return when {
+        split.ok == split.total -> "$subject selalu pas."
+        split.ok == 0L -> "$subject belum pas."
+        ok == "<1" -> "$subject pas kurang dari 1 $unit."
+        ok == all.toString() -> "$subject hampir selalu pas."
+        else -> "$subject pas sekitar $ok dari $all $unit."
+    }
+}
+
+private fun zoneName(sensor: Sensor, zone: Int) = when {
+    zone == 0 -> "pas"
+    sensor == Sensor.Moisture -> if (zone < 0) "kering" else "basah"
+    sensor == Sensor.Temperature -> if (zone < 0) "dingin" else "panas"
+    else -> if (zone < 0) "asam" else "basa"
+}
+
 @Composable internal fun DayFlower(readings: List<Reading>, window: HistoryWindow, sensor: Sensor, ref: Reference?,
-                                   week: Boolean, visited: MutableState<Boolean>, share: Float?) {
+                                   week: Boolean, visited: MutableState<Boolean>, split: ZoneSplit?) {
+    val measured = split?.takeIf { it.total > 0 }
     val p = palette
     val still = LocalReducedMotion.current
     val haptics = rememberHaptics()
@@ -95,18 +126,19 @@ internal fun flowerHours(samples: List<Pair<Int, Double>>): DoubleArray {
         else -> picked.toString().padStart(2, '0') + ".00"
     }
     val text = when {
-        value == null -> share?.let { "${(it * 100).roundToInt()}%" } ?: "—"
+        value == null -> measured?.let { fitTime(it, week) }?.let { (ok, _, unit) -> "$ok $unit" } ?: "—"
         value.isNaN() -> "—"
         else -> formatValue(sensor, value) + unitOf(sensor)
     }
     val spoken = when {
-        value == null -> if (share != null) "$text waktu pas" else "Belum ada acuan atau bacaan"
+        value == null -> measured?.let { fitSentence(sensor, it, week) } ?: "Belum ada acuan atau bacaan"
         value.isNaN() -> "$time, belum ada bacaan"
         ref == null || band == null -> "$time, $text"
-        else -> "$time, $text, " + when (zoneOf(sensor, value, ref)) { -1 -> "rendah"; 1 -> "tinggi"; else -> "pas" }
+        else -> "$time, $text, " + zoneName(sensor, zoneOf(sensor, value, ref))
     }
     val path = remember { Path() }
     val stroke = with(LocalDensity.current) { remember(density) { Stroke(.65.dp.toPx()) } }
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
     Box(Modifier.size(220.dp).clearAndSetSemantics {
         contentDescription = "Bunga ${sensor.label.lowercase()} " + if (week) "7 hari" else "24 jam"
         stateDescription = spoken
@@ -126,12 +158,17 @@ internal fun flowerHours(samples: List<Pair<Int, Double>>): DoubleArray {
                     val next = flowerIndex(Math.toDegrees(atan2(d.y, d.x).toDouble()).toFloat(), count)
                     if (picked != next) { picked = next; haptics.tick() }
                 }
+                val before = picked
+                var tapped = false
                 try {
                     var at = down.position
                     val claimed = withTimeoutOrNull(180L) {
                         while (true) {
                             val change = awaitPointerEvent().changes.first()
-                            if (change.isConsumed || !change.pressed) return@withTimeoutOrNull false
+                            if (change.isConsumed || !change.pressed) {
+                                tapped = !change.isConsumed
+                                return@withTimeoutOrNull false
+                            }
                             at = change.position
                             val d = at - down.position
                             if (d.getDistance() < viewConfiguration.touchSlop) continue
@@ -143,6 +180,11 @@ internal fun flowerHours(samples: List<Pair<Int, Double>>): DoubleArray {
                         }
                         true
                     }
+                    if (tapped) {
+                        // A tap keeps its petal open; the same petal or the middle closes it.
+                        if ((at - c).getDistance() <= 36.dp.toPx()) picked = -1
+                        else { pick(at); if (picked == before) picked = -1 }
+                    }
                     if (claimed == false) return@awaitEachGesture
                     pick(at)
                     while (true) {
@@ -151,7 +193,7 @@ internal fun flowerHours(samples: List<Pair<Int, Double>>): DoubleArray {
                         change.consume()
                         pick(change.position)
                     }
-                } finally { picked = -1 }
+                } finally { if (!tapped) picked = -1 }
             }
         }) {
             val radius = size.minDimension * .46f
@@ -195,5 +237,17 @@ internal fun flowerHours(samples: List<Pair<Int, Double>>): DoubleArray {
                 lineHeight = capped(22, 1.1f)), color = p.ink)
             Text(time, style = T.caption.copy(fontSize = capped(12, 1.2f), lineHeight = capped(16, 1.2f)), color = p.secondary)
         }
+    }
+    // The flower in words. Both states take two lines, so nothing below moves while a finger goes round.
+    if (measured != null || picked >= 0) Column(Modifier.clearAndSetSemantics { }.padding(top = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(if (picked < 0 && measured != null) fitSentence(sensor, measured, week) else "$time · $text",
+            style = T.body.copy(fontWeight = FontWeight.Medium, fontFeatureSettings = "tnum"), color = p.ink, textAlign = TextAlign.Center)
+        Text(when {
+            picked < 0 -> if (week) "Sentuh kelopak untuk melihat harinya" else "Sentuh kelopak untuk melihat jamnya"
+            value == null || value.isNaN() -> "Belum ada bacaan"
+            ref == null || band == null -> "Belum ada acuan"
+            else -> zoneName(sensor, zoneOf(sensor, value, ref)).replaceFirstChar { it.uppercase() }
+        }, style = T.footnote, color = p.secondary, textAlign = TextAlign.Center)
+    }
     }
 }

@@ -31,12 +31,11 @@ internal fun coinThickness(angle: Float) = .1f * abs(sin(Math.toRadians(angle.to
 private var lastSpinSound = -3000L
 
 /** Where the finger holds the coin, in degrees; read only by the gesture. */
-private class CoinHand { var start = 0f; var at = 0f; var face = 0 }
+private class CoinHand { var start = 0f; var at = 0f }
 
 @Composable internal fun SinarCoin(tilt: FloatState, modifier: Modifier = Modifier) {
     val still = LocalReducedMotion.current
     val context = LocalContext.current
-    val haptics = rememberHaptics()
     val scope = rememberCoroutineScope()
     val angle = remember { Animatable(0f) }
     var spin by remember { mutableStateOf<Job?>(null) }
@@ -45,32 +44,24 @@ private class CoinHand { var start = 0f; var at = 0f; var face = 0 }
     fun flip() {
         spin?.cancel()
         back = !back
-        if (still) { haptics.tick(); return }
+        if (still) return
         spin = scope.launch {
             val target = ((angle.value / 180f).roundToInt() + 1) * 180f
             back = coinBack(target)
             angle.animateTo(target, Motion.screen(), initialVelocity = 0f)
-            haptics.tick()
         }
     }
     LaunchedEffect(still) { spin?.cancel(); angle.snapTo(if (back) 180f else 0f) }
     val face = if (largeText()) 56.dp else 72.dp
     val degrees = 180f / with(LocalDensity.current) { face.toPx() }
     val hand = remember { CoinHand() }
-    fun checkFace(at: Float) {
-        val next = (at / 180f).roundToInt()
-        if (next != hand.face && (at - next * 180f) * (next - hand.face) >= -.1f) {
-            hand.face = next
-            haptics.tick()
-        }
-    }
     fun release(speed: Float) {
         spin = scope.launch {
             if (abs(speed) > 20f) {
-                angle.animateDecay(speed, exponentialDecay(frictionMultiplier = 1.2f, absVelocityThreshold = 5f)) { checkFace(value) }
+                angle.animateDecay(speed, exponentialDecay(frictionMultiplier = 1.2f, absVelocityThreshold = 5f))
             }
             val target = coinFront(angle.value)
-            angle.animateTo(target, Motion.element(), initialVelocity = 0f) { checkFace(value) }
+            angle.animateTo(target, Motion.element(), initialVelocity = 0f)
             back = coinBack(target)
             val now = SystemClock.elapsedRealtime()
             if (abs(target - hand.start) >= 360f && now - lastSpinSound >= 3000) {
@@ -82,14 +73,12 @@ private class CoinHand { var start = 0f; var at = 0f; var face = 0 }
     // draggable, not detectHorizontalDragGestures: next to clickable the latter gives up on a finger's small first steps.
     val drag = Modifier.draggable(rememberDraggableState { dx ->
         hand.at += dx * degrees
-        checkFace(hand.at)
         val next = hand.at
         scope.launch { angle.snapTo(next) }
     }, Orientation.Horizontal, enabled = !still, onDragStarted = {
         spin?.cancel()
         hand.start = angle.value
         hand.at = hand.start
-        hand.face = (hand.start / 180f).roundToInt()
     }, onDragStopped = { speed -> release((speed * degrees).coerceIn(-3600f, 3600f)) })
     SinarFace(modifier.size(face).then(drag)
         .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = "Balik koin", onClick = ::flip)

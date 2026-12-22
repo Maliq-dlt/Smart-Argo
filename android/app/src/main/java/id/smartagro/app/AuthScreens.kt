@@ -367,7 +367,9 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         }
         DisposableEffect(cue) { onDispose { cue.face = null; cue.look = null } }
     }
+    val haptics = rememberHaptics()
     val submit = {
+        if (!ready && !state.busy && configured && captchaReady) haptics.reject()
         if (ready) {
             focus.clearFocus()
             val token = captchaToken
@@ -492,8 +494,10 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     var invalidEmail by remember { mutableStateOf(false) }
     val validEmail = EMAIL.matches(email.trim())
     val ok = model.config.valid && !state.busy && (turnstileKey.isEmpty() || !captchaToken.isNullOrBlank()) && validEmail
+    val haptics = rememberHaptics()
     val send = {
         invalidEmail = !validEmail
+        if (invalidEmail) haptics.reject()
         if (ok) {
             val token = captchaToken
             model.requestReset(email, token)
@@ -530,7 +534,9 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     var captchaToken by remember { mutableStateOf<String?>(null) }
     var captchaReset by remember { mutableIntStateOf(0) }
     val ready = !state.busy && code.length == 6 && password.length >= 10 && confirm == password
+    val haptics = rememberHaptics()
     val save = {
+        if (!ready && !state.busy) haptics.reject()
         if (ready) {
             focus.clearFocus()
             model.finishReset(code, password)
@@ -570,7 +576,11 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     var recovery by remember { mutableStateOf("") }
     LaunchedEffect(state.message, state.messageIsError) { if (state.messageIsError) code = "" }
     val ready = !state.busy && if (spare) SPARE_CODE.matches(recovery) else code.length == 6
-    val submit = { if (ready) { if (spare) model.recoverMfa(recovery) else model.verify(code) } }
+    val haptics = rememberHaptics()
+    val submit = {
+        if (!ready && !state.busy) haptics.reject()
+        if (ready) { if (spare) model.recoverMfa(recovery) else model.verify(code) }
+    }
     StepPage("Masuk", model::back, PhosphorPaths.ShieldCheck, "Verifikasi dua langkah", null, state.busy) {
         // Both ways cross-fade together, so the page never passes through an empty frame.
         AnimatedContent(spare, transitionSpec = { (fadeIn(tween(220)) togetherWith fadeOut(tween(220))).using(SizeTransform(clip = false)) },
@@ -587,7 +597,7 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
         Message(state)
         PrimaryButton(if (state.busy) "Memeriksa…" else "Verifikasi", submit, Modifier.padding(start = 16.dp, end = 16.dp, top = 20.dp).fillMaxWidth(),
             enabled = ready || state.busy, busy = state.busy)
-        PlainButton(if (spare) "Pakai kode autentikator" else "Autentikator hilang? Pakai kode pemulihan", { spare = !spare }, Modifier.padding(top = 4.dp),
+        PlainButton(if (spare) "Pakai kode autentikator" else "Autentikator hilang? Pakai kode pemulihan", { haptics.tick(); spare = !spare }, Modifier.padding(top = 4.dp),
             enabled = !state.busy)
     }
 }

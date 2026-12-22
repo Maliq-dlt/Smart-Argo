@@ -1,5 +1,6 @@
 package id.smartagro.app
 
+import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContentTransitionScope
 import androidx.compose.animation.ContentTransform
@@ -142,7 +143,7 @@ val LocalBarGlass = staticCompositionLocalOf { false }
 
 /** A control floating over media: the bar tint is drawn under the blur too, because the plant stage is not a blur source
  *  of the shell and the effect alone would leave the green label on the dark green sky. */
-private fun Modifier.floatingGlass(state: HazeState?, p: Palette, shape: androidx.compose.ui.graphics.Shape): Modifier =
+internal fun Modifier.floatingGlass(state: HazeState?, p: Palette, shape: androidx.compose.ui.graphics.Shape): Modifier =
     background(p.bar, shape).glassOver(state, p).border(.75.dp, p.barEdge, shape)
 
 /**
@@ -220,9 +221,10 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     val haze = LocalShellHaze.current
+    val context = LocalContext.current
     val roomy = LocalDensity.current.fontScale <= 1.6f
     val lensed = floating && LocalFloatingBackdrop.current != null
-    Row(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button, onClick = onClick)
+    Row(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button) { UiSounds.play(context, UiSounds.Cue.Close); onClick() }
         .graphicsLayer { alpha = if (pressed && !lensed) .45f else 1f }.semantics(mergeDescendants = true) { contentDescription = "Kembali ke $label" },
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.padding(start = 4.dp).heightIn(min = 36.dp)
@@ -258,7 +260,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
 @Composable fun TitledScreen(title: String, modifier: Modifier = Modifier, subtitle: String? = null, large: Boolean = true,
                              back: String? = null, onBack: (() -> Unit)? = null, state: LazyListState = rememberLazyListState(),
                              scrollingHeaderOnly: Boolean = false, accessory: (@Composable () -> Unit)? = null, leading: (@Composable () -> Unit)? = null,
-                             actions: @Composable RowScope.() -> Unit = {}, content: LazyListScope.() -> Unit) {
+                             actions: @Composable RowScope.() -> Unit = {}, listModifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     val p = palette
     val haze = remember { HazeState() }
     var titleHeight by remember { mutableIntStateOf(1) }
@@ -277,7 +279,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
             light, size.width * 1.18f))
         drawRect(Brush.verticalGradient(listOf(Color.Transparent, p.water.copy(alpha = .08f))))
     }) {
-        LazyColumn(Modifier.fillMaxSize().padding(top = if (scrollingHeaderOnly) top else 0.dp, bottom = LocalReadingInset.current)
+        LazyColumn(listModifier.fillMaxSize().padding(top = if (scrollingHeaderOnly) top else 0.dp, bottom = LocalReadingInset.current)
             .then(if (scrollingHeaderOnly) Modifier else Modifier.backdropSource(under).hazeSource(haze)), state = state,
             contentPadding = PaddingValues(top = if (scrollingHeaderOnly) 8.dp else top + 52.dp, bottom = LocalBottomClearance.current + 24.dp)) {
             if (scrollingHeaderOnly) item(key = "garden-header") {
@@ -365,22 +367,27 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         } }
         .padding(4.dp)) {
     Row(Modifier.fillMaxWidth().backdropSource(tabsBackdrop)
-        .drawBehind {
+        .drawWithCache {
             val w = size.width / items.size
-                val left = w * start.value.coerceIn(0f, last - 1f)
-            val width = w * end.value.coerceIn(1f, last) - left
             val cr = CornerRadius(size.height / 2)
-            drawRoundRect(Brush.verticalGradient(listOf(lensTop, lensBottom)), Offset(left, 0f), Size(width, size.height), cr)
-            drawRoundRect(lensRim, Offset(left + .6f, .6f), Size(width - 1.2f, size.height - 1.2f), cr, style = Stroke(1.dp.toPx()))
+            val lens = Brush.verticalGradient(listOf(lensTop, lensBottom))
+            val rimStroke = Stroke(1.dp.toPx())
+            val edgeStroke = Stroke(.65.dp.toPx())
             val inset = 2.dp.toPx()
-            drawRoundRect(p.tint.copy(alpha = if (p.dark) .28f else .14f), Offset(left + inset, inset),
-                Size(width - 2 * inset, size.height - 2 * inset), CornerRadius(cr.x - inset), style = Stroke(.65.dp.toPx()))
+            onDrawBehind {
+                val left = w * start.value.coerceIn(0f, last - 1f)
+                val width = w * end.value.coerceIn(1f, last) - left
+                drawRoundRect(lens, Offset(left, 0f), Size(width, size.height), cr)
+                drawRoundRect(lensRim, Offset(left + .6f, .6f), Size(width - 1.2f, size.height - 1.2f), cr, style = rimStroke)
+                drawRoundRect(p.tint.copy(alpha = if (p.dark) .28f else .14f), Offset(left + inset, inset),
+                    Size(width - 2 * inset, size.height - 2 * inset), CornerRadius(cr.x - inset), style = edgeStroke)
+            }
         }.selectableGroup()) {
         items.forEachIndexed { index, item ->
             val on = index == selected
             val tint by animateColorAsState(if (on) p.tint else p.secondary, Springs.smooth(), label = "Warna tab")
             Column(Modifier.weight(1f).heightIn(min = 54.dp).clip(shape)
-                .selectable(on, interactionSource = null, indication = null, role = Role.Tab) { if (!on) { haptics.tick(); onSelect(index) } }
+                .selectable(on, interactionSource = null, indication = null, role = Role.Tab) { if (!on) haptics.tick(); onSelect(index) }
                 .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 Icon(icon(if (on) item.selectedPath else item.path), null, Modifier.size(24.dp), tint = tint)
                 Text(item.label, style = T.caption.copy(fontSize = capped(11, 1.3f), lineHeight = capped(13, 1.3f)), color = tint, maxLines = 1, softWrap = false)
@@ -406,7 +413,6 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         var expanded by remember { mutableStateOf(false) }
         TanePopup("Tambah", expanded, { expanded = false }, Opening.Throw, end = true, trigger = {
             Box(Modifier.size(62.dp).glassChrome().clickable(role = Role.Button) {
-                haptics.tick()
                 expanded = true
             }, contentAlignment = Alignment.Center) {
                 if (!expanded || still) Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
@@ -602,15 +608,15 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
 
 private enum class Kind { Filled, Tinted, Raised, Plain }
 @Composable private fun AgroButton(kind: Kind, text: String, onClick: () -> Unit, modifier: Modifier, enabled: Boolean, busy: Boolean,
-                                   path: String?, destructive: Boolean, @DrawableRes logo: Int? = null, indicator: Boolean = true) {
+                                   path: String?, destructive: Boolean, @DrawableRes logo: Int? = null, indicator: Boolean = true, fill: State<Color>? = null) {
     val p = palette
-    val haptics = rememberHaptics()
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
     // Liquid Glass UI's GlassButton (MIT): a pressed button swells and catches light instead of shrinking and dimming.
     val still = LocalReducedMotion.current
     val swell = animateFloatAsState(if (pressed && enabled && !busy && !still) 1f else 0f, Motion.liquid(), label = "Tekan tombol")
     val sheen = Color.White.copy(alpha = if (p.dark) .10f else .16f)
+    val shine = remember(sheen) { Brush.verticalGradient(listOf(sheen, Color.Transparent)) }
     val accent = if (destructive) p.warn else p.tint
     val (bg, fg) = when {
         !enabled -> (if (kind == Kind.Plain) Color.Transparent else p.fill) to p.tertiary
@@ -621,10 +627,15 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
     }
     Row(modifier.heightIn(min = if (kind == Kind.Plain) 44.dp else 52.dp)
         .graphicsLayer { val s = 1f + .03f * swell.value; scaleX = s; scaleY = s; alpha = if (still && pressed) .82f else 1f }
-        .clip(RoundedCornerShape(50)).background(bg)
-        .drawWithContent { drawContent(); val k = swell.value; if (k > 0f) drawRect(Brush.verticalGradient(listOf(sheen.copy(alpha = sheen.alpha * k), Color.Transparent))) }
+        .clip(RoundedCornerShape(50))
+        .drawWithContent {
+            drawRect(if (enabled && !destructive && fill != null) fill.value else bg)
+            drawContent()
+            val k = swell.value
+            if (k > 0f) drawRect(shine, alpha = k)
+        }
         .then(if (kind == Kind.Raised) Modifier.border(1.dp, p.separator, RoundedCornerShape(50)) else Modifier)
-        .clickable(source, null, enabled = enabled && !busy, role = Role.Button) { haptics.press(); onClick() }
+        .clickable(source, null, enabled = enabled && !busy, role = Role.Button) { onClick() }
         .padding(horizontal = if (kind == Kind.Plain) 12.dp else 22.dp, vertical = 12.dp)
         .semantics { if (busy) stateDescription = "Sedang diproses" },
         horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
@@ -653,7 +664,7 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
         returning?.cancel()
         locked = true
         progress = 1f
-        haptics.success()
+        haptics.tick()
         UiSounds.play(context, UiSounds.Cue.Confirm)
         action()
         return true
@@ -709,8 +720,8 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
 /** The prominent action of a screen (HIG buttons: one prominent style per view). */
 /** With [indicator] false a busy button keeps its size and says it is working in its own words ("Masuk…"), without a spinner. */
 @Composable fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false,
-                              path: String? = null, destructive: Boolean = false, indicator: Boolean = true) =
-    AgroButton(Kind.Filled, text, onClick, modifier, enabled, busy, path, destructive, indicator = indicator)
+                              path: String? = null, destructive: Boolean = false, indicator: Boolean = true, accent: State<Color>? = null) =
+    AgroButton(Kind.Filled, text, onClick, modifier, enabled, busy, path, destructive, indicator = indicator, fill = accent)
 @Composable fun TintedButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true, busy: Boolean = false,
                              path: String? = null, destructive: Boolean = false) = AgroButton(Kind.Tinted, text, onClick, modifier, enabled, busy, path, destructive)
 /**
@@ -803,7 +814,7 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
 }
 
 private enum class Detent { Hidden, Half, Full }
-private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f, .2f, 1f))
+private val sheetTravel = tween<Float>(300, easing = Motion.EaseOut)
 
 /** A native modal window with foundation drag anchors. Both the opening and the release use the same bounded tween. */
 @Composable fun AgroSheet(title: String, onDismiss: () -> Unit, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null,
@@ -814,21 +825,32 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
     val scope = rememberCoroutineScope()
     val close by rememberUpdatedState(onDismiss)
     var closing by remember { mutableStateOf(false) }
-    fun dismiss() {
-        if (!closing) {
-            closing = true
-            scope.launch { drag.animateTo(Detent.Hidden, sheetTravel); close() }
-        }
-    }
     val still = LocalReducedMotion.current
-    LaunchedEffect(closeRequested) {
-        if (closeRequested && !closing) {
-            closing = true
-            if (!still) drag.animateTo(Detent.Hidden, Motion.fade(420))
+    val context = LocalContext.current
+    val back = remember { Animatable(0f) }
+    val opacity = remember { Animatable(if (still) 0f else 1f) }
+    fun dismiss() {
+        if (closing) return
+        closing = true
+        UiSounds.play(context, UiSounds.Cue.Close)
+        scope.launch {
+            if (still) opacity.animateTo(0f, Motion.fade(Motion.REDUCED_FADE))
+            else drag.animateTo(Detent.Hidden, tween(150, easing = Motion.EaseOut))
             close()
         }
     }
+    LaunchedEffect(closeRequested) { if (closeRequested) dismiss() }
     Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // Register in the dialog dispatcher before the content, so its own handler wins.
+        PredictiveBackHandler(!closing) { events ->
+            try {
+                events.collect { back.snapTo(it.progress) }
+                dismiss()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                scope.launch { back.animateTo(0f, if (still) Motion.fade(Motion.REDUCED_FADE) else Motion.screen()) }
+                throw cancelled
+            }
+        }
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f) }
         BoxWithConstraints(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
@@ -851,12 +873,15 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
             }
             LaunchedEffect(height > 0) {
                 if (height > 0) {
-                    drag.animateTo(start, sheetTravel)
+                    if (still) {
+                        drag.animateTo(start, snap())
+                        opacity.animateTo(1f, Motion.fade(Motion.REDUCED_FADE))
+                    } else drag.animateTo(start, sheetTravel)
                     entered = true
                 }
             }
             LaunchedEffect(drag.settledValue, entered) {
-                if (entered && !closing && drag.settledValue == Detent.Hidden) close()
+                if (entered && !closing && drag.settledValue == Detent.Hidden) dismiss()
             }
             val nested = remember(drag) { object : NestedScrollConnection {
                 override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset =
@@ -878,13 +903,19 @@ private val sheetTravel = tween<Float>(320, easing = CubicBezierEasing(.2f, .8f,
             Box(Modifier.fillMaxSize().drawBehind {
                 if (height > 0 && !drag.offset.isNaN()) {
                     val visible = ((height - drag.offset) / min(height.toFloat(), room / 2f).coerceAtLeast(1f)).coerceIn(0f, 1f)
-                    drawRect(Color.Black.copy(alpha = .32f * visible))
+                    drawRect(Color.Black.copy(alpha = .32f * visible * opacity.value * (1f - .35f * back.value)))
                 }
             }
                 .clickable(interactionSource = null, indication = null, onClick = ::dismiss).clearAndSetSemantics { })
             Column(modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth()
-                .offset { IntOffset(0, if (drag.offset.isNaN()) height else drag.offset.roundToInt()) }.onSizeChanged { height = it.height }
-                .graphicsLayer { alpha = if (height == 0) 0f else 1f }
+                .onSizeChanged { height = it.height }
+                .graphicsLayer {
+                    val f = if (still) 0f else back.value
+                    alpha = if (height == 0 || drag.offset.isNaN()) 0f else opacity.value * (if (still) 1f - .25f * back.value else 1f)
+                    translationY = (if (drag.offset.isNaN()) size.height else drag.offset) + size.height * .12f * f
+                    scaleX = 1f - .04f * f
+                    scaleY = scaleX
+                }
                 .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)).background(p.canvas).then(surface)
                 .semantics { paneTitle = title }
                 .nestedScroll(nested).anchoredDraggable(drag, Orientation.Vertical, enabled = entered && !closing,

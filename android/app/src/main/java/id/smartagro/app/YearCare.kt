@@ -65,6 +65,12 @@ internal fun exampleYear(potId: String, now: Instant, zone: ZoneId = ZoneId.syst
     return out
 }
 
+/** The journal that streaks and recaps read: practice mode shows the same example history
+ *  as "Setahun merawat" (one per practice pot) with today's practice notes on top; a real account always uses its own notes. */
+internal fun shownJournal(state: AppState, now: Instant): List<CareEntry> =
+    if (state.demo && ZoneId.systemDefault().let { zone -> state.careJournal.all { it.observedAt.atZone(zone).toLocalDate() == now.atZone(zone).toLocalDate() } })
+        state.units.flatMap { exampleYear(it.id, now) } + state.careJournal else state.careJournal
+
 private operator fun YearOfWatering.get(date: LocalDate): Int {
     val i = ChronoUnit.DAYS.between(start, date)
     return if (i in 0L until days.toLong()) counts[i.toInt()] else 0
@@ -149,7 +155,7 @@ private fun YearOfWatering.summary(date: LocalDate) =
                         if (still) height.snapTo(fraction) else height.animateTo(fraction, Motion.element())
                     }
                     Column(Modifier.weight(1f).selectable(on, interactionSource = null, indication = null, role = Role.Tab) {
-                        tick(); choice = i; picked = null
+                        if (!on || picked != null) { tick(); choice = i; picked = null }
                     }.semantics { contentDescription = "$name, $n kali siram" }, horizontalAlignment = Alignment.CenterHorizontally) {
                         Spacer(Modifier.fillMaxWidth(.72f).height(72.dp).background(p.fill, RoundedCornerShape(6.dp))
                             .drawBehind {

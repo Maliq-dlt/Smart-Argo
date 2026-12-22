@@ -10,7 +10,7 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES" android:usesPermissionFlags="neverForLocation" />
-    <application android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="Tane"
+    <application android:enableOnBackInvokedCallback="true" android:allowBackup="false" android:fullBackupContent="false" android:dataExtractionRules="@xml/data_extraction_rules" android:label="Tane"
         android:icon="@mipmap/ic_agro" android:theme="@style/Theme.SmartAgro"
         android:networkSecurityConfig="@xml/network_security_config" android:usesCleartextTraffic="false" android:supportsRtl="true">
         <activity android:launchMode="singleTop" android:name=".MainActivity" android:theme="@style/Theme.SmartAgro.Starting" android:exported="true" android:configChanges="uiMode" android:windowSoftInputMode="adjustResize">
