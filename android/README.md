@@ -2,7 +2,7 @@
 
 Aplikasi native Kotlin dan Jetpack Compose untuk Android 8.0 (API 26) ke atas. Tane memakai akun dan backend yang sama dengan [web](../README.md) dan [iOS](../ios/README.md). Pilih **Coba tanpa akun** untuk mempelajari aplikasi dengan data latihan.
 
-[![Hari ini, grafik mingguan dan Detail dalam mode gelap di emulator Android API 35](../docs/images/android.webp)](../docs/android-v0.2.13.md)
+[![Hari ini, grafik mingguan dan Detail dalam mode gelap di emulator Android API 35](../docs/images/android.webp)](../docs/android-v0.2.14.md)
 
 Di **Detail**, pilih **Sematkan pot ini** untuk memprioritaskan pot saat kabar island muncul. Kabar island memakai notifikasi native OS (Android 16 Live Updates / HyperOS HyperIsland / Samsung Now Bar / OPPO Live Alerts / vivo Origin Island) yang muncul otomatis hanya saat ada kejadian baru lalu menutup sendiri. Lihat [catatan rilis dan hasil pengujian](../docs/android-v0.2.13.md).
 

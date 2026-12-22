@@ -17,6 +17,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
@@ -57,7 +60,7 @@ import java.time.temporal.ChronoUnit
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: Int?, ref: Reference?, val health: Health) {
+private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: Int?, val ref: Reference?, val health: Health) {
     val word = moistureWord(health.moisture, ref)
 }
 
@@ -65,20 +68,22 @@ private class PlantCard(val unit: PlantUnit, val species: SpeciesSpec, val day: 
  * One pot on Hari ini (a sensor pot, or a garden plant without a device), with the words its focus card and its row share.
  * A garden plant has no readings ([unitId] null), so it never asks for water by itself.
  */
-internal class Pot(val id: String, val name: String, val siteId: String?, val attention: Attention, val wet: Boolean,
+internal class Pot(val id: String, val name: String, val siteId: String?, val care: PotCare,
                   val moisture: Double?, val at: Instant?, val species: Int, val day: Int?, val unitId: String?, val health: Health?, val awaitingReading: Boolean = false,
                   val open: () -> Unit) {
+    val attention get() = care.attention
+    val wet get() = care.wet
     val words = when {
         unitId == null -> "Tanpa sensor"
         awaitingReading -> "Siram dicatat"
-        else -> statusWords(attention, wet)
+        else -> statusWords(attention, wet, care.check)
     }
 }
 
 private fun Pot.sentence(allFine: Boolean) = when {
     unitId == null -> "Catat siraman di jurnal tanaman."
     awaitingReading -> "Tunggu bacaan berikutnya."
-    else -> statusSentence(attention, wet, allFine, at?.let { time(it) })
+    else -> statusSentence(attention, wet, allFine, at?.let { time(it) }, care.check)
 }
 
 @Composable private fun toneOf(pot: Pot): Color = palette.let { p ->
@@ -178,13 +183,13 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
         PlantCard(u, species, day, liveReferenceFor(species, carePlant, state.demo), healths.getValue(u.id))
     }
     val pots = cards.map { c ->
-        val care = potCare(state, c.unit, c.health, c.word, now)
-        Pot(c.unit.id, c.unit.name, cycles.firstOrNull { it.unitId == c.unit.id }?.siteId, care.attention,
-            care.wet, c.health.moisture, c.health.samples[Sensor.Moisture]?.at,
+        val care = potCare(state, c.unit, c.health, c.ref, now)
+        Pot(c.unit.id, c.unit.name, cycles.firstOrNull { it.unitId == c.unit.id }?.siteId, care,
+            c.health.moisture, c.health.samples[Sensor.Moisture]?.at,
             c.species.speciesId, c.day, c.unit.id, c.health,
             care.attention == Attention.NeedsWater && waitsForReading(state, c.unit.id, now)) { model.openUnit(c.unit) }
     } + cycles.filter { plant -> state.units.none { it.id == plant.unitId } }.map { plant ->
-        Pot("cycle-${plant.id}", plant.name, plant.siteId, Attention.Fine, false, null, null, plant.species,
+        Pot("cycle-${plant.id}", plant.name, plant.siteId, PotCare(Attention.Fine, false), null, null, plant.species,
             ChronoUnit.DAYS.between(plant.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0), null, null) { model.openGarden(plant) }
     }
     val peek = rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<PeekState, String>(
@@ -194,8 +199,8 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
     )) { PeekState() }
     val reaction = gardenReaction(pots, state.cachedAt != null || !state.catalogLoaded && state.messageIsError)
     LocalGardenReaction.current?.let { target -> SideEffect { target.value = reaction } }
-    val allFine = pots.all { it.attention == Attention.Fine }
-    val focus = pickFocus(pots, { it.attention }, state.selectedUnit?.id) { it.id }
+    val allFine = pots.all { it.attention == Attention.Fine && !it.wet }
+    val focus = pickFocus(pots, { it.care }, state.selectedUnit?.id) { it.id }
     // The focus pot's recent moisture, when its readings are loaded (it is the pot last opened); never a made-up line.
     val trace = focus?.unitId?.takeIf { it == state.selectedUnit?.id }?.let { dayTrace(state.history) }
 
@@ -292,7 +297,6 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
                     val measured = when {
                         pending != null || focus.awaitingReading -> "Siram dicatat"
                         focus.unitId == null -> "Belum ada sensor di pot ini"
-                        state.demo -> "Data latihan"
                         focus.at == null -> "Menunggu kabar pertama"
                         else -> "Diukur " + ago(focus.at, now).replaceFirstChar { it.lowercase() }
                     }
@@ -303,7 +307,7 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
                         FocusCard(focus, sites.find { it.id == focus.siteId }?.name, sentence, measured, trace,
                             watering = pending != null, zoomKey = focus.unitId?.let { "unit-$it" }, onOpen = focus.open) {
                             if (focus.unitId != null && (pending != null ||
-                                    focus.attention == Attention.NeedsWater && !focus.awaitingReading)) {
+                                    focus.attention == Attention.NeedsWater && focus.care.check == null && !focus.awaitingReading)) {
                                 WateringButton(focus.unitId, pending, state, model)
                             }
                         }
@@ -312,7 +316,8 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
             }
             // The other pots, by where they stand; pots without a place are "Pot saya". The focus pot is not repeated, and a
             // place with nothing left to list does not show.
-            val rest = pots.filter { it !== focus }
+            // Pots that need a look come first; the rest keep their own order, so tiles do not shuffle with every reading.
+            val rest = pots.filter { it !== focus }.sortedWith(compareBy(urgency) { if (it.awaitingReading) PotCare(Attention.Fine, false) else it.care })
             val groups = sites.map { site -> "site-${site.id}" to (site.name to rest.filter { it.siteId == site.id }) } +
                 ("mine" to ("Pot saya" to rest.filter { pot -> sites.none { it.id == pot.siteId } }))
             groups.filter { (_, group) -> group.second.isNotEmpty() }.forEach { (key, group) ->
@@ -424,13 +429,12 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
                 place?.let { Text(it, style = T.subhead, color = p.secondary) }
                 if (pot.unitId != null) RollingPercent(pot.moisture, Modifier.padding(top = 12.dp))
             }
-            key(pot.id) {
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = 8.dp, bottom = 8.dp)
-                    .size(plantWidth).moisturePool(pot.moisture, watering).floatingLeaf(pot.moisture, watering))
-            }
             val plant = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).width(plantWidth).height(plantWidth * 1.18f)
                 .nagiInterest("pot-${pot.id}")
-            if (render != null) PlantStage(render, plant.brushes(sway, tap = false), sway, breeze = true,
+            // The same cut-open pot Rincian shows, so the card and the screen it grows into are one object.
+            if (render != null && pot.moisture != null) key(pot.id) {
+                FocusPot(render, plant.brushes(sway, tap = false), sway, pot.moisture, referenceFor(pot.species)?.low, watering)
+            } else if (render != null) PlantStage(render, plant.brushes(sway, tap = false), sway, breeze = true,
                 dryness = referenceFor(pot.species)?.let { r -> pot.moisture?.let { m -> ((r.low + 10 - m) / 20).toFloat().coerceIn(0f, 1f) } } ?: 0f)
             else PlantScene(plant, onion = pot.species == 2, speciesId = pot.species, day = pot.day, moisture = pot.moisture, cutaway = true)
         }
@@ -456,6 +460,33 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
     }
 }
 
+/** The water shown in the soil, 0..1. An [impact] (0..1) displaces it only briefly; it is never a predicted reading. */
+internal fun poolLevel(percent: Double?, impact: Float): Float? {
+    if (percent == null || !percent.isFinite() || percent !in 0.0..100.0) return null
+    val rise = if (impact <= 0f || impact >= 1f) 0f else kotlin.math.sin(Math.PI * impact).toFloat() * .09f
+    return (percent.toFloat() / 100f + rise).coerceIn(0f, 1f)
+}
+
+/** The focus plant with its soil cut open. A recorded watering moves the surface for a second; the level stays the reading. */
+@Composable private fun FocusPot(render: PlantRender, modifier: Modifier, sway: Sway, moisture: Double, low: Double?, watering: Boolean) {
+    val still = LocalReducedMotion.current
+    val level = remember { Animatable(moisture.toFloat().coerceIn(0f, 100f)) }
+    val splash = remember { Animatable(1f) }
+    var before by remember { mutableStateOf(watering) }
+    LaunchedEffect(moisture, still) {
+        val to = moisture.toFloat().coerceIn(0f, 100f)
+        if (still) level.snapTo(to) else level.animateTo(to, Motion.screen())
+    }
+    LaunchedEffect(watering, still) {
+        val play = watering && !before && !still
+        before = watering
+        if (play) { splash.snapTo(0f); splash.animateTo(1f, tween(1160, easing = FastOutSlowInEasing)) } else splash.snapTo(1f)
+    }
+    OpenPot(render, modifier, sway, breeze = true, light = Color.White,
+        wilt = { if (still || low == null) 0f else ((low + 10 - level.value) / 20).toFloat().coerceIn(0f, 1f) * .3f },
+        night = { 0f }) { poolLevel(level.value.toDouble().coerceIn(0.0, 100.0), splash.value) ?: 0f }
+}
+
 internal const val WATER_BEAT_MS = 380L
 
 @Composable private fun WateringButton(unitId: String, pending: PendingCare?, state: AppState, model: AgroViewModel) {
@@ -472,7 +503,7 @@ internal const val WATER_BEAT_MS = 380L
     val label = when { success -> "Tersiram"; undo -> "Urungkan"; else -> "Sudah disiram" }
     val fill by animateColorAsState(when {
         undo -> p.soft.copy(alpha = 0f)
-        success || enabled -> p.soft
+        success || enabled -> p.tint
         else -> p.fill
     }, Motion.fade(150), label = "Tombol siram")
     Box(Modifier.heightIn(min = 52.dp).clip(CircleShape).background(fill)
@@ -485,13 +516,14 @@ internal const val WATER_BEAT_MS = 380L
         }.semantics { liveRegion = LiveRegionMode.Polite },
         contentAlignment = Alignment.Center) {
         AnimatedContent(label, transitionSpec = {
-            calm(150).using(null)
+            // The old words leave before the new ones come, so two labels never lie on top of each other.
+            (fadeIn(tween(130, 70)) togetherWith fadeOut(tween(60))).using(null)
         }, contentAlignment = Alignment.Center, label = "Catatan siram") { text ->
             Row(Modifier.padding(horizontal = if (text == "Urungkan") 12.dp else 22.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (text == "Tersiram") DrawnCheck(p.onSoft)
+                if (text == "Tersiram") DrawnCheck(p.onTint)
                 Text(text, style = if (text == "Urungkan") T.body else T.headline, textAlign = TextAlign.Center,
-                    color = when { !enabled && !success -> p.tertiary; text == "Urungkan" -> p.tint; else -> p.onSoft })
+                    color = when { !enabled && !success -> p.tertiary; text == "Urungkan" -> p.tint; else -> p.onTint })
             }
         }
     }
@@ -556,7 +588,7 @@ internal const val WATER_BEAT_MS = 380L
  * TalkBack reads one complete measurement.
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun RollingPercent(value: Double?, modifier: Modifier = Modifier) {
+@Composable internal fun RollingPercent(value: Double?, modifier: Modifier = Modifier, roll: Boolean = true) {
     val p = palette
     val spoken = value?.let { "${it.roundToInt()} persen lembap" } ?: "Belum ada bacaan lembap"
     // FlowRow keeps "lembap" intact as one word on narrow focus cards instead of breaking mid-word ("lemb/ap", section 15).
@@ -564,7 +596,8 @@ internal const val WATER_BEAT_MS = 380L
         verticalArrangement = Arrangement.spacedBy(0.dp), itemVerticalAlignment = Alignment.Bottom) {
         val figure = T.figure.copy(fontSize = capped(56), lineHeight = capped(60))
         if (value == null) Text("—", style = figure, color = p.ink)
-        else RollingText("${value.roundToInt()}%", figure, p.ink)
+        else if (roll) RollingText("${value.roundToInt()}%", figure, p.ink)
+        else Text("${value.roundToInt()}%", style = figure.copy(fontFeatureSettings = "tnum"), color = p.ink)
         if (value != null) Text("lembap", Modifier.padding(bottom = 9.dp), style = T.callout, color = p.secondary, maxLines = 1, softWrap = false)
     }
 }

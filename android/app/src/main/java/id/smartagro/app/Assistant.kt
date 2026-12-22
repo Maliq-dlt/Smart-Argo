@@ -79,6 +79,8 @@ internal data class PotFacts(
     val moisture: Double?, val word: Word?, val temperature: Double?, val hot: Boolean, val ph: Double?, val phWord: Word?,
     /** Share of the shown range the moisture sat within its reference, and that range in words ("24 jam", "7 hari"). */
     val okShare: Float?, val range: String?,
+    /** What to check before watering, when the rule doubts the reading. */
+    val check: String? = null,
 ) {
     val reading get() = moisture != null || temperature != null || ph != null
 }
@@ -96,7 +98,7 @@ internal fun potFacts(state: AppState, unit: PlantUnit, now: Instant): PotFacts 
         zoneSplit(state.history, Sensor.Moisture, ref, window).takeIf { it.total > 0 }?.let { it.share(it.ok) } else null
     return PotFacts(unit.name, species.name, species.speciesId, day, day?.let { phaseAt(species.phases, it) },
         h.moisture, moistureWord(h.moisture, ref), h.temperature, ref != null && h.temperature != null && h.temperature >= ref.hotC,
-        h.ph, phWord(h.ph, ref), share, state.historyRange.label)
+        h.ph, phWord(h.ph, ref), share, state.historyRange.label, checkFirst(state, unit.id))
 }
 
 private fun pct(v: Double) = "${v.roundToInt()}%"
@@ -107,6 +109,7 @@ internal fun summaryLine(f: PotFacts): String {
     return when {
         !f.reading -> "Aku belum dapat kabar dari ${f.name}. Periksa daya dan Wi-Fi alatnya, ya."
         m == null -> "Sensor lembap ${f.name} belum siap. Suhu dan pH tetap kupantau."
+        f.word?.tone == Tone.Dry && f.check != null -> "Tanah ${f.name} terbaca kering, ${pct(m)}. ${f.check}, ya."
         f.word?.text == "Kering" -> "Tanah ${f.name} kering, ${pct(m)}. Siram hari ini, ya."
         f.word?.tone == Tone.Dry -> "Tanah ${f.name} mulai kering, ${pct(m)}. Siram nanti sore."
         f.word?.tone == Tone.Wet -> "Tanah ${f.name} masih basah, ${pct(m)}. Tunda siram dulu."

@@ -142,7 +142,7 @@ internal const val NAGI_HOME_LOOK_MS = 450L
 /** Whether a saved place ([FloatingNagi]'s `left`, x and y as shares of the room) is on the bar; null is his perch. */
 internal fun onBarNow(left: FloatArray?) = left?.let { it[1] > .999f } ?: true
 /** How long Nagi sits in full view when he has something to show, before he slips behind the bar (38f). */
-internal const val NAGI_SEEN_MS = 5_000L
+internal const val NAGI_SEEN_MS = 2_000L
 private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk dua kali untuk bertanya. Geser aku ke mana saja."
 
 /**

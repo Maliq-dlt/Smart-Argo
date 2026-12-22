@@ -6,6 +6,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -42,6 +43,21 @@ class IslandTest {
         assertEquals("Perlu air", news.words)
         assertTrue(news.value.endsWith("%"))
         assertNotNull(news.moisture)
+    }
+
+    @Test fun practiceReadingsAreFromThisHourAndTheWateringPotLeads() {
+        val before = java.time.Instant.now()
+        val state = readDemo(ApplicationProvider.getApplicationContext<Context>())
+        val now = java.time.Instant.now()
+        state.overviews.forEach { o ->
+            val minutes = java.time.Duration.between(o.at, now).toMinutes()
+            assertTrue("${o.id}: $minutes", minutes in 0..45)
+        }
+        assertTrue(demoHistory(ApplicationProvider.getApplicationContext<Context>(), "case-0").all { !it.at.isAfter(now) && it.at.isAfter(before.minusSeconds(8 * 86_400L)) })
+        // 9 % is a doubted sensor and 31 % has a flow to check; 30 % is the driest pot that simply needs water.
+        assertEquals("Cabai halaman", islandNews(state, now)!!.unit.name)
+        assertEquals("Periksa posisi sensor", checkFirst(state, "case-4"))
+        assertEquals(null, checkFirst(state, "case-8"))
     }
 
     @Test fun pinnedPotWinsUntilReleasedOrRemovedAndNeverChangesTheGardenOrder() {
@@ -163,7 +179,8 @@ class IslandTest {
         compose.onNode(hasText("Hari ini") and hasClickAction()).performClick()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cabai halaman"))
         compose.onNodeWithText("Cabai halaman").performSemanticsAction(SemanticsActions.OnClick)
-        val pin = compose.onNodeWithTag("pin-pot").performScrollTo()
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("pin-pot"))
+        val pin = compose.onNodeWithTag("pin-pot")
         pin.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
         pin.assertIsOn()
         pin.performSemanticsAction(SemanticsActions.OnClick).assertIsOff()

@@ -13,10 +13,11 @@ import kotlin.math.roundToInt
 internal enum class IslandKind { Water, Hot, Power, Stale, Wet, Saved, Status }
 
 internal data class IslandNews(
-    val unit: PlantUnit, val attention: Attention, val kind: IslandKind,
+    val unit: PlantUnit, val care: PotCare, val kind: IslandKind,
     val words: String, val value: String, val spoken: String,
     val speciesId: Int = 1, val day: Int = 45, val moisture: Double? = null,
 ) {
+    val attention get() = care.attention
     val key get() = unit.id to kind
     val announce get() = kind != IslandKind.Status && kind != IslandKind.Saved
     /** Nagi reminds (water, power, a note taken); Ritsu reads data (heat, wet, delay), as in the motion study. */
@@ -32,10 +33,9 @@ private fun islandItem(state: AppState, unit: PlantUnit, cycle: GardenPlant?, no
     val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, today).toInt().coerceAtLeast(0) }
         ?: (if (state.demo) practiceDay(unit.id) else 30)
     val moisture = h.moisture?.takeIf { it in 0.0..100.0 }
-    val word = moistureWord(moisture, if (state.demo && species.curated) referenceFor(species.speciesId) else null)
-    val care = potCare(state, unit, h, word, now)
+    val care = potCare(state, unit, h, if (state.demo && species.curated) referenceFor(species.speciesId) else null, now)
     fun item(kind: IslandKind, words: String, value: String = "–", reading: String = "") =
-        IslandNews(unit, care.attention, kind, words, value, listOf(unit.name, words, reading).filter { it.isNotBlank() }.joinToString(", "),
+        IslandNews(unit, care, kind, words, value, listOf(unit.name, words, reading).filter { it.isNotBlank() }.joinToString(", "),
             speciesId = species.speciesId, day = day, moisture = moisture)
 
     val ov = state.overviews.find { it.id == unit.id }
@@ -62,7 +62,7 @@ private fun islandItem(state: AppState, unit: PlantUnit, cycle: GardenPlant?, no
     val percent = moisture?.roundToInt()
     if (waitsForReading(state, unit.id, now))
         return item(IslandKind.Saved, "Siram dicatat", "✓", "Menunggu bacaan berikutnya")
-    if (percent != null && care.attention == Attention.NeedsWater)
+    if (percent != null && care.attention == Attention.NeedsWater && care.check == null)
         return item(IslandKind.Water, "Perlu air", "$percent%", "Kelembapan $percent persen")
     val cell = h.battery?.takeIf { it.volts.isFinite() && it.volts > 0 && fresh(it.at, now) }
     if (cell != null && cell.volts < 3.4) {
@@ -73,7 +73,7 @@ private fun islandItem(state: AppState, unit: PlantUnit, cycle: GardenPlant?, no
     if (percent == null) return item(IslandKind.Status,
         h.sensorStatuses[Sensor.Moisture]?.takeUnless { it == SensorStatus.Ready }?.label ?: "Belum ada kabar")
     val wet = care.wet && care.attention == Attention.Fine
-    return item(if (wet) IslandKind.Wet else IslandKind.Status, if (wet) "Tanah basah" else statusWords(care.attention),
+    return item(if (wet) IslandKind.Wet else IslandKind.Status, if (wet) "Tanah basah" else statusWords(care.attention, check = care.check),
         "$percent%", "Kelembapan $percent persen")
 }
 
@@ -96,9 +96,9 @@ internal fun islandItems(state: AppState, now: Instant): List<IslandNews> {
     val items = state.units.map { unit ->
         islandItem(state, unit, cycles.firstOrNull { it.unitId == unit.id }, now)
     }
-    val alerts = items.filter { it.announce }.sortedBy { it.kind.ordinal }
+    val alerts = items.filter { it.announce }.sortedWith(compareBy<IslandNews> { it.kind.ordinal }.thenBy(urgency) { it.care })
     val first = items.firstOrNull { it.unit.id == state.islandUnitId } ?: alerts.firstOrNull()
-        ?: pickFocus(items, { it.attention }, state.selectedUnit?.id) { it.unit.id } ?: return emptyList()
+        ?: pickFocus(items, { it.care }, state.selectedUnit?.id) { it.unit.id } ?: return emptyList()
     return listOf(first) + alerts.filterNot { it.unit.id == first.unit.id }
 }
 

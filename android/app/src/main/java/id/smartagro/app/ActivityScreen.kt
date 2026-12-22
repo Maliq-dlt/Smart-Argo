@@ -496,7 +496,7 @@ private fun dayLabel(day: LocalDate): String = when (day) {
                         moisture = null, cutaway = true, day = view.today, arrival = null)
                 }
                 Text(pot.name, Modifier.padding(top = 6.dp), style = T.caption, color = p.ink,
-                    textAlign = TextAlign.Center, maxLines = if (large) 2 else 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    textAlign = TextAlign.Center, minLines = 2, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }
@@ -616,7 +616,7 @@ internal fun chartHeader(label: String, at: Instant?, week: Boolean) = "$label Â
     val haptics = rememberHaptics()
     val split = splits.first { it.first == focus }.second
     val flower: @Composable () -> Unit = {
-        DayFlower(readings, window, focus, ref, week, flowerShown, split?.takeIf { it.total > 0 }?.let { it.share(it.ok) })
+        DayFlower(readings, window, focus, ref, week, flowerShown, split)
     }
     ChartPanel(if (week) "Kondisi 7 hari" else "Kondisi 24 jam", Modifier.nagiInterest("chart-summary"), trailing = {
         TalkingMascot(model, unitId, Speaker.Ritsu, facts, Modifier.width(34.dp))
@@ -635,7 +635,7 @@ internal fun chartHeader(label: String, at: Instant?, week: Boolean) = "$label Â
                             Text(when {
                                 split == null -> "Belum ada acuan"
                                 split.total == 0L -> "Belum ada bacaan"
-                                else -> "${(split.share(split.ok) * 100).roundToInt()}% waktu pas"
+                                else -> fitTime(split, week).let { (ok, all, unit) -> "Pas $ok dari $all $unit" }
                             }, style = T.footnote, color = p.secondary)
                         }
                         Text(h.value(s)?.let { valueWithUnit(s, it) } ?: "â€”", style = T.subhead.copy(fontWeight = FontWeight.SemiBold), color = p.ink)

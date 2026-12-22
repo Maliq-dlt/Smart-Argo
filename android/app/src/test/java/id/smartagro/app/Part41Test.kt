@@ -19,14 +19,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 class Part41Test {
-    @Test fun moistureScaleAndZones() {
-        assertEquals(0f, rulerFraction(-1.0), 0f)
-        assertEquals(.55f, rulerFraction(55.0), 0f)
-        assertEquals(1f, rulerFraction(120.0), 0f)
-        assertEquals(listOf(0f..0.39f, .39f..0.88f, .88f..1f), rulerZones(referenceFor(1)))
-        assertTrue(rulerZones(null).isEmpty())
-    }
-
     @Test fun phaseBoundsAndOutside() {
         val ranges = SpeciesCatalog.phaseRanges(1)
         assertEquals(0, currentPhase(ranges, 0))
@@ -65,13 +57,11 @@ class Part41UiTest {
                 var selected by remember { mutableIntStateOf(2) }
                 var query by remember { mutableStateOf("") }
                 Column(Modifier.verticalScroll(rememberScrollState())) {
-                    MoistureRuler(55.0, referenceFor(1))
                     PhaseGuide(1, 31)
                     SpeciesPicker(query, { query = it }, selected, { selected = it })
                 }
             }
         } } }
-        compose.onNodeWithContentDescription("Kelembapan 55 persen, rentang baik 39 sampai 88 persen").assertIsDisplayed()
         val flowering = compose.onNodeWithContentDescription("Fase berbunga, hari 31 sampai 55, sedang berjalan")
         flowering.assert(SemanticsMatcher.keyIsDefined(SemanticsActions.Collapse))
         compose.onNodeWithContentDescription("Fase awal tanam, hari 0").performClick()

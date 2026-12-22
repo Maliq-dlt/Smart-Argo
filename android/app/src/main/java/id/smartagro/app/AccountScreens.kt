@@ -306,7 +306,7 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
             },
             subtitle = if (Appearance.island && !allowed) "Izin notifikasi belum aktif" else "Muncul otomatis saat ada kabar baru",
         )
-        Cell(
+        if (BuildConfig.DEBUG) Cell(
             "Uji kabar island",
             subtitle = "Kirim contoh kabar ke island HP selama 10 detik",
             onClick = {

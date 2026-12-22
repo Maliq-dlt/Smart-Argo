@@ -241,7 +241,7 @@ class AppFlowTest {
         compose.onNode(hasText("Siram hari ini") and hasAnyAncestor(hasScrollToNodeAction())).assertExists()
         screenshot("03-dashboard")
         // A dry pot offers one action: picking the amount records it, and Urungkan takes it back before it is sent.
-        compose.onNode(hasText("Catat siram") and hasClickAction()).performScrollTo().performClick()
+        compose.onNode(hasText("Catat siram") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Simpan").performClick()
         compose.onNodeWithText("Siram dicatat", substring = true).assertExists()
         compose.onNodeWithText("Urungkan").performClick()
@@ -446,7 +446,8 @@ class AppFlowTest {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         compose.onNodeWithText(hello()).assertIsDisplayed()
         // The focus card leads with the pot that needs water, in words, with the one action that fits.
-        compose.onAllNodesWithText("Perlu air").onFirst().assertIsDisplayed()
+        compose.onNodeWithText("Cabai halaman").assertIsDisplayed()
+        compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertIsDisplayed()
         compose.mainClock.autoAdvance = false
         compose.onNodeWithText("Sudah disiram").performClick()
         compose.mainClock.advanceTimeBy(300)
@@ -461,19 +462,43 @@ class AppFlowTest {
         compose.onNodeWithText("Siram hari ini.", substring = true).assertIsDisplayed()
     }
 
+    @Test fun aPotToCheckSaysTheSameOnEveryLine() {
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
+        compose.runOnIdle { model.openUnit(model.state.units.first { it.name == "Cabai balkon" }) }
+        compose.onNodeWithText("Tanah terbaca kering. Cek aliran air dulu.").assertExists()
+        compose.onNodeWithText("Siram hari ini", substring = true).assertDoesNotExist()
+        compose.onNodeWithText("Catat siram").assertDoesNotExist()
+    }
+
+    @Test fun rincianTravelsThroughTheDayAndBack() {
+        compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
+        compose.runOnIdle { model.openUnit(model.state.units.first { it.name == "Cabai halaman" }) }
+        val track = compose.onNodeWithContentDescription("Geser jam untuk melihat tanah sebelumnya")
+        track.assertExists()
+        compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertExists()
+        track.performSemanticsAction(SemanticsActions.SetProgress) { it(DAY_MINUTES - 720f) }
+        compose.onNodeWithText("saat itu.", substring = true).assertExists()
+        compose.onNodeWithText("Sampai sekarang", substring = true).assertExists()
+        compose.onNodeWithText("Sekarang").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertExists()
+    }
+
     @Test fun practiceWateringFollowsItsPotThroughDetailAndBackUntilTheNextReading() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
-        val pot = compose.runOnIdle { model.state.units.first { it.name == "Cabai balkon" } }
+        val pot = compose.runOnIdle { model.state.units.first { it.name == "Cabai halaman" } }
         compose.runOnIdle { model.recordCare(pot.id, "watering", java.time.Instant.now(), 120.0, "") }
         compose.onNodeWithText("Sudah disiram").assertDoesNotExist()
         compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
         compose.runOnIdle { model.openUnit(model.state.units.first { it.id != pot.id }) }
         compose.runOnIdle { model.openUnit(pot) }
         val recorded = compose.runOnIdle { model.state.careJournal.single().observedAt }
-        val advice = compose.runOnIdle { model.state.demoAdvice.getValue(pot.id).first }
+        val advice = compose.runOnIdle { model.state.demoAdvice.getValue(pot.id).action }
         compose.onNodeWithText(advice).assertDoesNotExist()
-        compose.onNodeWithText("Simulasikan bacaan berikutnya").performScrollTo().performClick()
+        compose.onNodeWithText("Simulasikan bacaan berikutnya").performSemanticsAction(SemanticsActions.OnClick)
         // Detail scrolls to the plant before it delivers the next reading. Wait for that event in virtual time.
         compose.mainClock.advanceTimeUntil(3_000) {
             model.state.overviews.first { it.id == pot.id }.at?.isAfter(recorded) == true

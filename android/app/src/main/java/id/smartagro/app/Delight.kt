@@ -203,6 +203,23 @@ internal fun plotSky(minute: Int): PlotSky {
     }
 }
 /**
+ * The clear sky at [minute] of the day, for hours whose weather is not known: colour, stars and the sun or moon on one
+ * arc all follow the hour. Drawn from state, so moving through the day never recomposes.
+ */
+@Composable internal fun HourSky(minute: () -> Int, modifier: Modifier = Modifier) = Canvas(modifier) {
+    val m = Math.floorMod(minute(), 1440)
+    val sky = plotSky(m)
+    drawRect(Brush.verticalGradient(listOf(sky.top, sky.bottom)))
+    val night = 1f - sky.daylight
+    fun arc(from: Int, span: Int): Offset {
+        val t = Math.floorMod(m - from, 1440) / span.toFloat()
+        return Offset(size.width * (.1f + .8f * t), size.height * (.46f - .28f * kotlin.math.sin(t * Math.PI).toFloat()))
+    }
+    if (night > 0f) { stars(night); if (m !in 345..1094) moon(arc(1095, 690)) }
+    if (m in 345..1095) sun(androidx.compose.ui.graphics.lerp(lowSun, daySun, sky.daylight), arc(345, 750), sky.daylight)
+}
+
+/**
  * The weather in words over the stage: a small dark-glass capsule, so its white text keeps its contrast on every sky
  * (small text never sits on the bare sky). It names what the sky and the plant's light already show.
  */
@@ -212,26 +229,25 @@ internal fun plotSky(minute: Int): PlotSky {
         .semantics { contentDescription = "Cuaca: $text" }, verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(icon(if (night && condition == "cerah") PhosphorPaths.Moon else conditionIcon(condition)), null, Modifier.size(18.dp), tint = Color.White)
-        Text(text, style = T.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Color.White, maxLines = 1)
+        // At very large text the words would cover the pot; the glyph stays and the words are in the sheet it opens.
+        if (!largeText()) Text(text, style = T.subhead.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Medium), color = Color.White, maxLines = 1)
     }
 }
 
-private fun DrawScope.sun(color: Color) {
-    val c = Offset(size.width * .82f, size.height * .2f)
-    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .5f), Color.Transparent), c, size.minDimension * .44f), size.minDimension, c)
-    drawCircle(color, size.minDimension * .075f, c)
+private fun DrawScope.sun(color: Color, c: Offset = Offset(size.width * .82f, size.height * .2f), alpha: Float = 1f) {
+    drawCircle(Brush.radialGradient(listOf(color.copy(alpha = .5f), Color.Transparent), c, size.minDimension * .44f), size.minDimension, c, alpha)
+    drawCircle(color, size.minDimension * .075f, c, alpha)
 }
-private fun DrawScope.moon() {
-    val c = Offset(size.width * .8f, size.height * .22f)
+private fun DrawScope.moon(c: Offset = Offset(size.width * .8f, size.height * .22f)) {
     val r = size.minDimension * .07f
     drawCircle(Brush.radialGradient(listOf(nightMoon.copy(alpha = .34f), Color.Transparent), c, r * 3.4f), r * 3.4f, c)
     drawCircle(nightMoon, r, c)
 }
-private fun DrawScope.stars() {
+private fun DrawScope.stars(strength: Float = 1f) {
     for (i in 0 until 26) {
         val x = ((i * 73 + 17) % 100) / 100f * size.width
         val y = ((i * 41 + 9) % 60) / 100f * size.height
-        val a = if (i % 3 == 0) .7f else .45f
+        val a = (if (i % 3 == 0) .7f else .45f) * strength
         drawCircle(Color.White.copy(alpha = a), if (i % 5 == 0) 1.8f * density else 1.1f * density, Offset(x, y))
     }
 }

@@ -5,10 +5,12 @@ Notable changes to Tane. Dates are UTC+7.
 ## [Unreleased]
 
 ### Changed
+- **Android v0.2.14**: pot detail shows the soil inside the pot and an hour marker that travels 24 hours back (replaces the ruler, highlights and chart card); Today shares the same cut-open pot and lists pots that need a look first; the Activity flower speaks in hours and its petals can be tapped.
 - **Full Geist typography (Android v0.2.11 + Web)**: switched all titles, UI copy, widget text, and tabular finance/sensor numerals (`tnum`) across Android and Web to Vercel **Geist** (400/500/600/700, SIL OFL 1.1) for crisp Apple Swiss readability without digit jitter.
 - **100 % Native Event-Driven OS Island (Android v0.2.11)**: removed the fake in-app `ShellIsland.kt` camera overlay and replaced the always-on notification with a native event-driven Android 16 Live Updates + HyperOS HyperIsland notification (`Notification.ProgressStyle` 3-zone moisture bar, 3D plant render `setLargeIcon`, quick `"Sudah disiram"` and `"Tutup"` actions, `enableFloat = true`, and `setTimeoutAfter` auto-dismiss). Silent when calm, pops natively both outside and inside the app on fresh events, and never collides with Hotspot or YouTube Music across Xiaomi, Samsung, OPPO, vivo, and Pixel. Added **"Uji kabar island"** in Akun › Tampilan.
 
 ### Fixed
+- **Android v0.2.14**: doubtful readings say "Perlu dicek" instead of asking for water, too-wet pots are no longer "fine", practice times follow the phone clock, and the main button stays clear of three-button navigation.
 - **Android v0.2.13**: Today no longer pauses ~300 ms after every swipe (the pull-to-refresh state ran a 0→0 tween inside `onPreFling`); interface sounds play at media volume instead of the system stream, stay silent on silent, vibrate and Do Not Disturb, and can be turned off in Akun › Tampilan › Suara.
 
 ### Added

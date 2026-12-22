@@ -367,7 +367,7 @@ internal object LiveIslandNotifications {
         val items = islandItems(state, now)
         val preview = items.firstOrNull() ?: IslandNews(
             unit = PlantUnit("contoh-island", "Cabai teras", "cabai", "Teras", "Teras", null),
-            attention = Attention.NeedsWater,
+            care = PotCare(Attention.NeedsWater, false),
             kind = IslandKind.Water,
             words = "Perlu air",
             value = "31%",

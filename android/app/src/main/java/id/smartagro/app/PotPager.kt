@@ -127,7 +127,7 @@ internal class PotPager(val index: Int, val count: Int, val still: Boolean, priv
 @Composable internal fun PotPosition(pager: PotPager) {
     if (pager.count > 7) {
         val current by remember(pager) { derivedStateOf { (pager.index - pager.f).roundToInt() + 1 } }
-        Text("$current dari ${pager.count}", Modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .3f), androidx.compose.foundation.shape.CircleShape)
+        Text(if (largeText()) "$current/${pager.count}" else "$current dari ${pager.count}", Modifier.background(androidx.compose.ui.graphics.Color.Black.copy(alpha = .3f), androidx.compose.foundation.shape.CircleShape)
             .padding(horizontal = 12.dp, vertical = 6.dp), style = T.subhead, color = Sky.Moss.light)
     } else Canvas(Modifier.size((pager.count * 12 + 4).dp, 6.dp)) {
         var x = 0f

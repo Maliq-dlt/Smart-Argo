@@ -63,11 +63,12 @@ class ActivityChoicesTest {
 
     @Test fun weatherOpensFromTheStageAndClosesWithoutChangingPlants() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
-        compose.onNodeWithText("Cabai balkon").performClick()
+        // The pot on the focus card.
+        compose.onNodeWithText("Cabai halaman").performClick()
         compose.onNodeWithContentDescription("Cuaca:", substring = true).performClick()
-        compose.onNodeWithText("Cuaca latihan untuk Cabai balkon.").assertIsDisplayed()
+        compose.onNodeWithText("Cuaca latihan untuk Cabai halaman.").assertIsDisplayed()
         compose.onNode(hasAnyAncestor(isPopup()) and hasText("Tutup")).performClick()
         compose.onNode(isPopup()).assertDoesNotExist()
-        compose.onNodeWithText("Cabai balkon").assertIsDisplayed()
+        compose.onNodeWithText("Cabai halaman").assertIsDisplayed()
     }
 }

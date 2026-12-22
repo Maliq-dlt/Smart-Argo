@@ -75,7 +75,7 @@ class Part43Test {
 
     @Test fun gardenReactionUsesAttentionAndOfflineState() {
         fun pot(a: Attention, waiting: Boolean = false) =
-            Pot("1", "Cabai", null, a, false, null, null, 1, null, "1", null, waiting) {}
+            Pot("1", "Cabai", null, PotCare(a, false), null, null, 1, null, "1", null, waiting) {}
         val dry = pot(Attention.NeedsWater)
         val fine = pot(Attention.Fine)
         assertEquals(GardenReaction(Face.Worried, "Cabai perlu disiram."), gardenReaction(listOf(fine, dry), false))
@@ -170,7 +170,7 @@ class Part43UiTest {
         compose.onNodeWithText("Latihan").assertIsDisplayed()
         compose.onNodeWithText("Masuk ke Tane").assertDoesNotExist()
 
-        compose.onNodeWithText("Data latihan").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Diukur ", substring = true).performSemanticsAction(SemanticsActions.OnClick)
         val detail = compose.onNodeWithContentDescription("Ubah nama tanaman")
         detail.assertExists()
         drag(dispatcher, BackEventCompat.EDGE_RIGHT)
