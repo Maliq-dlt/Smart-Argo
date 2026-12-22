@@ -282,7 +282,7 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             },
             panel = {
                 // Settled on frame 0 behind the lifting AppLaunchLoading curtain, so the scene reveals with zero blink.
-                Column(Modifier.fillMaxWidth().clip(SheetShape).background(p.raised).navigationBarsPadding()
+                Column(Modifier.fillMaxWidth().background(meadowForeground(p)).clip(SheetShape).background(p.raised).navigationBarsPadding()
                     .padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 12.dp)) {
                     Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).then(words)) {
                         if (!configured) Banner("Akun belum tersedia di versi ini. Anda tetap bisa mencoba tanpa akun.", Modifier.padding(bottom = 12.dp))
