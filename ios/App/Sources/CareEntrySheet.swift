@@ -24,6 +24,7 @@ struct CareEntrySheet: View {
                             Text("Pengamatan").tag("observation")
                         }
                         if kind == "watering" {
+                            WaterVolumeRuler(amount: $amount)
                             TextField("Jumlah air (mL)", value: $amount, format: .number).keyboardType(.decimalPad)
                         }
                         TextField("Catatan singkat (opsional)", text: $note, axis: .vertical).lineLimit(3...6)
@@ -51,5 +52,17 @@ struct CareEntrySheet: View {
             }
         }
         .interactiveDismissDisabled(saving)
+    }
+}
+
+struct WaterVolumeRuler: View {
+    @Binding var amount: Double?
+
+    var body: some View {
+        let shown = max(25, min(100000, amount ?? 250))
+        Slider(value: Binding(get: { log(shown / 25) / log(4000.0) },
+                              set: { amount = 25 * (pow(4000.0, $0)).rounded() }), in: 0...1)
+            .accessibilityLabel("Atur volume siram")
+            .accessibilityValue("\(Int(shown)) mL")
     }
 }

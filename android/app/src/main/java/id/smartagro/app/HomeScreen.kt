@@ -3,6 +3,7 @@ package id.smartagro.app
 import androidx.compose.animation.core.*
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.*
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -39,6 +41,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -229,8 +232,8 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
         }
     }
     PullToRefreshBox(refreshing, pull::refresh, Modifier.fillMaxSize(), state = pull, indicator = { PullHat(pull) }) {
-        TitledScreen(hello(local.hour, if (state.demo) "" else state.displayName),
-            listModifier = Modifier.graphicsLayer { if (!still) translationY = pull.dp.dp.toPx() }, subtitle = DAY.format(local),
+        TitledScreen(DAY.format(local),
+            listModifier = Modifier.graphicsLayer { if (!still) translationY = pull.dp.dp.toPx() }, scrollingHeaderOnly = true,
             leading = { BrandMark(Modifier.width(34.dp).nagiSeat("brand", aroundMark = true).leafPlay()) },
             // The wallet's quiet door (section 14): the Sinar balance beside the title once the program is on for the account.
             accessory = if (state.demo && streak.current > 0) null else if (state.demo) ({ PracticeCapsule({ practice = true }) })
@@ -405,6 +408,16 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
  * the readings are loaded, and at most one action. A tap on the card opens the pot. Nagi floats over the tab bar instead
  * of standing here (owner, 2026-12-06): on the card nothing told that he could be tapped.
  */
+private fun Modifier.plantGlass(p: Palette, shape: RoundedCornerShape): Modifier {
+    val surface = if (p.dark) listOf(Color(0xFF46674C), Color(0xFF2B4D38), Color(0xFF142F24))
+        else listOf(Color(0xFFE9F2DB), Color(0xFFD2E3C9), Color(0xFFC1D6C2))
+    val edge = Brush.linearGradient(listOf(Color.White.copy(alpha = if (p.dark) .42f else .90f),
+        Color.Transparent, p.tint.copy(alpha = .28f)))
+    return shadow(7.dp, shape, clip = false).clip(shape)
+        .background(Brush.linearGradient(surface)).border(1.dp, edge, shape)
+
+}
+
 @Composable private fun FocusCard(pot: Pot, place: String?, sentence: String, measured: String, trace: DayTrace?, zoomKey: String?, watering: Boolean,
                                   onOpen: () -> Unit, action: @Composable RowScope.() -> Unit) {
     val p = palette
@@ -416,20 +429,17 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
     val glow = p.soft
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp).arrive()
         .then(if (zoomKey == null) Modifier else Modifier.zoom(zoomKey))
-        .potHold(pot).clip(shape).background(p.cell).clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = onOpen)) {
-        Box(Modifier.fillMaxWidth().drawWithCache {
-            // A soft light behind the plant, so the photograph stands on the card as on a small stage.
-            val radius = plantWidth.toPx() * .8f
-            val c = Offset(size.width - 8.dp.toPx() - plantWidth.toPx() / 2, size.height - plantWidth.toPx() * .62f)
-            val light = Brush.radialGradient(listOf(glow.copy(alpha = .75f), glow.copy(alpha = 0f)), c, radius)
-            onDrawBehind { drawCircle(light, radius, c) }
+        .potHold(pot).plantGlass(p, shape).clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = onOpen)) {
+        Box(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(
+            p.tint.copy(alpha = .20f), glow, p.tint.copy(alpha = .08f)
+        ))).drawBehind {
+            val center = Offset(size.width * .5f, size.height * .78f)
+            val radius = size.height * .83f
+            drawCircle(Brush.radialGradient(listOf(p.tint.copy(alpha = .35f), Color.Transparent), center, radius), radius, center)
+            drawOval(p.shadow, Offset(size.width * .27f, size.height - 12.dp.toPx()),
+                Size(size.width * .46f, 8.dp.toPx()))
         }) {
-            Column(Modifier.padding(start = 20.dp, top = 18.dp, end = plantWidth + 12.dp, bottom = 16.dp)) {
-                Text(pot.name, Modifier.semantics { heading() }, style = T.title2, color = p.ink)
-                place?.let { Text(it, style = T.subhead, color = p.secondary) }
-                if (pot.unitId != null) RollingPercent(pot.moisture, Modifier.padding(top = 12.dp))
-            }
-            val plant = Modifier.align(Alignment.BottomEnd).padding(end = 8.dp).width(plantWidth).height(plantWidth * 1.18f)
+            val plant = Modifier.align(Alignment.BottomCenter).width(plantWidth).height(plantWidth * 1.18f)
                 .nagiInterest("pot-${pot.id}")
             // The same cut-open pot Rincian shows, so the card and the screen it grows into are one object.
             if (render != null && pot.moisture != null) key(pot.id) {
@@ -437,6 +447,11 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
             } else if (render != null) PlantStage(render, plant.brushes(sway, tap = false), sway, breeze = true,
                 dryness = referenceFor(pot.species)?.let { r -> pot.moisture?.let { m -> ((r.low + 10 - m) / 20).toFloat().coerceIn(0f, 1f) } } ?: 0f)
             else PlantScene(plant, onion = pot.species == 2, speciesId = pot.species, day = pot.day, moisture = pot.moisture, cutaway = true)
+        }
+        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp)) {
+            Text(pot.name, Modifier.semantics { heading() }, style = T.title1, color = p.ink)
+            place?.let { Text(it, style = T.subhead, color = p.secondary) }
+            if (pot.unitId != null) RollingPercent(pot.moisture)
         }
         Text(sentence, Modifier.padding(horizontal = 20.dp), style = T.body, color = p.ink)
         val h = pot.health
@@ -559,18 +574,32 @@ internal const val WATER_BEAT_MS = 380L
     val p = palette
     val tone = toneOf(pot)
     val render = renderFor(pot.species, pot.day)
-    val glow = p.soft
+    val shape = RoundedCornerShape(18.dp)
+    val wall = if (p.dark) Color(0xFF284837) else Color(0xFFE0EADA)
     Column(modifier.nagiInterest("pot-${pot.id}").then(if (pot.unitId == null) Modifier.pressFeedback() else Modifier).potHold(pot)
         // Rincian grows out of the tile it was opened from: without it the screen came in on one frame (Maliq 21 Des).
-        .then(pot.unitId?.let { Modifier.zoom("unit-$it") } ?: Modifier).clip(RoundedCornerShape(24.dp)).background(p.cell)
+        .then(pot.unitId?.let { Modifier.zoom("unit-$it") } ?: Modifier).shadow(6.dp, shape).clip(shape).background(wall)
         .clickable(role = Role.Button, onClickLabel = "Buka pot", onClick = pot.open)) {
-        Box(Modifier.fillMaxWidth().height(132.dp).drawWithCache {
-            val radius = size.minDimension * .62f
-            val c = Offset(size.width / 2, size.height * .62f)
-            val light = Brush.radialGradient(listOf(glow.copy(alpha = .6f), glow.copy(alpha = 0f)), c, radius)
-            onDrawBehind { drawCircle(light, radius, c) }
+        Box(Modifier.fillMaxWidth().padding(start = 7.dp, top = 7.dp, end = 7.dp).height(138.dp)
+            .clip(RoundedCornerShape(13.dp)).background(if (p.dark) Color(0xFF31513D) else Color(0xFFD1E1C9)).drawBehind {
+            val light = Offset(size.width * .90f, size.height * .19f)
+            drawRect(Brush.radialGradient(listOf(Color(0xFFE6EFBC).copy(alpha = if (p.dark) .23f else .48f),
+                Color.Transparent), light, size.width * .74f))
+            val width = size.width * .65f
+            val left = (size.width - width) / 2
+            val top = size.height - 16.dp.toPx()
+            val depth = 6.dp.toPx()
+            val corner = CornerRadius(2.dp.toPx())
+            drawOval(Color.Black.copy(alpha = .15f), Offset(left - 7.dp.toPx(), top + depth),
+                Size(width + 4.dp.toPx(), depth * 1.4f))
+            drawRoundRect(if (p.dark) Color(0xFF203C2C) else Color(0xFF758B70),
+                Offset(left, top), Size(width, depth * 1.6f), corner)
+            drawRoundRect(if (p.dark) Color(0xFF72896A) else Color(0xFFB2C5A4),
+                Offset(left, top), Size(width, depth * .75f), corner)
+            drawOval(Color.Black.copy(alpha = .35f), Offset(size.width * .35f, top - 2.dp.toPx()),
+                Size(size.width * .30f, 4.dp.toPx()))
         }, contentAlignment = Alignment.BottomCenter) {
-            if (render != null) PlantStage(render, Modifier.fillMaxSize().padding(top = 10.dp, bottom = 2.dp))
+            if (render != null) PlantStage(render, Modifier.fillMaxSize().padding(top = 6.dp, bottom = 14.dp))
             else PlantScene(Modifier.size(108.dp), onion = pot.species == 2, speciesId = pot.species, day = pot.day, moisture = pot.moisture, cutaway = true)
         }
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 6.dp, bottom = 14.dp)) {

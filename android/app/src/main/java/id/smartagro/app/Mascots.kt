@@ -95,6 +95,7 @@ const val RITSU_RATIO = 152f / 190f
             drawOval(ink.shadow, Offset(84f, 179f), Size(72f, 8f))
             withTransform({ translate(0f, pose.lift); scale(1f, pose.stretch, Offset(120f, 180f)) }) {
                 drawPath(NAGI_FACE, ink.face)
+                drawPath(NAGI_FACE, ink.brim.copy(alpha = .65f), style = Stroke(1.5f))
                 // Exact v2.html brand-sheet coordinates & capsule eyes (matches BrandMark / splash icon pixel for pixel).
                 eye(scratch, 104.5f, 135.5f, pose, dx, dy, false, ink.eye, ink.face)
                 eye(scratch, 133.5f, 133.5f, pose, dx, dy, true, ink.eye, ink.face)
@@ -304,7 +305,7 @@ private val LightInk = MascotInk(face = Color(0xFF1B2A20), eye = Color(0xFFF3F5E
     drop = Color(0xFF2E6E84), dropDeep = Color(0xFF245A6C), shine = Color(0xFF9CC3CF), shadow = Color(0x1F18211B))
 // Dark: lit from the front, not dimmed. The face sits a clear step above the canvas (#111210) and the caping near the
 // app's tint, so the pair reads on the dark canvas instead of sinking into it.
-private val DarkInk = MascotInk(face = Color(0xFF4A574E), eye = Color(0xFFF3F5EE), hatA = Color(0xFF7E9C78), hatB = Color(0xFF90AE89),
+private val DarkInk = MascotInk(face = Color(0xFF14221A), eye = Color(0xFFF3F5EE), hatA = Color(0xFF7E9C78), hatB = Color(0xFF90AE89),
     weave = Color(0xBFB3CBA8), brim = Color(0xFFE4F2C9), stem = Color(0xFF9DB78E), leafA = Color(0xFFA9C495), leafB = Color(0xFFE4F2C9),
     drop = Color(0xFF5A9BB2), dropDeep = Color(0xFF477F94), shine = Color(0xFFC6E2EA), shadow = Color(0x66000000))
 

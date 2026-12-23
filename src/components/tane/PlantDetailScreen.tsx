@@ -1,3 +1,5 @@
+import { checkBeforeWatering } from '../../lib/taneDomain'
+import WaterVolumeRuler, { MAX_WATER_ML } from './WaterVolumeRuler'
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
@@ -128,13 +130,19 @@ export default function PlantDetailScreen({
   }, [readings, pot.demo])
   const win = useMemo(() => windowOf(range, endMs), [range, endMs])
 
+  const [stepsBack, setStepsBack] = useState(0)
+  const soilHistory = useMemo(() => readings.filter(r => r.sensor === 'moisture' && r.synced !== false
+    && r.quality === 'ok' && r.value !== null && r.at >= endMs - 86_400_000 && r.at <= endMs)
+    .sort((a, b) => a.at - b.at), [readings, endMs])
+  const soilIndex = Math.max(0, soilHistory.length - 1 - stepsBack)
+  const sampledSoil = soilHistory[soilIndex]
   const moistureReadings = useMemo(() => plottedReadings(readings, 'moisture', win).flat(), [readings, win])
   const insightLines = useMemo(() => highlights(readings, careEntries, endMs), [readings, careEntries, endMs])
   const marks = useMemo(() => careMarks(careEntries, 21, endMs), [careEntries, endMs])
 
   const tempWord = temperatureWord(pot.temperature, ref)
   const phW = phWord(pot.ph, ref)
-  const sentence = statusSentence(pot.attention, pot.wet, false, pot.measuredAt ? relativeTimeLabel(pot.measuredAt) : null)
+  const sentence = checkBeforeWatering(pot) ? pot.advice!.action : statusSentence(pot.attention, pot.wet, false, pot.measuredAt ? relativeTimeLabel(pot.measuredAt) : null)
   const tip = stageTip(potFactsFromPot({ ...pot, day: shownDay }))
   const needsAction = pot.attention === 'needs_water' || pot.wet
 
@@ -150,8 +158,8 @@ export default function PlantDetailScreen({
   const [saving, setSaving] = useState(false)
   const submitWater = async () => {
     const parsed = Number(customMl)
-    if (customMl && (!Number.isInteger(parsed) || parsed < 20 || parsed > 5000)) {
-      setWaterError('Isi volume air antara 20 dan 5.000 mL.'); return
+    if (customMl && (!Number.isFinite(parsed) || parsed <= 0 || parsed > MAX_WATER_ML)) {
+      setWaterError('Isi volume air lebih dari 0 hingga 100.000 mL.'); return
     }
     setSaving(true)
     const error = await onLogWater(pot, customMl ? parsed : WATER_PRESETS[waterPresetIdx].ml, waterNote.trim())
@@ -356,6 +364,13 @@ export default function PlantDetailScreen({
 
           {/* MoistureBarCard (PotChart.kt) */}
           <section className="tane-arrive tane-arrive-3" aria-label="Grafik kelembapan">
+            {sampledSoil && soilHistory.length > 1 && <label className="tane-card tane-soil-history">
+              <span>Telusuri kelembapan 24 jam</span>
+              <output>{new Date(sampledSoil.at).toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })} · {sampledSoil.value}%</output>
+              <input type="range" min="0" max={soilHistory.length - 1} value={soilIndex}
+                aria-label="Waktu bacaan kelembapan" aria-valuetext={new Date(sampledSoil.at).toLocaleString('id-ID')}
+                onChange={e => setStepsBack(soilHistory.length - 1 - Number(e.target.value))} />
+            </label>}
             <MoistureBarCard
               readings={moistureReadings}
               window={win}
@@ -484,12 +499,14 @@ export default function PlantDetailScreen({
               index={waterPresetIdx}
               onChange={i => { setWaterPresetIdx(i); setCustomMl('') }}
             />
+            <WaterVolumeRuler ml={Number(customMl || WATER_PRESETS[waterPresetIdx].ml)} onChange={setCustomMl} />
             <label className="miro-field">
               <span>Atau isi manual (mL)</span>
               <input
                 type="number"
-                min={20}
-                max={5000}
+                min={0}
+                step="any"
+                max={MAX_WATER_ML}
                 placeholder={`Default ${WATER_PRESETS[waterPresetIdx].ml} mL`}
                 value={customMl}
                 onChange={e => setCustomMl(e.target.value)}

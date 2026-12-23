@@ -65,23 +65,23 @@ val Water = Color(0xFF4A7888)
     val pot: Color, val potRim: Color, val soilDry: Color, val soilWet: Color, val leaf: Color, val leaf2: Color, val fruit: Color,
 )
 internal val LightPalette = Palette(false,
-    canvas = Color(0xFFECEFE7), cell = Color(0xFFFBFCF9), raised = Color(0xFFFFFFFF),
+    canvas = Color(0xFFD8E6D9), cell = Color(0xFFF4F8EF), raised = Color(0xFFFFFFFF),
     ink = Color(0xFF18211B), secondary = Color(0xFF55615A), tertiary = Color(0xFF8A948C),
     separator = Color(0x2418211B), fill = Color(0x1418211B), pressed = Color(0x0F18211B),
     tint = Color(0xFF2F5A3C), onTint = Color(0xFFF6F7F2), soft = Color(0xFFE3E8D8), onSoft = Color(0xFF1C2F12),
     warn = Color(0xFFB84A33), water = Color(0xFF2E6E84), sun = Color(0xFFB8860B),
-    bar = Color(0xB8FBFCF9), barEdge = Color(0x66FFFFFF), shadow = Color(0x2E18211B),
+    bar = Color(0xB8F4F8EF), barEdge = Color(0x66FFFFFF), shadow = Color(0x2E18211B),
     dryInk = Color(0xFF8A5A12), okInk = Color(0xFF3F6B45), wetInk = Color(0xFF2E6E84), band = Color(0x212F5A3C), onTint2 = Color(0xD6F6F7F2),
     pot = Color(0xFFC4866A), potRim = Color(0xFFA86C52), soilDry = Color(0xFFDBC69E), soilWet = Color(0xFF4E3B2C),
     leaf = Color(0xFF4D7A3E), leaf2 = Color(0xFF6E9A52), fruit = Color(0xFFC2412F))
 internal val DarkPalette = Palette(true,
-    canvas = Color(0xFF111210), cell = Color(0xFF1A1B19), raised = Color(0xFF222420),
+    canvas = Color(0xFF0D211B), cell = Color(0xFF193229), raised = Color(0xFF254335),
     ink = Color(0xFFECEEEC), secondary = Color(0xFFAFB5AD), tertiary = Color(0xFF7A8177),
-    separator = Color(0xFF383A36), fill = Color(0x1FECEEEC), pressed = Color(0x14ECEEEC),
-    tint = Color(0xFFB4C4A4), onTint = Color(0xFF151913), soft = Color(0xFF2A2D27), onSoft = Color(0xFFDDE3D4),
+    separator = Color(0xFF395547), fill = Color(0x1FECEEEC), pressed = Color(0x14ECEEEC),
+    tint = Color(0xFFC4DE9F), onTint = Color(0xFF151913), soft = Color(0xFF294936), onSoft = Color(0xFFDDE3D4),
     warn = Color(0xFFD8907A), water = Color(0xFF8FB3C0), sun = Color(0xFFD6BC82),
-    bar = Color(0xB81A1B19), barEdge = Color(0x1AFFFFFF), shadow = Color(0x73000000),
-    dryInk = Color(0xFFD6B07A), okInk = Color(0xFFA9C79C), wetInk = Color(0xFF8FB3C0), band = Color(0x24B4C4A4), onTint2 = Color(0xD1151913),
+    bar = Color(0xB8193229), barEdge = Color(0x1AFFFFFF), shadow = Color(0x73000000),
+    dryInk = Color(0xFFD6B07A), okInk = Color(0xFFA9C79C), wetInk = Color(0xFF8FB3C0), band = Color(0x24C4DE9F), onTint2 = Color(0xD1151913),
     pot = Color(0xFF94695A), potRim = Color(0xFF775448), soilDry = Color(0xFFA0907A), soilWet = Color(0xFF382D25),
     leaf = Color(0xFF8FA582), leaf2 = Color(0xFFA9BC9C), fruit = Color(0xFFD27462))
 
@@ -97,9 +97,9 @@ object T {
     private fun g(size: Int, line: Int, weight: FontWeight = FontWeight.Normal, track: Double = 0.0, features: String? = null) =
         TextStyle(fontFamily = Geist, fontSize = size.sp, lineHeight = line.sp, fontWeight = weight,
             letterSpacing = track.em, fontFeatureSettings = features, lineHeightStyle = trim)
-    val largeTitle = g(34, 40, FontWeight.SemiBold, -0.025)
-    val title1 = g(28, 34, FontWeight.SemiBold, -0.02)
-    val title2 = g(22, 28, FontWeight.SemiBold, -0.015)
+    val largeTitle = g(34, 40, FontWeight.SemiBold, -0.025).copy(fontFamily = FontFamily.Serif)
+    val title1 = g(28, 34, FontWeight.SemiBold, -0.02).copy(fontFamily = FontFamily.Serif)
+    val title2 = g(22, 28, FontWeight.SemiBold, -0.015).copy(fontFamily = FontFamily.Serif)
     val title3 = g(20, 25, FontWeight.SemiBold, -0.01)
     val headline = g(17, 22, FontWeight.SemiBold, -0.005)
     val body = g(17, 22)

@@ -170,6 +170,36 @@ public final class TaneAppModel: ObservableObject {
         }
     }
 
+    /// Sample journal used only by the practice-mode recap and streak.
+    var summaryJournal: [String: [CareJournalEntry]] {
+        guard isDemo else { return journalByUnit }
+        let calendar = Calendar.current
+        let now = Date()
+        guard journalByUnit.values.joined().allSatisfy({ calendar.isDate($0.observedAt, inSameDayAs: now) }) else { return journalByUnit }
+        var result = journalByUnit
+        for unit in snapshot.units {
+            var seed = unit.id.utf8.reduce(UInt32(7)) { ($0 &* 31) &+ UInt32($1) }
+            func random() -> Double {
+                seed = seed &* 1664525 &+ 1013904223
+                return Double(seed) / 4294967296
+            }
+            var at = now.addingTimeInterval(-361 * 86400)
+            while at < now {
+                let dry = (6...10).contains(calendar.component(.month, from: at))
+                func entry(_ stamp: Date, amount: Double) -> CareJournalEntry {
+                    CareJournalEntry(id: "contoh-\(unit.id)-\(Int(stamp.timeIntervalSince1970))", kind: "watering", note: nil, observedAt: stamp, amountML: amount)
+                }
+                result[unit.id, default: []].append(entry(at, amount: 200))
+                if dry && random() < 0.3 {
+                    let afternoon = at.addingTimeInterval(8 * 3600)
+                    if afternoon <= now { result[unit.id, default: []].append(entry(afternoon, amount: 150)) }
+                }
+                at = at.addingTimeInterval(Double(dry ? 1 + Int(random() * 2) : 2 + Int(random() * 3)) * 86400)
+            }
+        }
+        return result
+    }
+
     public func enterDemoMode() {
         let loaded: (snapshot: DashboardSnapshot, histories: [String: [SensorReading]])
         if let url = Bundle.main.url(forResource: "demo-scenarios", withExtension: "json")
@@ -506,7 +536,7 @@ public final class TaneAppModel: ObservableObject {
                         rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
                         alertPreferences: snapshot.alertPreferences, demo: true,
                         demoAdvice: snapshot.demoAdvice.filter { $0.key != unitID },
-                        demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
+                        demoDecisions: snapshot.demoDecisions, demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
                     )
                 }
                 await syncLiveActivityIfNeeded()
@@ -635,7 +665,7 @@ public final class TaneAppModel: ObservableObject {
                 overviews: snapshot.overviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
                 rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
                 alertPreferences: snapshot.alertPreferences, demo: true, demoAdvice: snapshot.demoAdvice,
-                demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
+                demoDecisions: snapshot.demoDecisions, demoScenarios: snapshot.demoScenarios, fetchedAt: Date()
             )
             TaneHaptics.success()
             return true
@@ -689,7 +719,7 @@ public final class TaneAppModel: ObservableObject {
             overviews: snapshot.overviews, carePlants: snapshot.carePlants, deviceIssues: snapshot.deviceIssues,
             rewardBalance: snapshot.rewardBalance, energySummary: snapshot.energySummary,
             alertPreferences: next, demo: snapshot.demo, demoAdvice: snapshot.demoAdvice,
-            demoScenarios: snapshot.demoScenarios, fetchedAt: snapshot.fetchedAt
+            demoDecisions: snapshot.demoDecisions, demoScenarios: snapshot.demoScenarios, fetchedAt: snapshot.fetchedAt
         )
         TaneHaptics.tick()
     }

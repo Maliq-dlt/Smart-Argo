@@ -49,6 +49,7 @@ public enum DemoCatalog: Sendable {
             }
         }
         struct ResultPayload: Decodable {
+            let decision: String?
             let action: String
             let reason: String
         }
@@ -68,6 +69,7 @@ public enum DemoCatalog: Sendable {
 
         var units: [PlantUnit] = []
         var overviews: [UnitOverview] = []
+        var decisions: [String: String] = [:]
         var advice: [String: (action: String, reason: String)] = [:]
         var titles: [String: String] = [:]
         var histories: [String: [SensorReading]] = [:]
@@ -115,6 +117,7 @@ public enum DemoCatalog: Sendable {
                 assessmentState: nil,
                 battery: BatteryReading(volts: 3.92 - Double(index % 4) * 0.08, at: latest.first?.at ?? now)
             ))
+            decisions[unitID] = item.result.decision
             advice[unitID] = (item.result.action, item.result.reason)
             titles[unitID] = item.name
 
@@ -157,6 +160,7 @@ public enum DemoCatalog: Sendable {
             alertPreferences: AlertPreferences(),
             demo: true,
             demoAdvice: advice,
+            demoDecisions: decisions,
             demoScenarios: titles,
             fetchedAt: now
         )

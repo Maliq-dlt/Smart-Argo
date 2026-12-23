@@ -56,7 +56,7 @@ export interface TanePot {
   wet: boolean
   demo: boolean
   scenarioTitle: string | null
-  advice: { action: string; reason: string } | null
+  advice: { action: string; reason: string; decision?: string } | null
   unitId: string | null
   slotId: string | null
   sessionId: string | null
@@ -233,8 +233,20 @@ export function pickFocus<T>(items: T[], getAttention: (item: T) => Attention, l
   return items.find(i => getId(i) === lastOpenedId) ?? urgent
 }
 
+export function checkBeforeWatering(pot: TanePot) {
+  return pot.attention === 'needs_water' && ['PERIKSA_SIRAMAN', 'PERIKSA_SENSOR', 'PERIKSA_DRAINASE', 'PULIHKAN_DATA'].includes(pot.advice?.decision ?? '')
+}
+
+export function comparePotCare(a: TanePot, b: TanePot): number {
+  const rank = (pot: TanePot) => pot.attention === 'needs_water' ? Number(checkBeforeWatering(pot)) : pot.wet && pot.attention === 'fine' ? 2 : ATTENTION_ORDER[pot.attention] + 2
+  const margin = (pot: TanePot) => (pot.moisture ?? 100) - (referenceFor(pot.speciesId)?.low ?? 0)
+  return rank(a) - rank(b) || (a.attention === 'needs_water' && b.attention === 'needs_water' ? margin(a) - margin(b) : 0)
+}
+
 export function pickFocusPot(pots: TanePot[], lastOpenedId: string | null = null): TanePot | null {
-  return pickFocus(pots, p => p.attention, lastOpenedId, p => p.id)
+  const first = [...pots].sort(comparePotCare)[0]
+  if (!first || first.wet || first.attention !== 'fine') return first ?? null
+  return pots.find(p => p.id === lastOpenedId) ?? first
 }
 
 export function windowOf(range: HistoryRange, endMs = Date.now()): HistoryWindow {
@@ -808,7 +820,7 @@ const PRACTICE_NAMES = [
 const PRACTICE_DAYS = [38, 62, 20, 47, 9, 66, 30, 41, 52, 14] as const
 const PRACTICE_SKIES = ['berawan', 'cerah', 'hujan', 'cerah', 'mendung', 'berawan', 'cerah', 'hujan', 'berawan', 'cerah'] as const
 
-const DEMO_EPOCH_MS = Date.parse('2026-11-15T00:00:00Z')
+const DEMO_EPOCH_MS = Date.now() - 12 * 60_000 - Math.max(...scenarios.flatMap(s => s.samples.map(r => r.t_h))) * 3_600_000
 
 /** Seeded LCG + Box-Muller so every practice pot renders the same deterministic 7-day week across reloads. */
 function makeRng(seed: number) {
@@ -855,7 +867,7 @@ export function buildPracticePots(): TanePot[] {
       wet: word?.tone === 'wet',
       demo: true,
       scenarioTitle: item.name,
-      advice: { action: evaluated.action, reason: evaluated.reason },
+      advice: { action: evaluated.action, reason: evaluated.reason, decision: evaluated.decision },
       unitId: `case-${i}`,
       slotId: null,
       sessionId: null,
@@ -916,4 +928,37 @@ export function buildPracticeHistory(unitId: string): TaneReading[] {
   const full = [...weekReadings, ...caseReadings].sort((a, b) => a.at - b.at)
   historyCache.set(unitId, full)
   return full
+}
+
+function calendarDay(d: Date) {
+  return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86_400_000
+}
+
+export function currentCareStreak(entries: TaneCareEntry[], now = new Date()) {
+  const days = new Set(entries.map(entry => calendarDay(new Date(entry.observedAt))))
+  let cursor = calendarDay(now)
+  if (!days.has(cursor)) cursor--
+  let length = 0
+  while (days.has(cursor--)) length++
+  return length
+}
+
+/** Journal dates use the garden owner's local calendar, including across daylight-saving changes. */
+export function careRecap(entries: TaneCareEntry[], now = new Date()) {
+  const today = calendarDay(now)
+  const eligible = entries.filter(e => calendarDay(new Date(e.observedAt)) <= today)
+  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1)
+  const previous = new Date(now.getFullYear(), now.getMonth() - 1, 1)
+  const usePrevious = now.getDate() <= 7 && eligible.some(e => e.observedAt >= +previous && e.observedAt < +monthStart)
+  const start = usePrevious ? previous : monthStart
+  const notes = eligible.filter(e => e.observedAt >= +start && (!usePrevious || e.observedAt < +monthStart))
+  if (!notes.length) return null
+  const days = [...new Set(notes.map(e => calendarDay(new Date(e.observedAt))))].sort((a, b) => a - b)
+  let run = 0, record = 0
+  days.forEach((value, i) => { run = value === days[i - 1] + 1 ? run + 1 : 1; record = Math.max(record, run) })
+  const counts = new Map<string, number>()
+  notes.forEach(e => counts.set(e.unitId, (counts.get(e.unitId) ?? 0) + 1))
+  const top = [...counts].sort(([a, x], [b, y]) => y - x || a.localeCompare(b))[0][0]
+  return { month: start.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' }), days: days.length,
+    watering: notes.filter(e => e.kind === 'watering').length, record, top }
 }

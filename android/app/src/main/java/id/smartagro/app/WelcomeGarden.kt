@@ -160,6 +160,11 @@ private fun ridge(layer: Int, x: Float, w: Float, h: Float, dp: Float): Float {
     }
 }
 
+internal fun meadowForeground(p: Palette): Color {
+    val base = if (p.dark) lerp(p.canvas, p.water, .1f) else p.canvas
+    return lerp(base, p.leaf, if (p.dark) .3f else .42f)
+}
+
 private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatable<Float, *>>, hour: Float, p: Palette, hillPath: Path, moonPaths: Array<Path>) {
     val dp = 1.dp.toPx()
     val sky = (h - 110.dp.toPx()).coerceAtLeast(36.dp.toPx())
@@ -215,7 +220,7 @@ private fun DrawScope.garden(w: Float, h: Float, t: Float, kicks: List<Animatabl
     // Hills back to front, each with its sprouts swaying in the same slow breeze (18 sways a lap: 5 s each).
     val ground = if (p.dark) lerp(p.canvas, p.water, .1f) else p.canvas
     val hillInk = listOf(lerp(ground, p.leaf2, if (p.dark) .16f else .22f), lerp(ground, p.leaf2, if (p.dark) .24f else .34f),
-        lerp(ground, p.leaf, if (p.dark) .3f else .42f))
+        meadowForeground(p))
     for (layer in 0..2) {
         hillPath.reset()
         hillPath.moveTo(0f, h)

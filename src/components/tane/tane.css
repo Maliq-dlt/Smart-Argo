@@ -26,7 +26,7 @@
   --t-bar-edge: rgb(255 255 255 / 0.65);
   --t-shadow: rgb(24 33 27 / 0.18);
   --t-dry-ink: #8a5a12;
-  --t-ok-ink: #5e4631;
+  --t-ok-ink: #3f6b45;
   --t-wet-ink: #2e6e84;
   --t-band: rgb(47 90 60 / 0.13);
   --t-pot: #c4866a;
@@ -69,7 +69,7 @@
   --t-bar-edge: rgb(255 255 255 / 0.12);
   --t-shadow: rgb(0 0 0 / 0.48);
   --t-dry-ink: #d6b07a;
-  --t-ok-ink: #c9a086;
+  --t-ok-ink: #a9c79c;
   --t-wet-ink: #8fb3c0;
   --t-band: rgb(180 196 164 / 0.14);
   --t-pot: #94695a;
@@ -1181,3 +1181,11 @@ html[data-still=true] :is(.tane-trace-line, .tane-trace-area, .tane-trace-dot) {
 /* Account without any sensor reading yet (Today). */
 .tane-unwired { display: grid; gap: .6rem; justify-items: start; max-width: 40rem; }
 .tane-unwired > h2, .tane-unwired > p { margin: 0; }
+
+.tane-recap-facts { display: grid; grid-template-columns: repeat(auto-fit,minmax(9rem,1fr)); gap: 1rem; margin: .8rem 0 0; }
+.tane-recap-facts dt { color: var(--t-secondary); font-size: .85rem; }
+.tane-recap-facts dd { margin: .25rem 0 0; font-weight: 600; }
+
+.tane-soil-history { display: flex; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; margin-bottom: .75rem; }
+.tane-soil-history output { font-variant-numeric: tabular-nums; }
+.tane-soil-history input { width: 100%; accent-color: var(--t-tint); }

@@ -259,7 +259,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
  */
 @Composable fun TitledScreen(title: String, modifier: Modifier = Modifier, subtitle: String? = null, large: Boolean = true,
                              back: String? = null, onBack: (() -> Unit)? = null, state: LazyListState = rememberLazyListState(),
-                             accessory: (@Composable () -> Unit)? = null, leading: (@Composable () -> Unit)? = null,
+                             scrollingHeaderOnly: Boolean = false, accessory: (@Composable () -> Unit)? = null, leading: (@Composable () -> Unit)? = null,
                              actions: @Composable RowScope.() -> Unit = {}, listModifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     val p = palette
     val haze = remember { HazeState() }
@@ -273,10 +273,24 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The list is also what the bar's glass buttons bend (Android 13+), as on iOS 26 where bar buttons are glass.
     val under = rememberShellBackdrop(p.canvas)
-    Box(modifier.fillMaxSize().background(p.canvas)) {
-        LazyColumn(listModifier.fillMaxSize().padding(bottom = LocalReadingInset.current).backdropSource(under).hazeSource(haze), state = state,
-            contentPadding = PaddingValues(top = top + 52.dp, bottom = LocalBottomClearance.current + 24.dp)) {
-            if (large) item(key = "large-title") {
+    Box(modifier.fillMaxSize().background(p.canvas).drawBehind {
+        val light = Offset(size.width * .88f, size.height * .12f)
+        drawRect(Brush.radialGradient(listOf(p.leaf2.copy(alpha = if (p.dark) .21f else .26f), Color.Transparent),
+            light, size.width * 1.18f))
+        drawRect(Brush.verticalGradient(listOf(Color.Transparent, p.water.copy(alpha = .08f))))
+    }) {
+        LazyColumn(listModifier.fillMaxSize().padding(top = if (scrollingHeaderOnly) top else 0.dp, bottom = LocalReadingInset.current)
+            .then(if (scrollingHeaderOnly) Modifier else Modifier.backdropSource(under).hazeSource(haze)), state = state,
+            contentPadding = PaddingValues(top = if (scrollingHeaderOnly) 8.dp else top + 52.dp, bottom = LocalBottomClearance.current + 24.dp)) {
+            if (scrollingHeaderOnly) item(key = "garden-header") {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    leading?.invoke()
+                    Text(title, Modifier.weight(1f).semantics { heading() }, style = T.headline, color = p.ink)
+                    accessory?.invoke()
+                    actions()
+                }
+            } else if (large) item(key = "large-title") {
                 Column(Modifier.fillMaxWidth().onSizeChanged { titleHeight = it.height }.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 14.dp)) {
                     // A flow, not a row: at large text sizes the accessory moves under the title instead of squeezing it
                     // until a word breaks in the middle ("Tanama / n saya").
@@ -292,7 +306,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
             content()
         }
         // The glass follows any scroll; the inline title waits until the large title has gone.
-        CompositionLocalProvider(LocalFloatingBackdrop provides under) {
+        if (!scrollingHeaderOnly) CompositionLocalProvider(LocalFloatingBackdrop provides under) {
             NavBar(title, glassIn, Modifier.align(Alignment.TopCenter), titleIn, back, onBack, haze, floating = true, actions = actions)
         }
     }
