@@ -1,3 +1,5 @@
+import WaterVolumeRuler, { MAX_WATER_ML } from './WaterVolumeRuler'
+import { careRecap } from '../../lib/taneDomain'
 import { useEffect, useMemo, useState } from 'react'
 import {
   CaretRight,
@@ -63,6 +65,7 @@ export interface ActivityScreenProps {
   selectedPot: TanePot | null
   onSelectPot: (pot: TanePot) => void
   historyOf: (pot: TanePot) => TaneReading[]
+  recapEntries: TaneCareEntry[]
   careEntries: TaneCareEntry[]
   onLogCare: (pot: TanePot, kind: CareKind, amountMl: number | null, notes: string) => Promise<string>
   onCompareUnit: (unit: string | null) => void
@@ -78,6 +81,7 @@ export default function ActivityScreen({
   selectedPot,
   onSelectPot,
   historyOf,
+  recapEntries,
   careEntries,
   onLogCare,
   onCompareUnit,
@@ -132,6 +136,7 @@ export default function ActivityScreen({
     () => (pot ? careEntries.filter(e => e.unitId === (pot.unitId ?? pot.id)) : []),
     [careEntries, pot],
   )
+  const recap = careRecap(recapEntries)
   const groupedCare = useMemo(() => {
     const map = new Map<string, TaneCareEntry[]>()
     for (const e of potCare) {
@@ -189,8 +194,8 @@ export default function ActivityScreen({
     if (!pot) return
     const kind = CARE_KINDS[careKindIdx]
     const ml = kind === 'watering' ? Number(careMl) : null
-    if (ml !== null && (!Number.isInteger(ml) || ml < 10 || ml > 5000)) {
-      setCareError('Isi volume air antara 10 dan 5.000 mL.'); return
+    if (ml !== null && (!Number.isFinite(ml) || ml <= 0 || ml > MAX_WATER_ML)) {
+      setCareError('Isi volume air lebih dari 0 hingga 100.000 mL.'); return
     }
     setSaving(true)
     const error = await onLogCare(pot, kind, ml, careNote.trim())
@@ -339,6 +344,13 @@ export default function ActivityScreen({
             </div>
           )}
 
+          {recap && <section className="tane-card" aria-label="Rekap perawatan">
+            <h2 className="tane-headline">Rekap {recap.month}</h2>
+            <dl className="tane-recap-facts">{[
+              ['Hari merawat', recap.days], ['Penyiraman', recap.watering], ['Rentetan terpanjang', `${recap.record} hari`],
+              ['Paling sering dirawat', pots.find(p => (p.unitId ?? p.id) === recap.top)?.name ?? 'Pot dari jurnal'],
+            ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          </section>}
           {/* 31c: a year of watering, flat or raised (web; Android gets the flat one in 31g). */}
           <div className="tane-arrive tane-arrive-2"><YearCare entries={potCare} examplePotId={pot?.demo ? pot.id : undefined} /></div>
 
@@ -452,10 +464,13 @@ export default function ActivityScreen({
               onChange={setCareKindIdx}
             />
             {CARE_KINDS[careKindIdx] === 'watering' && (
+              <>
+              <WaterVolumeRuler ml={Number(careMl)} onChange={setCareMl} />
               <label className="miro-field">
                 <span>Volume air (mL)</span>
-                <input type="number" min={10} max={5000} value={careMl} onChange={e => setCareMl(e.target.value)} />
+                <input type="number" min={0} step="any" max={MAX_WATER_ML} value={careMl} onChange={e => setCareMl(e.target.value)} />
               </label>
+              </>
             )}
             <label className="miro-field">
               <span>Catatan</span>

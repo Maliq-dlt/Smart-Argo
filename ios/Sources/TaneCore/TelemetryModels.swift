@@ -596,6 +596,7 @@ public struct DashboardSnapshot: Equatable, Sendable {
     public let alertPreferences: AlertPreferences?
     public let demo: Bool
     public let demoAdvice: [String: (action: String, reason: String)]
+    public let demoDecisions: [String: String]
     public let demoScenarios: [String: String]
     public let fetchedAt: Date
 
@@ -610,6 +611,7 @@ public struct DashboardSnapshot: Equatable, Sendable {
         lhs.energySummary == rhs.energySummary &&
         lhs.alertPreferences == rhs.alertPreferences &&
         lhs.demo == rhs.demo &&
+        lhs.demoDecisions == rhs.demoDecisions &&
         lhs.demoScenarios == rhs.demoScenarios &&
         lhs.fetchedAt == rhs.fetchedAt
     }
@@ -626,6 +628,7 @@ public struct DashboardSnapshot: Equatable, Sendable {
         alertPreferences: AlertPreferences? = nil,
         demo: Bool = false,
         demoAdvice: [String: (action: String, reason: String)] = [:],
+        demoDecisions: [String: String] = [:],
         demoScenarios: [String: String] = [:],
         fetchedAt: Date = Date()
     ) {
@@ -640,6 +643,7 @@ public struct DashboardSnapshot: Equatable, Sendable {
         self.alertPreferences = alertPreferences
         self.demo = demo
         self.demoAdvice = demoAdvice
+        self.demoDecisions = demoDecisions
         self.demoScenarios = demoScenarios
         self.fetchedAt = fetchedAt
     }

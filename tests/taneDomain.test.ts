@@ -2,6 +2,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
   answerAssistant,
+  careRecap,
+  currentCareStreak,
   attentionOf,
   buildPracticeHistory,
   buildPracticePots,
@@ -92,4 +94,24 @@ test('answerAssistant answers watering, temperature, pH, and growth stage questi
   assert.ok(waterAns.length > 10)
   assert.ok(tempAns.includes('°C') || tempAns.includes('belum'))
   assert.ok(stageAns.toLowerCase().includes('hari ke-'))
+})
+
+test('care summaries count local days, retain yesterday and exclude future care', () => {
+  const at = (day: number) => new Date(2026, 1, day, 12)
+  const entries = [0, 0, -1, 3].map((day, i) => ({ id: String(i), unitId: 'a', kind: 'watering' as const,
+    observedAt: +at(day), amountMl: 250, notes: '' }))
+  assert.equal(currentCareStreak(entries, at(1)), 2)
+  assert.equal(currentCareStreak(entries, at(2)), 0)
+  const recap = careRecap(entries, at(1))
+  assert.deepEqual([recap?.days, recap?.record, recap?.watering], [2, 2, 3])
+})
+
+test('pot focus gives actionable dryness precedence over a suspect reading and wetness over stale', () => {
+  const template = buildPracticePots()[0]
+  const dry = { ...template, attention: 'needs_water' as const, moisture: 25, advice: null }
+  const suspect = { ...dry, id: 'probe', moisture: 5, advice: { action: 'Periksa sensor', reason: '', decision: 'PERIKSA_SENSOR' } }
+  const wet = { ...template, id: 'wet', attention: 'fine' as const, wet: true }
+  const stale = { ...template, id: 'stale', attention: 'stale' as const }
+  assert.equal(pickFocusPot([suspect, dry])?.id, dry.id)
+  assert.equal(pickFocusPot([stale, wet], stale.id)?.id, wet.id)
 })

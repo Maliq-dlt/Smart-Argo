@@ -3,6 +3,7 @@ package id.smartagro.app
 import androidx.compose.animation.core.*
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.pulltorefresh.*
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
@@ -438,10 +439,6 @@ private fun Modifier.plantGlass(p: Palette, shape: RoundedCornerShape): Modifier
             drawOval(p.shadow, Offset(size.width * .27f, size.height - 12.dp.toPx()),
                 Size(size.width * .46f, 8.dp.toPx()))
         }) {
-            key(pot.id) {
-                Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp)
-                    .size(plantWidth).moisturePool(pot.moisture, watering).floatingLeaf(pot.moisture, watering))
-            }
             val plant = Modifier.align(Alignment.BottomCenter).width(plantWidth).height(plantWidth * 1.18f)
                 .nagiInterest("pot-${pot.id}")
             // The same cut-open pot Rincian shows, so the card and the screen it grows into are one object.

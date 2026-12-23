@@ -77,9 +77,19 @@ public struct HomeView: View {
         let siteID: UUID?
         let speciesID: Int
 
+        let checkAdvice: String?
         let awaitingReading: Bool
 
-        var statusWords: String { awaitingReading ? "Siram dicatat" : CareRules.statusWords(attention, wet: wet) }
+        var carePriority: (Int, Double) {
+            switch attention {
+            case .needsWater: return (checkAdvice == nil ? 0 : 1, (moisture ?? 100) - (reference?.low ?? 0))
+            case .fine: return (wet ? 2 : 5, 0)
+            case .stale: return (3, 0)
+            case .learning: return (4, 0)
+            }
+        }
+
+        var statusWords: String { awaitingReading ? "Siram dicatat" : checkAdvice != nil ? "Perlu dicek" : CareRules.statusWords(attention, wet: wet) }
     }
 
     private var pots: [PotItem] {
@@ -127,6 +137,8 @@ public struct HomeView: View {
                 siteName: siteName,
                 siteID: slot?.siteID,
                 speciesID: species.speciesID,
+                checkAdvice: attention == .needsWater && ["PERIKSA_SIRAMAN", "PERIKSA_SENSOR", "PERIKSA_DRAINASE", "PULIHKAN_DATA"].contains(model.snapshot.demoDecisions[unit.id] ?? "")
+                    ? model.snapshot.demoAdvice[unit.id]?.action : nil,
                 awaitingReading: attention == .needsWater && IslandFeed.waitsForReading(
                     overview: ov, unitID: unit.id, journal: model.journalByUnit[unit.id] ?? [],
                     pending: model.pendingUndoUnitID.map { ($0, now) }, now: now)
@@ -151,7 +163,7 @@ public struct HomeView: View {
     }
 
     private func groups(excluding focus: PotItem?) -> [PotGroup] {
-        let rest = pots.filter { $0.id != focus?.id }
+        let rest = pots.filter { $0.id != focus?.id }.sorted { $0.carePriority < $1.carePriority }
         let sites = model.snapshot.garden?.sites ?? []
         var groups = sites.map { site in
             PotGroup(id: site.id, title: site.name, items: rest.filter { $0.siteID == site.id })
@@ -161,8 +173,28 @@ public struct HomeView: View {
         return groups.filter { !$0.items.isEmpty }
     }
 
+    private var currentCareStreak: Int {
+        let calendar = Calendar.current
+        let days = Set(model.summaryJournal.values.flatMap { $0 }.map { calendar.startOfDay(for: $0.observedAt) })
+        var cursor = calendar.startOfDay(for: Date())
+        if !days.contains(cursor) {
+            guard let yesterday = calendar.date(byAdding: .day, value: -1, to: cursor) else { return 0 }
+            cursor = yesterday
+        }
+        var count = 0
+        while days.contains(cursor) {
+            count += 1
+            guard let previous = calendar.date(byAdding: .day, value: -1, to: cursor) else { break }
+            cursor = previous
+        }
+        return count
+    }
+
     private var focusPot: PotItem? {
-        CareRules.pickFocus(items: pots, attention: \.attention, lastOpenedID: model.selectedUnitID, id: \.id)
+        if let first = pots.min(by: { $0.carePriority < $1.carePriority }), first.wet || first.attention != .fine {
+            return first
+        }
+        return CareRules.pickFocus(items: pots, attention: \.attention, lastOpenedID: model.selectedUnitID, id: \.id)
     }
 
     private var bareProducts: [Product] {
@@ -249,9 +281,14 @@ public struct HomeView: View {
                     Text(message).font(TaneType.footnote).foregroundStyle(palette.secondary)
                 }
 
+                let streak = currentCareStreak
+                if streak > 0 {
+                    Label("\(streak) hari merawat berturut-turut", systemImage: "leaf")
+                        .font(TaneType.footnote)
+                }
                 // Focus Pot hero card.
                 if let focus {
-                    focusCard(focus, allFine: pots.allSatisfy { $0.attention == .fine })
+                    focusCard(focus, allFine: pots.allSatisfy { $0.attention == .fine && !$0.wet })
                 } else if model.busy {
                     TaneCard { Text("Memuat kondisi kebun…").foregroundStyle(palette.ink) }
                 } else if unlinkedCycles.isEmpty {
@@ -416,7 +453,7 @@ public struct HomeView: View {
         let trace = CareRules.dayTrace(readings: history)
         let pendingUndo = model.pendingUndoUnitID == pot.id
         let sentence = pot.awaitingReading ? "Tunggu bacaan berikutnya."
-            : CareRules.statusSentence(pot.attention, wet: pot.wet, allFine: allFine, since: pot.overview?.at?.formatted(date: .omitted, time: .shortened))
+            : pot.checkAdvice ?? CareRules.statusSentence(pot.attention, wet: pot.wet, allFine: allFine, since: pot.overview?.at?.formatted(date: .omitted, time: .shortened))
 
         return TaneCard(padding: 20) {
             Button {
@@ -497,7 +534,7 @@ public struct HomeView: View {
                     TaneSoftButton("Urungkan siram", systemImage: "arrow.uturn.backward") {
                         model.undoPendingWatering()
                     }
-                } else if pot.attention == .needsWater && !pot.awaitingReading {
+                } else if pot.attention == .needsWater && pot.checkAdvice == nil && !pot.awaitingReading {
                     WateringButton(model: model, unitID: pot.id)
                 } else {
                     TaneSoftButton("Tanya Nagi", systemImage: "bubble.left.and.bubble.right") {
@@ -670,6 +707,7 @@ public struct PotDetailView: View {
                                     }
                                 }
 
+                                SoilHistoryControl(readings: history, demo: model.isDemo)
                                 // Interactive scrubbable chart.
                                 TaneCard {
                                     Picker("Sensor", selection: $selectedSensor) {
@@ -944,21 +982,64 @@ struct WateringButton: View {
             guard receipt == 0 else { return }
             withAnimation(still ? nil : .linear(duration: 0.6)) { receipt = 1 }
         }
-        .alert("Jumlah air yang diberikan", isPresented: $showingAmount) {
-            TextField("Jumlah air (mL)", value: $volume, format: .number).keyboardType(.decimalPad)
-            Button("Batal", role: .cancel) {}
-            Button("Catat") {
-                guard let ml = volume else { return }
-                if let rise {
-                    Task {
-                        if await model.appendCareNote(unitID: unitID, kind: "watering", note: "Terkonfirmasi dari kenaikan sensor",
-                                                      amountML: ml, observedAt: rise.to) {
-                            model.risesByUnit[unitID]?.removeAll { $0.id == rise.id }
-                        }
+        .sheet(isPresented: $showingAmount) {
+            NavigationStack {
+                Form {
+                    Section("Jumlah air (mL)") {
+                        WaterVolumeRuler(amount: $volume)
+                        TextField("Jumlah air (mL)", value: $volume, format: .number).keyboardType(.decimalPad)
                     }
-                } else { model.recordWateringWithUndo(unitID: unitID, amountML: ml) }
-                volume = nil
-            }.disabled(volume.map { $0 > 0 && $0 <= 100000 } != true)
+                }
+                .navigationTitle("Catat siram")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button("Batal") { showingAmount = false }
+                    }
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Catat") {
+                            guard let ml = volume else { return }
+                            if let rise {
+                                Task {
+                                    if await model.appendCareNote(unitID: unitID, kind: "watering", note: "Terkonfirmasi dari kenaikan sensor",
+                                                                  amountML: ml, observedAt: rise.to) {
+                                        model.risesByUnit[unitID]?.removeAll { $0.id == rise.id }
+                                    }
+                                }
+                            } else { model.recordWateringWithUndo(unitID: unitID, amountML: ml) }
+                            volume = nil
+                            showingAmount = false
+                        }.disabled(volume.map { $0 > 0 && $0 <= 100000 } != true)
+                    }
+                }
+            }
+            .presentationDetents([.medium, .large])
+        }
+    }
+}
+
+private struct SoilHistoryControl: View {
+    let readings: [SensorReading]
+    let demo: Bool
+    @State private var stepsBack = 0.0
+
+    var body: some View {
+        let end = demo ? readings.map(\.at).max() ?? Date() : Date()
+        let points = readings.filter { $0.sensor == .moisture && $0.synced && $0.quality == "ok" && ($0.value.map { SensorKind.moisture.validRange.contains($0) } ?? false)
+            && $0.at <= end && $0.at >= end.addingTimeInterval(-86400) }.sorted { $0.at < $1.at }
+        if points.count > 1 {
+            let last = points.count - 1
+            let index = max(0, last - Int(stepsBack))
+            let point = points[index]
+            TaneCard {
+                VStack(alignment: .leading) {
+                    Text("Telusuri kelembapan 24 jam").font(.headline)
+                    Text(point.at.formatted(date: .abbreviated, time: .shortened) + " · " + String(format: "%.0f%%", point.value ?? 0))
+                    Slider(value: Binding(get: { Double(index) }, set: { stepsBack = Double(last) - $0 }), in: 0...Double(last), step: 1)
+                        .accessibilityLabel("Waktu bacaan kelembapan")
+                        .accessibilityValue(point.at.formatted(date: .abbreviated, time: .shortened))
+                }
+            }
         }
     }
 }

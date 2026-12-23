@@ -126,6 +126,18 @@ public struct ActivityView: View {
                 let entries = (model.journalByUnit[unit.id] ?? []).sorted { $0.observedAt > $1.observedAt }
                 let notes = HighlightsEngine.highlights(readings: readings, journal: entries.filter { $0.observedAt >= cutoff }, reference: ref)
 
+                if let recap = JournalRecap(model.summaryJournal, now: Date()) {
+                    TaneCard {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("Rekap " + recap.month.formatted(.dateTime.month(.wide).year().locale(Locale(identifier: "id_ID"))))
+                                .font(.headline)
+                            LabeledContent("Hari merawat", value: String(recap.days))
+                            LabeledContent("Penyiraman", value: String(recap.watering))
+                            LabeledContent("Rentetan terpanjang", value: "\(recap.record) hari")
+                            LabeledContent("Paling sering dirawat", value: model.snapshot.units.first { $0.id == recap.top }?.name ?? "Pot dari jurnal")
+                        }
+                    }
+                }
                 TaneCard {
                     Picker("Rentang", selection: $rangeDays) {
                         Text("24 jam").tag(1)
@@ -776,5 +788,41 @@ public struct ProfileInspectSheet: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Selesai") { dismiss() } }
             }
         }
+    }
+}
+
+private struct JournalRecap {
+    let month: Date
+    let days: Int
+    let watering: Int
+    let record: Int
+    let top: String
+
+    init?(_ journal: [String: [CareJournalEntry]], now: Date, calendar: Calendar = .current) {
+        let today = calendar.startOfDay(for: now)
+        guard let current = calendar.dateInterval(of: .month, for: today),
+              let previous = calendar.date(byAdding: .month, value: -1, to: current.start) else { return nil }
+        let notes = journal.flatMap { unit, entries in entries.map { (unit, $0) } }
+            .filter { calendar.startOfDay(for: $0.1.observedAt) <= today }
+        let usePrevious = calendar.component(.day, from: today) <= 7 && notes.contains {
+            $0.1.observedAt >= previous && $0.1.observedAt < current.start
+        }
+        let start = usePrevious ? previous : current.start
+        let selected = notes.filter { $0.1.observedAt >= start && $0.1.observedAt < (usePrevious ? current.start : current.end) }
+        let counts = Dictionary(grouping: selected, by: { $0.0 }).mapValues { $0.count }
+        guard let most = counts.keys.sorted(by: { (counts[$0] ?? 0) == (counts[$1] ?? 0) ? $0 < $1 : (counts[$0] ?? 0) > (counts[$1] ?? 0) }).first else { return nil }
+        let dates = Set(selected.map { calendar.startOfDay(for: $0.1.observedAt) }).sorted()
+        var last: Date?
+        var run = 0, best = 0
+        for date in dates {
+            run = last.flatMap { calendar.date(byAdding: .day, value: 1, to: $0) } == date ? run + 1 : 1
+            best = max(best, run)
+            last = date
+        }
+        month = start
+        days = dates.count
+        watering = selected.filter { $0.1.kind == "watering" }.count
+        record = best
+        top = most
     }
 }
