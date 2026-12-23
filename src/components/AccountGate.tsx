@@ -8,7 +8,7 @@ import { Nagi, Ritsu } from './tane/Mascots'
 import { WelcomeGarden, WaterSprout } from './tane/WelcomeGarden'
 import ThemeToggle from './ThemeToggle'
 import { useAccount } from './accountContext'
-import { behindCurtain } from '../lib/curtainSignal'
+import { behindCurtain } from '../lib/curtain'
 
 const back = () => {
   const serial = serialFromSearch(location.search)
@@ -75,7 +75,7 @@ export default function AccountGate({ onGuest }: { onGuest?: () => void }) {
   async function opened(text: string) {
     setNotice({ error: false, text })
     if (!prefersStill()) setWelcome(true)
-    try { await behindCurtain('Menyiapkan kebun…', account.refresh) } catch (err) { setWelcome(false); throw err }
+    try { await behindCurtain(account.refresh) } catch (err) { setWelcome(false); throw err }
   }
 
   const mood: GuardMood = pending ? 'busy' : welcome ? 'welcome' : notice?.error ? 'error' : 'idle'

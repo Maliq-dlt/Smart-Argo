@@ -101,7 +101,7 @@ try {
       const hidden = await gate(page).getByRole('button', { name }).evaluate(el => el.scrollWidth - el.clientWidth)
       assert.ok(hidden <= 1, `${name}: its words are not cut off (${hidden}px outside the button)`)
     }
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), 0, 'and the page does not scroll sideways')
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth), 'and the page does not scroll sideways')
   }, { width: 320, height: 700 })
   await scenario('password boxes run red then green, and so does the confirmation', {}, async page => {
     await tab(page, 'Daftar').click()

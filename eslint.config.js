@@ -12,4 +12,6 @@ export default tseslint.config(
   { files: ['**/*.{ts,tsx,js,mjs}'], languageOptions: { globals: { ...globals.browser, ...globals.node } },
     plugins: { 'react-hooks': hooks, 'react-refresh': refresh },
     rules: { ...hooks.configs.recommended.rules, 'react-refresh/only-export-components': ['warn', { allowConstantExport: true }] } },
+  // the landing's render loop writes short `a && b()` statements
+  { files: ['src/landing/*.js'], rules: { '@typescript-eslint/no-unused-expressions': 'off' } },
 )

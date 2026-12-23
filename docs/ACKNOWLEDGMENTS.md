@@ -35,6 +35,10 @@ The notes below preserve attribution for earlier component adaptations and retir
 
 # Botanical assets
 
+## Loading-screen seedling (2026-12-22)
+
+Modelled and rendered for Tane in Blender by `scripts/boot-sprout.py`. No third-party models, textures or images.
+
 ## Android plant renders (2026-12-06)
 
 The eight stylized 3D plant renders in `android/app/src/main/res/drawable-nodpi/render_*.webp` (chili: seedling, leafy, flowering, fruiting; shallot: sprout, leafy, bulbing, ripening) were generated with OpenAI GPT Image from text prompts written for Tane (no reference images, no third-party artwork; the soft product-render look takes only the idea of Joe Mortell's Dribbble shot "Which size vase do you need?", nothing from it). They were scaled to one pot width, the pot part (below the rim) stretched to one height so every stage shares the same pot, placed on a shared baseline, kept with transparency and exported as WebP. Regenerated the same day with a stricter illustration prompt (few large smooth leaves, no texture), after the first set still read as photographs; replaces both earlier sets.
@@ -175,3 +179,10 @@ The glass controls (switch knob, segmented and tab lenses that magnify what they
 `android/.../PageRipple.kt` ports the gather and ripple of Liquid Glass UI's `glass-gather.ts` (MIT, Copyright (c) 2026 Bilal Abdullah Gürşen) to an AGSL shader: the page leans in towards the island, softens in a ring, lets go and carries one crest outwards. That file is itself ported from GlimmScope, the page effect of [glimm](https://glimm.dev) by Noman Ijaz (MIT). The timings and strengths are the kit's own numbers; the code is rewritten for Android, and for iOS 17+ as a Metal layer effect (`ios/App/Sources/PageRipple.metal`).
 
 The ring that crosses the screen when a watering note is saved follows the success sweep of Liquid Glass UI's `glass-sweep.ts` (`from: 'center'`; same licence and author): the lean and snap, a 3.4 s travel on `cubic-bezier(.22, 1, .36, 1)`, the lens, the colour band, the bright line, the edge glow and the specks. Its wave model credits Distortion Waves by Jakub Antalik (MIT). The letters of "Siram dicatat" come in one after another as the kit's label does, without its blur.
+
+## Landing page (2026-12-23)
+
+The scenes in `src/landing/` and the 3D files in `public/beranda/aset/` are modelled, lit and rendered for Tane in Blender,
+without third-party models or textures. The pictures in `public/beranda/foto/` are generated with GPT Image from Tane's own
+renders: the people, places and reviews in them are invented. The order of the scenes was studied from oryzo.ai; none of its
+code, models, pictures or text is used. Typeface: Schibsted Grotesk (SIL OFL 1.1), served by Google Fonts.

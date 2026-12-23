@@ -1183,22 +1183,20 @@ a.menu-item { text-decoration: none; }
 
 /* ─── Route states shared with the landing ───────────────────────────────── */
 .site-page { min-height: 100dvh; }
-.site-loading, .site-initial-loading { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; padding: 3rem 1.5rem; text-align: center; background: var(--bg); color: var(--ink); font-family: var(--font-ui); }
+.site-initial-loading { min-height: 100dvh; background: var(--bg); }
+.site-loading { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.5rem; padding: 3rem 1.5rem; text-align: center; background: var(--bg); color: var(--ink); font-family: var(--font-ui); }
 .site-loading h1 { margin: 0; font-family: var(--font-display); font-weight: 420; font-variation-settings: 'SOFT' 100; font-size: 2rem; letter-spacing: -.02em; }
 .site-loading p { margin: 0; color: var(--muted); }
 .site-loading .button { min-height: 2.75rem; }
-.site-loading > a, .site-initial-loading > a { min-height: 2.75rem; display: inline-flex; align-items: center; color: var(--primary); text-decoration: underline; }
-.site-pending { position: fixed; z-index: 100; left: 50%; bottom: 1.5rem; translate: -50% 0; display: flex; align-items: center; gap: 1.25rem; max-width: calc(100% - 2rem); padding: .875rem 1.25rem; border: 1px solid var(--line); border-radius: 999px; background: var(--raised); color: var(--ink); font: .875rem var(--font-ui); box-shadow: var(--shadow-pop); animation: site-status-in .16s ease-out .25s both; }
-.site-pending button { min-height: 2.75rem; display: flex; align-items: center; border: 0; background: none; color: var(--primary); font: 500 .875rem var(--font-ui); text-decoration: underline; cursor: pointer; }
-@keyframes site-status-in { from { opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .site-pending, .site-loading * { animation: none !important; transition: none !important; } }
+.site-loading > a { min-height: 2.75rem; display: inline-flex; align-items: center; color: var(--primary); text-decoration: underline; }
+@media (prefers-reduced-motion: reduce) { .site-loading * { animation: none !important; transition: none !important; } }
 
 /* ─── Print: one-page session summary ────────────────────────────────────── */
 .session-report { display: none; }
 @media print {
   @page { size: A4; margin: 16mm; }
   html, body, .site-page { background: #fff !important; color: #202820 !important; min-height: 0; overflow: visible; }
-  .app-shell, .skip-link, .toast, .ui-dialog, .ui-overlay, .ui-popover, .ui-select-content, .site-pending { display: none !important; }
+  .app-shell, .skip-link, .toast, .ui-dialog, .ui-overlay, .ui-popover, .ui-select-content, .curtain { display: none !important; }
   .session-report { display: block; color: #202820; background: #fff; font: 10pt/1.5 var(--font-ui); }
   .session-report header { border-bottom: 1px solid #b9c3b9; padding-bottom: 14pt; }
   .session-report header > div { display: flex; align-items: center; gap: 8pt; }

@@ -21,7 +21,8 @@ import DeleteAccount, { AFTER_SIGN_IN, DeletionPending } from './components/Dele
 import AccountProvider from './components/AccountProvider'
 import { useAccount } from './components/accountContext'
 import AccountGate from './components/AccountGate'
-import { behindCurtain } from './lib/curtainSignal'
+import { behindCurtain } from './lib/curtain'
+import Loading from './components/Loading'
 import PotSetup from './components/PotSetup'
 import { entryView } from './lib/siteRoute'
 import { oauthReturn, productAccountConfigured, signInRequired } from './lib/productAccountClient'
@@ -606,8 +607,8 @@ function TaneWorkspace() {
 
   /* Entry gates (Loading / Welcome-Auth / DeletionPending / Introduction / PotSetup) */
   const view = entryView({ configured: productAccountConfigured, ready: account.ready, signedIn: account.signedIn, guest: guest && !signInRequired, hash, mfaPending: account.mfaPending, returning })
-  if (view === 'loading') return <main className="site-initial-loading" role="status"><p>Memeriksa sesi akun…</p></main>
-  if (view === 'gate') return <AccountGate onGuest={signInRequired ? undefined : () => void behindCurtain('Menyiapkan kebun…', () => {
+  if (view === 'loading') return <Loading />
+  if (view === 'gate') return <AccountGate onGuest={signInRequired ? undefined : () => void behindCurtain(() => {
     try { localStorage.setItem(GUEST_KEY, '1') } catch { /* storage blocked */ }
     setGuest(true)
     if (!location.hash || location.hash === '#masuk') location.hash = '#statistik'
@@ -630,7 +631,7 @@ function TaneWorkspace() {
 
   // A pot created on mobile already exists in my_overview even without the web setup preference.
   if (account.signedIn && account.identity && !account.identity.pot && !livePots?.length && page !== 'alerts' && page !== 'ecosystem') {
-    if (server && livePots === null) return <main className="site-initial-loading" role="status"><p>Memuat pot…</p></main>
+    if (server && livePots === null) return <Loading />
     return <PotSetup onSaved={pot => {
       const plant = { speciesId: curated(pot.crop).speciesId, plantedOn: today() }
       if (gardenRpc) void addSiteOnServer(gardenRpc, { kind: 'pot', name: pot.name, placement: 'outdoor', zones: [{ name: pot.name, plant }] })
@@ -712,7 +713,7 @@ function TaneWorkspace() {
               {/* 1. Hari ini (#statistik) */}
               {page === 'statistics' && (
                 <TodayScreen
-                  careEntries={shownJournal}
+                  careEntries={careEntries}
                   pots={activePots}
                   historyOf={historyOf}
                   displayName={account.identity?.name ?? ''}
@@ -770,6 +771,7 @@ function TaneWorkspace() {
                   careEntries={careEntries}
                   onLogCare={handleLogCare}
                   recapEntries={shownJournal}
+                  recapIsExample={shownJournal !== journal && shownJournal !== practiceCare}
                   onCompareUnit={setCompareUnit}
                   onAskRitsu={() => setAskSheet({ open: true, speaker: 'ritsu', question: null })}
                 />

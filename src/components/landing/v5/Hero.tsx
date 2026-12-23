@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState } from 'react'
 import { gsap } from 'gsap'
 
 import { charReveal, motionOk, pixelTrail, stairCover, stairGrid } from './effects'
-import { whenRevealed } from '../../../lib/curtainSignal'
+import { whenRevealed } from '../../../lib/curtain'
 import DeviceSlot from '../../device/DeviceSlot'
 import { deviceCanvas } from '../../device/deviceStage'
 import { drawLeaves } from '../../device/leafPattern'

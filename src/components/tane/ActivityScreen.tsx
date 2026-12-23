@@ -66,6 +66,7 @@ export interface ActivityScreenProps {
   onSelectPot: (pot: TanePot) => void
   historyOf: (pot: TanePot) => TaneReading[]
   recapEntries: TaneCareEntry[]
+  recapIsExample: boolean
   careEntries: TaneCareEntry[]
   onLogCare: (pot: TanePot, kind: CareKind, amountMl: number | null, notes: string) => Promise<string>
   onCompareUnit: (unit: string | null) => void
@@ -82,6 +83,7 @@ export default function ActivityScreen({
   onSelectPot,
   historyOf,
   recapEntries,
+  recapIsExample,
   careEntries,
   onLogCare,
   onCompareUnit,
@@ -346,6 +348,7 @@ export default function ActivityScreen({
 
           {recap && <section className="tane-card" aria-label="Rekap perawatan">
             <h2 className="tane-headline">Rekap {recap.month}</h2>
+            {recapIsExample && <p className="tane-footnote">Contoh catatan, bukan milik Anda.</p>}
             <dl className="tane-recap-facts">{[
               ['Hari merawat', recap.days], ['Penyiraman', recap.watering], ['Rentetan terpanjang', `${recap.record} hari`],
               ['Paling sering dirawat', pots.find(p => (p.unitId ?? p.id) === recap.top)?.name ?? 'Pot dari jurnal'],

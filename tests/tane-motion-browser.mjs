@@ -152,21 +152,7 @@ try {
       await page.emulateMedia({ reducedMotion: 'no-preference' })
       assert.ok(await toggle.isChecked())
       await toggle.uncheck()
-      assert.equal(await page.locator('.curtain').count(), 0)
-    }
-    if (width === 360 || width === 390) {
-      for (let cycle = 0; cycle < 2; cycle++) {
-        await page.evaluate(() => { location.hash = '#landing-main' })
-        await page.waitForSelector('#landing-main')
-        await page.locator('.sa-nav-cta').tap()
-        await page.waitForSelector('main.page-statistics h1')
-        await page.locator('.nav-tab[href="#aktivitas"]').tap()
-        await page.waitForSelector('main.page-activity .tane-mascot')
-        // Let the landing animation ticker reach its built-in sleep threshold.
-        await page.waitForTimeout(2400)
-        const afterReturn = await countIdleFrames()
-        assert.ok(afterReturn < 3, `Landing loop leaked: ${afterReturn}`)
-      }
+      assert.equal(await page.locator('.curtain:not([data-state=open])').count(), 0)
     }
     assert.deepEqual(errors, [])
     console.log(JSON.stringify({ width, theme, mode, ...results, idleFrames, fonts: [...new Set(fontsLoaded)], errors }))

@@ -11,7 +11,8 @@ assert.equal(backend.protocol, 'https:')
 assert.ok(env.VITE_SUPABASE_ANON_KEY.startsWith('sb_publishable_'))
 const built = await readFile(`${dist}/index.html`, 'utf8')
 const assets = [...built.matchAll(/(?:src|href)="(\.\/assets\/[^"?]+\.(?:js|css))"/g)].map(match => match[1])
-assert.ok(assets.length >= 2, 'Build must contain JS and CSS entry assets')
+// One small entry script: it loads either the landing or the app, each with its own scripts and styles.
+assert.ok(assets.length >= 1, 'Build must contain its entry asset')
 // The CDN can keep serving the previous index.html for a short while after a publish (this run starts seconds after it),
 // so wait up to 90s for the new one before judging it.
 let html = '', status = 0

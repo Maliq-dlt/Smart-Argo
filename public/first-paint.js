@@ -10,5 +10,8 @@
   const dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
   root.dataset.theme = dark ? 'dark' : 'light'
   root.dataset.still = String(still || matchMedia('(prefers-reduced-motion: reduce)').matches)
-  if (location.hash || /[?&](code|error)=/.test(location.search)) root.dataset.direct = 'true'
+  // Set for the app, absent for the landing, which hides this loading screen (index.html) and brings its own.
+  if (!['', '#awal', '#ringan'].includes(location.hash) || /[?&](code|error)=/.test(location.search)) root.dataset.direct = 'true'
+  // The loading screen's seedling starts to grow when its picture is here (src/lib/curtain.ts reads the time).
+  document.addEventListener('load', event => { if (event.target.closest?.('.boot-seed')) root.dataset.sprout = String(Math.round(performance.now())) }, true)
 })()

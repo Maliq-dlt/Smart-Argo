@@ -1,11 +1,7 @@
-import React from 'react'
-import ReactDOM from 'react-dom/client'
-import Site from './Site'
-import './styles.css'
+import { isSimulatorHash } from './lib/siteRoute'
 
 // Back from Google without a route (Auth fell back to its site URL): open the dashboard; the account provider finishes sign-in.
 if (!location.hash && /[?&](code|error)=/.test(location.search)) history.replaceState(null, '', `${location.pathname}${location.search}#statistik`)
 
-ReactDOM.createRoot(document.getElementById('root')!).render(
-  <React.StrictMode><Site /></React.StrictMode>,
-)
+// Landing and app never share a page: each brings only its own scripts and styles.
+void (isSimulatorHash(location.hash) ? import('./aplikasi') : import('./landing/mulai'))
