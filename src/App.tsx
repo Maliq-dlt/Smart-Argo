@@ -1,3 +1,4 @@
+import { exampleYear } from './lib/yearCare'
 import { lazy, Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion'
 import { CaretRight, Leaf, Package, Plant, Sun, Waveform, UserCircle } from '@phosphor-icons/react'
@@ -167,7 +168,7 @@ function gardenSlotToTanePot(slot: Slot, siteName: string | null, linked: Sessio
     wet: word?.tone === 'wet',
     demo: true,
     scenarioTitle: null,
-    advice: evaluated ? { action: evaluated.action, reason: evaluated.reason } : null,
+    advice: evaluated ? { action: evaluated.action, reason: evaluated.reason, decision: evaluated.decision } : null,
     unitId: `slot-${slot.id}`,
     slotId: slot.id,
     sessionId: linked?.id ?? null,
@@ -359,6 +360,13 @@ function TaneWorkspace() {
   const saving = useRef(false)
   const retry = useRef<{ key: string; requestId: string; observedAt: string } | null>(null)
   const careEntries = realCare ? journal : practiceCare
+  const shownJournal = useMemo(() => {
+    if (realCare) return journal
+    const now = Date.now()
+    const today = new Date(now).toDateString()
+    if (practiceCare.some(e => new Date(e.observedAt).toDateString() !== today)) return practiceCare
+    return [...basePots.filter(p => p.demo && p.id.startsWith('case-')).flatMap(p => exampleYear(p.id, now)), ...practiceCare]
+  }, [realCare, journal, practiceCare, basePots])
   const measuredPots = useMemo(() => basePots.map(pot => {
     const rows = !pot.demo && pot.unitId ? deviceReadings[pot.unitId] : null
     if (!rows) return pot
@@ -704,6 +712,7 @@ function TaneWorkspace() {
               {/* 1. Hari ini (#statistik) */}
               {page === 'statistics' && (
                 <TodayScreen
+                  careEntries={shownJournal}
                   pots={activePots}
                   historyOf={historyOf}
                   displayName={account.identity?.name ?? ''}
@@ -760,6 +769,7 @@ function TaneWorkspace() {
                   historyOf={historyOf}
                   careEntries={careEntries}
                   onLogCare={handleLogCare}
+                  recapEntries={shownJournal}
                   onCompareUnit={setCompareUnit}
                   onAskRitsu={() => setAskSheet({ open: true, speaker: 'ritsu', question: null })}
                 />

@@ -8,6 +8,10 @@ import {
   hello,
   potMoistureWord,
   phWord,
+  comparePotCare,
+  checkBeforeWatering,
+  currentCareStreak,
+  type TaneCareEntry,
   pickFocusPot,
   referenceFor,
   relativeTimeLabel,
@@ -37,6 +41,7 @@ function toneClass(tone: Tone | undefined): string {
 }
 
 export interface TodayScreenProps {
+  careEntries: TaneCareEntry[]
   pots: TanePot[]
   historyOf: (pot: TanePot) => TaneReading[]
   displayName: string
@@ -63,6 +68,7 @@ export interface TodayScreenProps {
  */
 export default function TodayScreen({
   pots,
+  careEntries,
   historyOf,
   displayName,
   demo,
@@ -101,7 +107,7 @@ export default function TodayScreen({
   )
 
   const focus = useMemo(() => pickFocusPot(visiblePots), [visiblePots])
-  const rest = useMemo(() => visiblePots.filter(p => p.id !== focus?.id), [visiblePots, focus])
+  const rest = useMemo(() => visiblePots.filter(p => p.id !== focus?.id).sort(comparePotCare), [visiblePots, focus])
 
   const focusRef = focus ? referenceFor(focus.speciesId) : null
   const unwired = signedIn && pots.length > 0 && pots.every(p => p.moisture === null && p.measuredAt === null)
@@ -124,13 +130,14 @@ export default function TodayScreen({
   const shownSummary = walletSummary ?? (demo ? fallbackSample.summary : null)
   const walletIsSample = demo
 
+  const streak = currentCareStreak(careEntries, now)
   const allFine = useMemo(() => pots.every(p => p.attention === 'fine' && !p.wet), [pots])
   const focusWord = focus ? potMoistureWord(focus, focusRef) : null
   const focusTempWord = focus ? temperatureWord(focus.temperature, focusRef) : null
   const focusPhWord = focus ? phWord(focus.ph, focusRef) : null
-  const focusSentence = !focus ? '' : focus.moisture === null && focus.measuredAt === null ? 'Menunggu bacaan pertama dari sensor.' : statusSentence(focus.attention, focus.wet, allFine, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null)
+  const focusSentence = !focus ? '' : checkBeforeWatering(focus) ? focus.advice!.action : focus.moisture === null && focus.measuredAt === null ? 'Menunggu bacaan pertama dari sensor.' : statusSentence(focus.attention, focus.wet, allFine, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null)
   const focusMeasured = focus?.measuredAt ? (focus.demo ? 'Contoh bacaan terakhir' : `Diukur ${relativeTimeLabel(focus.measuredAt, now.getTime())}`) : focus?.moisture != null ? 'Waktu belum tersedia' : 'Belum ada bacaan'
-  const showQuickWater = focus !== null && (focus.attention === 'needs_water' || pendingWaterPotId === focus.id)
+  const showQuickWater = focus !== null && ((focus.attention === 'needs_water' && !checkBeforeWatering(focus)) || pendingWaterPotId === focus.id)
   const undoingFocus = focus !== null && pendingWaterPotId === focus.id
 
   const restByPlace = useMemo(() => {
@@ -158,6 +165,7 @@ export default function TodayScreen({
         </div>
 
         <div className="tane-header-right">
+          {streak > 0 && <span className="tane-footnote">{streak} hari merawat berturut-turut</span>}
           {signedIn && walletBalance?.active && (
             <SinarCapsule available={walletBalance.available} onClick={onOpenWallet} />
           )}
@@ -339,7 +347,7 @@ export default function TodayScreen({
                 <div style={{ display: 'grid', gap: '0.35rem' }}>
                   <span className="tane-caption">Prioritas sekarang</span>
                   {summaryStats.attentionList.map(pot => {
-                    const stText = statusWords(pot.attention, pot.wet, pot.moisture !== null || pot.demo)
+                    const stText = checkBeforeWatering(pot) ? 'Perlu dicek' : statusWords(pot.attention, pot.wet, pot.moisture !== null || pot.demo)
                     const stTone: Tone | undefined = pot.attention === 'needs_water' ? 'dry' : pot.wet ? 'wet' : pot.attention === 'learning' ? 'learn' : undefined
                     return (
                       <button
@@ -379,7 +387,7 @@ export default function TodayScreen({
           <div className="tane-pot-grid">
             {groupPots.map(pot => {
               const ref = referenceFor(pot.speciesId)
-              const stText = statusWords(pot.attention, pot.wet, pot.moisture !== null || pot.demo)
+              const stText = checkBeforeWatering(pot) ? 'Perlu dicek' : statusWords(pot.attention, pot.wet, pot.moisture !== null || pot.demo)
               const stTone: Tone | undefined = pot.attention === 'needs_water' ? 'dry' : pot.wet ? 'wet' : pot.attention === 'fine' ? 'ok' : pot.attention === 'learning' ? 'learn' : undefined
               return (
                 <button
