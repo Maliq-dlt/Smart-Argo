@@ -1,5 +1,6 @@
 package id.smartagro.app
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
@@ -332,7 +333,9 @@ internal fun byHand(journal: List<CareEntry>, pot: Pot, now: java.time.Instant, 
 /** The measured moisture as the loudest thing on the page; a pot without a sensor says how old it is instead. */
 @Composable private fun BigMoisture(value: Double?, pot: Pot, care: ByHand?, large: Boolean, roll: Boolean, modifier: Modifier) {
     val p = palette
-    val figure = T.figure.copy(fontSize = capped(if (large) 60 else 84, 1.2f), lineHeight = capped(if (large) 52 else 70, 1.2f), fontWeight = FontWeight.SemiBold,
+    // The watering button with its drop apart needs room beside the figure on a narrow phone.
+    val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 400
+    val figure = T.figure.copy(fontSize = capped(if (large) 60 else if (narrow) 70 else 84, 1.2f), lineHeight = capped(if (large) 52 else if (narrow) 60 else 70, 1.2f), fontWeight = FontWeight.SemiBold,
         letterSpacing = androidx.compose.ui.unit.TextUnit(-.06f, androidx.compose.ui.unit.TextUnitType.Em))
     if (pot.unitId == null) Column(modifier.semantics(mergeDescendants = true) { }) {
         Text("${care?.days ?: pot.day ?: 0}", style = figure, color = p.ink)
@@ -362,30 +365,13 @@ internal fun byHand(journal: List<CareEntry>, pot: Pot, now: java.time.Instant, 
     }
 }
 
-/**
- * After a watering the button splits: a solid dot with a check stays (it is done), and what is left of the button turns
- * to glass and offers Urungkan. [show] is off where the big number needs the room.
- */
-@Composable private fun DoneDot(done: Boolean, show: Boolean, still: Boolean) {
-    val p = palette
-    val out by animateFloatAsState(if (done && show) 1f else 0f, if (still) snap() else settle(.55f), label = "Tombol membelah")
-    if (out < .01f) return
-    Box(Modifier.layout { m, c ->
-        val side = 50.dp.roundToPx()
-        val placed = m.measure(androidx.compose.ui.unit.Constraints.fixed(side, side))
-        val width = ((side + 8.dp.roundToPx()) * out).roundToInt()
-        layout(width, side) { placed.place(width - side, 0) } // it comes out from under the button's right end
-    }.graphicsLayer { alpha = (out * 1.6f).coerceAtMost(1f); scaleX = .6f + .4f * out; scaleY = scaleX }.background(p.tint, CircleShape).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
-        Icon(icon(PhosphorPaths.CheckBold), null, Modifier.size(20.dp), tint = p.onTint)
-    }
-}
-
 /** What one hold of the button has poured, in mL: a tap is 250, longer is more, never above half a litre. */
 internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (heldMs - 300) / 1000f * 160).coerceAtMost(500f) / 10).roundToInt() * 10
 
 /**
  * The page's one solid button. A tap records 250 mL; held, it pours for as long as the finger stays and says how much. The
- * drop leaves from here. For five seconds afterwards the same place offers Urungkan.
+ * drop leaves from here. Its drop melts into it at the press, it says Disiram, then offers Urungkan for the rest of five
+ * seconds; it stays one piece until the pot has a new reading.
  */
 @Composable private fun PourButton(pot: Pot, pending: PendingCare?, state: AppState, model: AgroViewModel, stage: LensStage, still: Boolean, due: Boolean, before: () -> Unit) {
     val p = palette
@@ -396,6 +382,9 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
     // The press lights the button from its middle; held, the light grows with the water, and it lets go once the note is saved.
     val lit = remember(pot.id) { Animatable(0f) }
     fun light(to: Float, ms: Int) { scope.launch { lit.animateTo(to, tween(ms, easing = LinearOutSlowInEasing)) } }
+    // For a moment after the press the button only says that it is done.
+    var told by remember(pot.id) { mutableStateOf(false) }
+    val telling = remember(pot.id) { Animatable(0f) }
     val undo = pending != null
     val enabled = if (undo) !state.pendingCareSending else !state.busy && state.pendingCare == null
     val thirsty = if (pot.unitId == null) due else pot.attention == Attention.NeedsWater && !pot.awaitingReading
@@ -405,6 +394,10 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
     val ink by animateColorAsState(if (solid > .5f) p.onTint else p.ink, Motion.fade(150), label = "Tulisan siram")
 
     fun save(ml: Int) {
+        if (!still) {
+            told = true
+            scope.launch { try { telling.snapTo(0f); telling.animateTo(1f, tween(1500, easing = LinearEasing)) } finally { told = false } }
+        }
         model.recordCareWithUndo(pot.id, "watering", ml.toDouble())
         scope.launch { lit.animateTo(1f, tween(260, easing = LinearOutSlowInEasing)); delay(420); lit.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)) }
         haptics.success()
@@ -426,19 +419,6 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
             // What it throws on the scene around it.
             if (lit.value > 0f) scale(1f, size.height * 1.7f / size.width) {
                 drawCircle(Brush.radialGradient(0f to WaterLight.copy(alpha = .75f * lit.value), .55f to WaterLight.copy(alpha = .3f * lit.value), 1f to WaterLight.copy(alpha = 0f), center = center, radius = size.width * .82f), size.width * .82f)
-            }
-        }
-        .heightIn(min = 58.dp).widthIn(min = 124.dp)
-        // Solid while the pot asks; otherwise clear glass over the scene.
-        .then(if (backdrop != null && solid < 1f) Modifier.liquidCapsule(backdrop, p, shadow = 10.dp) else Modifier).clip(CircleShape)
-        .drawBehind { drawRect(if (backdrop != null) p.tint.copy(alpha = solid) else lerp(p.cell.copy(alpha = .62f), p.tint, solid)) }
-        .drawBehind {
-            val k = lit.value
-            if (k > 0f) {
-                // It opens from the middle: full light there at once, reaching the rim a moment later.
-                val core = (k * 2.6f).coerceAtMost(1f)
-                val rim = ((k - .3f) / .7f).coerceIn(0f, 1f)
-                drawRect(Brush.radialGradient(0f to lerp(WaterLight, Color.White, .6f).copy(alpha = core), .55f to WaterLight.copy(alpha = core), 1f to WaterLight.copy(alpha = rim), center = center, radius = size.width * (.3f + .5f * k)))
             }
         }
         .semantics(mergeDescendants = true) {
@@ -483,16 +463,19 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
         val label = when {
             pouring > 60 -> "$pouring mL"
             state.pendingCareSending && undo -> "Menyimpan"
+            undo && told -> "Disiram"
             undo -> "Urungkan"
             pot.awaitingReading -> "Siram lagi"
             else -> "Siram"
         }
-        Row(Modifier.padding(horizontal = 22.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-            if (label == "Siram") Icon(icon(PhosphorPaths.DropFill), null, Modifier.size(20.dp), tint = lerp(ink, WaterDeep, (lit.value * 2.6f).coerceAtMost(1f)))
-            Text(label, style = T.headline.copy(fontSize = capped(18), fontFeatureSettings = "tnum"), color = lerp(if (enabled || pouring > 0) ink else p.tertiary, WaterDeep, (lit.value * 2.6f).coerceAtMost(1f)), maxLines = 1)
-        }
+        val mark = when { pouring > 0 -> DropMark.Pouring; undo && told -> DropMark.Done; undo -> DropMark.Undo; else -> DropMark.Water }
+        val roomy = LocalConfiguration.current.screenWidthDp >= 400
+        val free = mark == DropMark.Water && !pot.awaitingReading && !largeText()
+        val apart = animateFloatAsState(if (free) 1f else 0f, if (still) snap() else settle(.5f), label = "Tetes tombol")
+        DropButton(label, mark, T.headline.copy(fontSize = capped(18), fontFeatureSettings = "tnum"),
+            lerp(if (enabled || pouring > 0) ink else p.tertiary, WaterDeep, (lit.value * 2.6f).coerceAtMost(1f)),
+            { apart.value }, { solid }, { lit.value }, { pouring / 500f }, backdrop, if (roomy) 58.dp else 52.dp, still)
     }
-    DoneDot(undo, !largeText(), still)
     }
 }
 
