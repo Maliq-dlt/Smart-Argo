@@ -28,9 +28,6 @@ test('no springs or bouncing eases', () => {
 test('endless animations are only slow ambient sway and busy spinners', () => {
   const found = sources.flatMap(({ path, text }) => [...text.matchAll(/animation: ([\w-]+)[^;]*\binfinite\b/g)].map(m => `${path} ${m[1]}`)).sort()
   assert.deepEqual(found, [
-    'src/components/landing.css v5-sway', // the landing garden, 5 s per side, ±1.4°
-    'src/components/landing/MeadowRiseFooter.tsx mrf-rot', // "sending" spinner
-    'src/components/landing/MeadowRiseFooter.tsx mrf-sway', // footer meadow, 9 s per side
     'src/styles.css mascot-sway', // sign-in mascot's sprout, 6 s per side, ±1.5°
     'src/styles.css spin', // busy button spinner
   ])

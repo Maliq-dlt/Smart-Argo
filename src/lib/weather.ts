@@ -19,6 +19,8 @@ export interface WeatherSnapshot {
   humidity: number
   cloud: number
   windMs: number
+  /** Degrees the wind comes from, 0 = north. Older answers do not have it. */
+  windFrom?: number
   rainMm: number
   forecast: ForecastHour[]
 }
@@ -82,7 +84,7 @@ export function fromOpenMeteo(json: unknown): WeatherSnapshot {
     const i = now + inHours
     forecast.push({ inHours, condition: conditionFromWmo(codes[i]), rainMm: num(rain[i], 0), tempC: num(temps[i], tempC) })
   }
-  return { at, condition: conditionFromWmo(cur.weather_code), tempC, humidity: num(cur.relative_humidity_2m, 0), cloud: num(cur.cloud_cover, 0), windMs: num(cur.wind_speed_10m, 0), rainMm: num(cur.precipitation, 0), forecast }
+  return { at, condition: conditionFromWmo(cur.weather_code), tempC, humidity: num(cur.relative_humidity_2m, 0), cloud: num(cur.cloud_cover, 0), windMs: num(cur.wind_speed_10m, 0), ...(typeof cur.wind_direction_10m === 'number' && cur.wind_direction_10m >= 0 && cur.wind_direction_10m <= 360 ? { windFrom: cur.wind_direction_10m } : {}), rainMm: num(cur.precipitation, 0), forecast }
 }
 
 const CONDITIONS: readonly Condition[] = ['cerah', 'berawan', 'mendung', 'hujan', 'badai']
@@ -95,7 +97,7 @@ export function parseSnapshot(x: unknown): WeatherSnapshot {
     if (!isRecord(f)) throw new Error('Cuaca tidak valid.')
     return { inHours: finite(f.inHours), condition: condition(f.condition), rainMm: finite(f.rainMm), tempC: finite(f.tempC) }
   })
-  return { at: typeof x.at === 'string' ? x.at.slice(0, 32) : '', condition: condition(x.condition), tempC: finite(x.tempC), humidity: finite(x.humidity), cloud: finite(x.cloud), windMs: finite(x.windMs), rainMm: finite(x.rainMm), forecast }
+  return { at: typeof x.at === 'string' ? x.at.slice(0, 32) : '', condition: condition(x.condition), tempC: finite(x.tempC), humidity: finite(x.humidity), cloud: finite(x.cloud), windMs: finite(x.windMs), ...(x.windFrom === undefined ? {} : { windFrom: finite(x.windFrom) }), rainMm: finite(x.rainMm), forecast }
 }
 
 /** One line of context for the advice, or nothing. Indoors the weather changes nothing; outdoors it can only say two things,
