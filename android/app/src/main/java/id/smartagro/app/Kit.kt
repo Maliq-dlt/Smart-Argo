@@ -1,5 +1,7 @@
 package id.smartagro.app
 
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -71,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -116,26 +119,23 @@ val LocalStatusOverMedia = staticCompositionLocalOf<MutableState<Boolean>> { mut
 /** The shell's blur source; bars sample the content behind them. Null in tests and previews: bars fall back to a tint. */
 val LocalShellHaze = staticCompositionLocalOf<HazeState?> { null }
 
-private fun glass(p: Palette) = HazeStyle(backgroundColor = p.canvas, tints = listOf(HazeTint(p.bar)), blurRadius = 24.dp, noiseFactor = 0f)
+/** The page is lighter at the top than [Palette.canvas]; glass up there must start from the colour that is really behind it. */
+private val Palette.barGround: Color get() = if (sheet) canvas else lerp(if (dark) page.darkTop else page.top, pageBottom, .055f)
+private fun glass(p: Palette, ground: Color = p.canvas) = HazeStyle(backgroundColor = ground, tints = listOf(HazeTint(p.bar)), blurRadius = 24.dp, noiseFactor = 0f)
 private fun Modifier.glassOver(state: HazeState?, p: Palette): Modifier =
     // Half-resolution input: a 24 dp frost looks the same, and the GPU blurs a quarter of the pixels each frame.
     if (state == null) background(p.bar.copy(alpha = .96f)) else hazeEffect(state, glass(p)) { inputScale = HazeInputScale.Fixed(.5f) }
 /**
- * iOS 26's soft scroll edge: the frost and its tint fade out toward the bottom, reaching [below] past the bar so the
- * inline title still has frost behind it, and no line cuts the content.
+ * The soft scroll edge: the page's colour fades out toward the bottom, reaching [below] past the bar, so the inline title
+ * stands on a calm ground and no line cuts the content.
  */
-private fun Modifier.edgeGlass(state: HazeState?, p: Palette, below: Dp): Modifier = layout { measurable, constraints ->
+private fun Modifier.edgeFade(p: Palette, below: Dp): Modifier = layout { measurable, constraints ->
     val extra = below.roundToPx()
     val placeable = measurable.measure(constraints.copy(minHeight = constraints.maxHeight + extra, maxHeight = constraints.maxHeight + extra))
     layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(0, 0) }
 }.then(
-    // Progressive Haze also needs a shader-capable renderer. Match the existing glass fallback.
-    if (state == null || !liquidGlassSupported) Modifier.background(Brush.verticalGradient(listOf(p.bar.copy(alpha = .96f), p.bar.copy(alpha = .8f), p.bar.copy(alpha = 0f))))
-    // preferPerformance: one masked blur on Android 12-13 instead of several stacked ones.
-    else Modifier.hazeEffect(state, glass(p)) {
-        inputScale = HazeInputScale.Fixed(.5f)
-        progressive = HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f, preferPerformance = true)
-    }
+    // No frost: the words dissolve into the page's own colour, and only the buttons up there are glass.
+    Modifier.background(Brush.verticalGradient(0f to p.barGround, .5f to p.barGround, .74f to p.barGround.copy(alpha = .9f), 1f to p.barGround.copy(alpha = 0f)))
 )
 
 /** True inside a navigation bar that floats its buttons as glass (TitledScreen, Detail over the stage). */
@@ -193,7 +193,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val progress = titleAlpha
     Box(modifier.fillMaxWidth()) {
         // No glass while nothing is under the bar: a transparent layer would still blur every frame.
-        if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.edgeGlass(haze, p, 24.dp))
+        if (glass > .01f) Box(Modifier.matchParentSize().graphicsLayer { alpha = glass }.edgeFade(p, 24.dp))
         Box(Modifier.fillMaxWidth().statusBarsPadding().heightIn(min = 52.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.Center) {
             if (progress > .01f) {
                 val titleSpace = Modifier.padding(start = if (back != null) 128.dp else 64.dp, end = 64.dp)
@@ -216,7 +216,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
  * Back with the previous screen's name. [floating] puts it on a glass capsule so it stays readable over the plant stage
  * (HIG Liquid Glass: controls float above content); at large text sizes the label gives way to the chevron alone.
  */
-@Composable fun BackButton(label: String, onClick: () -> Unit, floating: Boolean = false) {
+@Composable fun BackButton(label: String, onClick: () -> Unit, floating: Boolean = false, spoken: String = label) {
     val p = palette
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
@@ -225,7 +225,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val roomy = LocalDensity.current.fontScale <= 1.6f
     val lensed = floating && LocalFloatingBackdrop.current != null
     Row(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button) { UiSounds.play(context, UiSounds.Cue.Close); onClick() }
-        .graphicsLayer { alpha = if (pressed && !lensed) .45f else 1f }.semantics(mergeDescendants = true) { contentDescription = "Kembali ke $label" },
+        .graphicsLayer { alpha = if (pressed && !lensed) .45f else 1f }.semantics(mergeDescendants = true) { contentDescription = "Kembali ke $spoken" },
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.padding(start = 4.dp).heightIn(min = 36.dp)
             .then(if (floating) Modifier.floatingSurface(RoundedCornerShape(50), pressed, haze) else Modifier.clip(RoundedCornerShape(50)))
@@ -259,7 +259,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
  */
 @Composable fun TitledScreen(title: String, modifier: Modifier = Modifier, subtitle: String? = null, large: Boolean = true,
                              back: String? = null, onBack: (() -> Unit)? = null, state: LazyListState = rememberLazyListState(),
-                             accessory: (@Composable () -> Unit)? = null, leading: (@Composable () -> Unit)? = null,
+                             accessory: (@Composable () -> Unit)? = null, leading: (@Composable () -> Unit)? = null, heading: (@Composable () -> Unit)? = null,
                              actions: @Composable RowScope.() -> Unit = {}, listModifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     val p = palette
     val haze = remember { HazeState() }
@@ -273,7 +273,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     // The list is also what the bar's glass buttons bend (Android 13+), as on iOS 26 where bar buttons are glass.
     val under = rememberShellBackdrop(p.canvas)
-    Box(modifier.fillMaxSize().background(p.canvas)) {
+    Box(modifier.fillMaxSize().page(p)) {
         LazyColumn(listModifier.fillMaxSize().padding(bottom = LocalReadingInset.current).backdropSource(under).hazeSource(haze), state = state,
             contentPadding = PaddingValues(top = top + 52.dp, bottom = LocalBottomClearance.current + 24.dp)) {
             if (large) item(key = "large-title") {
@@ -283,7 +283,7 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
                     @OptIn(ExperimentalLayoutApi::class)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         leading?.let { Box(Modifier.align(Alignment.CenterVertically)) { it() } }
-                        Text(title, style = T.largeTitle, color = p.ink, modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
+                        if (heading != null) heading() else Text(title, style = T.largeTitle, color = p.ink, modifier = Modifier.align(Alignment.CenterVertically).semantics { heading() })
                         accessory?.let { Box(Modifier.align(Alignment.CenterVertically)) { it() } }
                     }
                     subtitle?.let { Text(it, style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 4.dp)) }
@@ -322,8 +322,10 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     }
     val barSheen = if (p.dark) listOf(Color.White.copy(alpha = .11f), Color.Transparent) else listOf(Color.White.copy(alpha = .58f), Color.Transparent)
     val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) .30f else .95f), p.barEdge, p.barEdge))
-    val lensTop = if (p.dark) p.tint.copy(alpha = .24f) else Color.White.copy(alpha = .82f)
-    val lensBottom = if (p.dark) p.tint.copy(alpha = .11f) else p.soft.copy(alpha = .62f)
+    // On clear glass the chosen tab is a solid piece: the one thing on the bar that must be read at a glance.
+    val solid = LocalShellBackdrop.current != null
+    val lensTop = if (solid) (if (p.dark) p.tint.copy(alpha = .26f).compositeOver(p.canvas) else Color.White) else if (p.dark) p.tint.copy(alpha = .24f) else Color.White.copy(alpha = .82f)
+    val lensBottom = if (solid) (if (p.dark) p.tint.copy(alpha = .18f).compositeOver(p.canvas) else lerp(Color.White, p.soft, .35f)) else if (p.dark) p.tint.copy(alpha = .11f) else p.soft.copy(alpha = .62f)
     val lensRim = if (p.dark) Color.White.copy(alpha = .18f) else Color.White.copy(alpha = .92f)
     // Liquid Glass (LiquidGlass.kt) where the shell offers a backdrop; the frosted Haze capsule everywhere else.
     val backdrop = LocalShellBackdrop.current
@@ -338,18 +340,46 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     }
     val haze = LocalShellHaze.current
     fun Modifier.glassChrome(): Modifier =
-        if (backdrop != null) liquidCapsule(backdrop, p) { press.value }.clip(shape).background(Brush.verticalGradient(barSheen))
+        if (backdrop != null) liquidCapsule(backdrop, p) { press.value }.clip(shape)
         else shadow(22.dp, shape, ambientColor = p.shadow, spotColor = p.shadow).clip(shape).glassOver(haze, p)
             .background(Brush.verticalGradient(barSheen)).border(.75.dp, rim, shape)
     val last = items.size.toFloat()
     // The capsule, and with [onAdd] a round glass + beside it: the one action that belongs to no tab sits apart.
     Row(modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).widthIn(max = 440.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+    val now by rememberUpdatedState(selected)
+    val choose by rememberUpdatedState(onSelect)
+    val hands = rememberCoroutineScope()
+    var finger by remember { mutableFloatStateOf(0f) }
     Box(Modifier.weight(1f).glassChrome()
-        // Watches the finger without taking it: the tabs below still get the tap.
-        .pointerInput(Unit) { awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); down = true
-            waitForUpOrCancellation(PointerEventPass.Initial); down = false
+        // The light under the finger.
+        .drawBehind {
+            val k = press.value
+            if (k > 0f) drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = (if (p.dark) .28f else .75f) * k), Color.Transparent), Offset(finger, size.height / 2), size.height * 1.15f), size.height * 1.15f, Offset(finger, size.height / 2))
+        }
+        // Watches the finger without taking it, so the tabs below still get the tap; once it slides, the pill goes with it.
+        .pointerInput(items.size) { awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            finger = first.position.x; down = true
+            var sliding = false
+            var at = 0f
+            fun to(x: Float) { hands.launch { start.animateTo(x, spring(1f, 900f)) }; hands.launch { end.animateTo(x + 1f, spring(1f, 900f)) } }
+            try {
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                    finger = c.position.x
+                    if (!sliding && abs(c.position.x - first.position.x) > viewConfiguration.touchSlop * 1.5f) sliding = true
+                    if (sliding) {
+                        at = (c.position.x / size.width * items.size - .5f).coerceIn(0f, items.size - 1f)
+                        c.consume()
+                        if (c.pressed) to(at)
+                    }
+                    if (!c.pressed) {
+                        if (sliding) { val chosen = at.roundToInt(); if (chosen == now) to(chosen.toFloat()) else { haptics.tick(); choose(chosen) } }
+                        break
+                    }
+                }
+            } finally { down = false }
         } }
         .padding(4.dp)) {
     Row(Modifier.fillMaxWidth().backdropSource(tabsBackdrop)
@@ -371,7 +401,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         }.selectableGroup()) {
         items.forEachIndexed { index, item ->
             val on = index == selected
-            val tint by animateColorAsState(if (on) p.tint else p.secondary, Springs.smooth(), label = "Warna tab")
+            val tint by animateColorAsState(if (on) p.tint else if (solid) p.ink else p.secondary, Springs.smooth(), label = "Warna tab")
             Column(Modifier.weight(1f).heightIn(min = 54.dp).clip(shape)
                 .selectable(on, interactionSource = null, indication = null, role = Role.Tab) { if (!on) haptics.tick(); onSelect(index) }
                 .padding(vertical = 6.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -434,10 +464,11 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val p = palette
     // Filled during placement and read while drawing, which always follows layout; not state, so layout never recomposes.
     val edges = remember { arrayListOf<Int>() }
-    Column(modifier.arrive().fillMaxWidth().padding(horizontal = 16.dp)) {
-        Layout(content, Modifier.fillMaxWidth().clip(RoundedCornerShape(22.dp)).background(p.cell).drawBehind {
-            val x = inset.toPx()
-            for (edge in edges) drawLine(p.separator, Offset(x, edge.toFloat()), Offset(size.width, edge.toFloat()), 1f)
+    // On a page the rows lie straight on the ground, in line with the titles; on a sheet they keep their own piece of paper.
+    Column(modifier.arrive().fillMaxWidth().padding(horizontal = if (p.sheet) 16.dp else 4.dp)) {
+        Layout(content, Modifier.fillMaxWidth().then(if (p.sheet) Modifier.clip(RoundedCornerShape(22.dp)).background(p.cell) else Modifier).drawBehind {
+            val x = if (p.sheet) inset.toPx() else 16.dp.toPx()
+            for (edge in edges) drawLine(p.separator, Offset(x, edge.toFloat()), Offset(size.width - if (p.sheet) 0f else x, edge.toFloat()), 1f)
         }) { measurables, constraints ->
             val placeables = measurables.map { it.measure(constraints.copy(minHeight = 0)) }
             val height = placeables.sumOf { it.height }
@@ -454,17 +485,14 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     }
 }
 
-/** The leading symbol in a colored rounded square, as in Settings. */
-@Composable fun Glyph(path: String, color: Color, modifier: Modifier = Modifier) {
-    val square = if (palette.dark) lerp(color, Color.Black, .35f) else color
-    Box(modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(square), contentAlignment = Alignment.Center) {
-        Icon(icon(path), null, Modifier.size(18.dp), tint = Color.White)
-    }
+/** The leading symbol of a row: plain ink, no coloured square. Only a warning or a deletion has its own colour. */
+@Composable fun Glyph(path: String, color: Color = palette.ink, modifier: Modifier = Modifier) {
+    Box(modifier.size(30.dp), contentAlignment = Alignment.Center) { Icon(icon(path), null, Modifier.size(24.dp), tint = color) }
 }
 
 /** A list row. With [onClick] it highlights on press and shows a chevron (HIG: feedback on selection, disclosure). */
 @Composable fun Cell(title: String, modifier: Modifier = Modifier, subtitle: String? = null, value: String? = null,
-                     glyph: String? = null, glyphColor: Color = palette.tint, destructive: Boolean = false, chevron: Boolean = true,
+                     glyph: String? = null, glyphColor: Color = palette.ink, destructive: Boolean = false, chevron: Boolean = true,
                      enabled: Boolean = true, onClick: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
                      leading: (@Composable () -> Unit)? = null) {
     val p = palette
@@ -475,7 +503,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         .then(if (onClick != null) Modifier.clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick) else Modifier)
         .padding(horizontal = 16.dp, vertical = 11.dp).semantics(mergeDescendants = true) { },
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        glyph?.let { Glyph(it, glyphColor) }
+        glyph?.let { Glyph(it, if (destructive) p.warn else glyphColor) }
         leading?.invoke()
         Column(Modifier.weight(1f)) {
             Text(title, style = T.body, color = when { destructive -> p.warn; enabled -> p.ink; else -> p.tertiary })
@@ -490,7 +518,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
 
 /** A row whose whole width toggles the switch, with the switch role for TalkBack. */
 @Composable fun ToggleCell(title: String, checked: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier,
-                           subtitle: String? = null, glyph: String? = null, glyphColor: Color = palette.tint, enabled: Boolean = true) {
+                           subtitle: String? = null, glyph: String? = null, glyphColor: Color = palette.ink, enabled: Boolean = true) {
     val p = palette
     val haptics = rememberHaptics()
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -524,7 +552,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val knob = RoundedCornerShape(50)
     Box(modifier.size(51.dp, 31.dp)) {
         Canvas(Modifier.matchParentSize().backdropSource(track)) {
-            drawRoundRect(lerp(p.separator, p.tint, at.value.coerceIn(0f, 1f)), cornerRadius = CornerRadius(size.height / 2))
+            drawRoundRect(lerp(p.separator, if (p.dark) LightPalette.pot else p.tint, at.value.coerceIn(0f, 1f)), cornerRadius = CornerRadius(size.height / 2))
         }
         Box(Modifier.layout { measurable, constraints ->
             val r = 13.5.dp.toPx()
@@ -556,8 +584,7 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val labels = if (liquidGlassSupported) rememberLayerBackdrop() else null
     val last = (options.size - 1).toFloat()
     val context = androidx.compose.ui.platform.LocalContext.current
-    val frame = RoundedCornerShape(13.dp)
-    Box(modifier.fillMaxWidth().clip(frame).background(p.bar).border(.75.dp, p.separator, frame)
+    Box(modifier.fillMaxWidth().clip(CircleShape).background(p.ink.copy(alpha = if (p.dark) .10f else .06f))
         // Watches the finger without taking it: the segment below still gets the tap.
         .pointerInput(Unit) { awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); down = true
@@ -568,8 +595,8 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
         if (selected < 0) return@drawBehind
         val w = size.width / options.size
         val x = w * at.value.coerceIn(0f, last)
-        drawRoundRect(p.shadow.copy(alpha = .18f), Offset(x, 1.5f), Size(w, size.height), CornerRadius(10.dp.toPx()))
-        drawRoundRect(if (p.dark) lerp(p.raised, Color.White, .16f) else p.raised, Offset(x, 0f), Size(w, size.height), CornerRadius(10.dp.toPx()))
+        drawRoundRect(p.shadow.copy(alpha = .18f), Offset(x, 1.5f), Size(w, size.height), CornerRadius(size.height / 2))
+        drawRoundRect(if (p.dark) lerp(p.raised, Color.White, .16f) else p.raised, Offset(x, 0f), Size(w, size.height), CornerRadius(size.height / 2))
     }.selectableGroup()) {
         options.forEachIndexed { index, label ->
             val on = index == selected
@@ -587,8 +614,61 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
             val w = constraints.maxWidth / options.size.toFloat()
             val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), constraints.maxHeight))
             layout(placeable.width, constraints.maxHeight) { placeable.place((w * at.value.coerceIn(0f, last)).roundToInt(), 0) }
-        }.controlLens(labels, p, swell = .06f, glass = glass, shape = remember { com.kyant.shapes.RoundedRectangle(10.dp) }))
+        }.controlLens(labels, p, swell = .06f, glass = glass, shape = GlassCapsule))
     }
+    }
+}
+
+/**
+ * A page with two faces has two titles instead of a title and a switch: solid words on the page, and one bead of clear
+ * glass lying over the chosen one. It glides to the other word on a critically damped spring and bends the letters it
+ * passes; its front edge leaves first, so it stretches on the way as a drop does. Each word is a radio button.
+ */
+@Composable fun GlassTitles(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
+    val p = palette
+    val haptics = rememberHaptics()
+    val still = LocalReducedMotion.current
+    val context = LocalContext.current
+    val edges = remember(options) { mutableStateListOf(*Array(options.size) { 0f to 0f }) }
+    val left = remember { Animatable(selected.toFloat()) }
+    val right = remember { Animatable(selected.toFloat()) }
+    LaunchedEffect(selected) {
+        val to = selected.toFloat()
+        if (still) { left.snapTo(to); right.snapTo(to); return@LaunchedEffect }
+        val forward = to > left.value
+        launch { left.animateTo(to, spring(1f, if (forward) 190f else 420f)) }
+        launch { right.animateTo(to, spring(1f, if (forward) 420f else 190f)) }
+    }
+    // The bead carries its own light ground, so the words under it are seen once, through the glass.
+    val ground = lerp(p.barGround, Color.White, if (p.dark) .10f else .62f)
+    val words = if (liquidGlassSupported) rememberLayerBackdrop(onDraw = remember<androidx.compose.ui.graphics.drawscope.ContentDrawScope.() -> Unit>(ground) { { drawRect(ground); drawContent() } }) else null
+    fun edge(at: Float, end: Boolean): Float {
+        val i = at.toInt().coerceIn(0, options.lastIndex)
+        val j = (i + 1).coerceAtMost(options.lastIndex)
+        val a = if (end) edges[i].second else edges[i].first
+        return a + ((if (end) edges[j].second else edges[j].first) - a) * (at - i)
+    }
+    val travel = { (abs(left.value - right.value) * 1.6f + abs(right.value - selected) + abs(left.value - selected)).coerceIn(0f, 1f) }
+    Box(modifier) {
+        fun Modifier.bead() = layout { measurable, constraints ->
+            val x = edge(left.value, false)
+            val placeable = measurable.measure(Constraints.fixed((edge(right.value, true) - x).roundToInt().coerceAtLeast(0), constraints.maxHeight))
+            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(x.roundToInt(), 0) }
+        }
+        if (words == null) Box(Modifier.matchParentSize()) { Box(Modifier.bead().background(ground, CircleShape)) }
+        Row(Modifier.backdropSource(words).selectableGroup()) {
+            options.forEachIndexed { index, label ->
+                val on = index == selected
+                val ink by animateColorAsState(if (on) p.ink else p.secondary, Motion.fade(220), label = "Judul")
+                Box(Modifier.onPlaced { val x = it.positionInParent().x; edges[index] = x to x + it.size.width }
+                    .heightIn(min = 52.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) {
+                        if (!on) { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onSelect(index) }
+                    }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                    Text(label, style = T.largeTitle.copy(fontSize = capped(28, 1.3f), lineHeight = capped(34, 1.3f)), color = ink, maxLines = 1)
+                }
+            }
+        }
+        if (words != null) Box(Modifier.matchParentSize()) { Box(Modifier.bead().beadGlass(words, p, travel)) }
     }
 }
 
@@ -806,6 +886,14 @@ private val sheetTravel = tween<Float>(300, easing = Motion.EaseOut)
 @Composable fun AgroSheet(title: String, onDismiss: () -> Unit, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null,
                           actionEnabled: Boolean = true, expanded: Boolean = false, surface: Modifier = Modifier,
                           closeRequested: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
+    val outer = palette
+    CompositionLocalProvider(LocalPalette provides remember(outer) { outer.paper }) {
+        PaperSheet(title, onDismiss, modifier, action, onAction, actionEnabled, expanded, surface, closeRequested, content)
+    }
+}
+
+@Composable private fun PaperSheet(title: String, onDismiss: () -> Unit, modifier: Modifier, action: String?, onAction: (() -> Unit)?,
+                                   actionEnabled: Boolean, expanded: Boolean, surface: Modifier, closeRequested: Boolean, content: @Composable ColumnScope.() -> Unit) {
     val p = palette
     val drag = remember { AnchoredDraggableState(Detent.Hidden) }
     val scope = rememberCoroutineScope()

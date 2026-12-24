@@ -3,6 +3,22 @@ import XCTest
 @testable import TaneCore
 
 final class TaneCoreExpansionTests: XCTestCase {
+    func testNewPlantsAreReadableButOnlyDrawnSpeciesCanBePlanted() throws {
+        XCTAssertEqual(SpeciesCatalog.plantable.map(\.speciesID), [1, 2, 3])
+        XCTAssertEqual(SpeciesCatalog.ofCrop("Bunga bokor").speciesID, 5)
+        for id in [5, 101, 102, 103, 104, 105, 106] {
+            let species = try XCTUnwrap(SpeciesCatalog.byCode(id))
+            let cycle = Garden.Cycle(id: UUID(), slotID: UUID(), speciesID: id, plantNumber: 1,
+                                     code: id * 1_000_000 + 1, nickname: "Milik ibu", plantedOn: "2026-12-01")
+            XCTAssertEqual(cycle.cropName, species.name)
+            XCTAssertEqual(cycle.tag, "\(species.tag)-1")
+            XCTAssertFalse(species.curated)
+            XCTAssertNil(species.scene)
+            XCTAssertEqual(species.generic, id >= 101)
+            XCTAssertFalse(SpeciesCatalog.ofCrop(species.name).generic)
+        }
+    }
+
     func testLiveReferenceRespectsCareBandAndNeverFabricatesOwnPatternPH() {
         let cabai = SpeciesCatalog.byCode(1)
         let ownPatternPlant = CarePlant(

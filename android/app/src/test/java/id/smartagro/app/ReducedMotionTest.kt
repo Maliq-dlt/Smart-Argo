@@ -46,7 +46,7 @@ class ReducedMotionTest {
         compose.mainClock.advanceTimeBy(48)
         shot("diam-b-hari-ini")
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("Sudah disiram").assertIsDisplayed()
+        compose.onNodeWithText("Siram").assertIsDisplayed().assertIsEnabled()
         // Section 18 under reduced motion: dragged off the bar, Nagi stays put and does not walk home by himself.
         val nagi = compose.onNode(hasContentDescription("Nagi") and SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.CustomActions))
         val home = nagi.getUnclippedBoundsInRoot().bottom.value

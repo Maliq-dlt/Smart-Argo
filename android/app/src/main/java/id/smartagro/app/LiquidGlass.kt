@@ -1,5 +1,8 @@
 package id.smartagro.app
 
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.drawWithContent
 import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -17,7 +20,6 @@ import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import com.kyant.backdrop.drawBackdrop
 import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.shadow.Shadow
 import com.kyant.shapes.Capsule
@@ -49,24 +51,42 @@ internal val GlassCapsule = Capsule()
     return rememberLayerBackdrop(onDraw = remember<ContentDrawScope.() -> Unit>(canvas) { { drawRect(canvas); drawContent() } })
 }
 
+/**
+ * The words of a page grow faint before they pass under the clear bar, so its labels never lie on other words. Drawn into
+ * the page itself: the glass bends what is left of them.
+ */
+fun Modifier.dissolveUnderBar(ground: Color, height: Dp, amount: () -> Float): Modifier = drawWithContent {
+    drawContent()
+    val k = amount()
+    if (k == 0f) return@drawWithContent
+    val top = size.height - height.toPx() - 26.dp.toPx()
+    drawRect(Brush.verticalGradient(0f to ground.copy(alpha = 0f), .24f to ground.copy(alpha = .86f), .42f to ground, 1f to ground, startY = top, endY = size.height), Offset(0f, top), alpha = k)
+}
+
 fun Modifier.backdropSource(backdrop: LayerBackdrop?): Modifier = if (backdrop == null) this else layerBackdrop(backdrop)
 
 /**
- * A floating glass capsule. [swell] (0..1, a finger on it) grows the glass 3.5 % and is the only motion the material
+ * A floating capsule of clear glass (Maliq 24 Dec: glass, not ice): what passes under it stays recognisable, bends hard at
+ * the rim and catches the light there. The blur only takes the edge off words, so the labels on the glass stay readable;
+ * whatever must be read or pressed first is solid and lies on top. [swell] (0..1, a finger on it) grows the glass 3.5 % and is the only motion the material
  * makes; it rides the caller's critically damped spring, so it settles without passing its size.
  */
 fun Modifier.liquidCapsule(backdrop: Backdrop, p: Palette, shadow: Dp = 22.dp, swell: () -> Float = { 0f }): Modifier = drawBackdrop(
     backdrop = backdrop,
     shape = { GlassCapsule },
     effects = {
-        vibrancy()
-        blur(6.dp.toPx())
-        lens(14.dp.toPx(), 22.dp.toPx())
+        blur(1.5.dp.toPx())
+        lens(20.dp.toPx(), 44.dp.toPx(), depthEffect = true)
     },
-    highlight = { Highlight.Default },
+    highlight = { Highlight.Default.copy(width = 1.dp, alpha = if (p.dark) .8f else 1f) },
     shadow = { Shadow(radius = shadow, color = p.shadow) },
     layerBlock = { val s = 1f + .035f * swell(); scaleX = s; scaleY = s },
-    onDrawSurface = { drawRect(p.bar.copy(alpha = if (p.dark) .6f else .5f)) },
+    onDrawSurface = {
+        drawRect(p.bar.copy(alpha = if (p.dark) .26f else .2f))
+        // What the glass mirrors: a soft window of light along its upper half and a little coming back up from below.
+        val k = if (p.dark) .35f else 1f
+        drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = .34f * k), .42f to Color.White.copy(alpha = .05f * k), .7f to Color.Transparent, 1f to Color.White.copy(alpha = .16f * k)))
+    },
 )
 
 /**
@@ -91,6 +111,16 @@ fun Modifier.controlLens(track: LayerBackdrop, p: Palette, swell: Float, glass: 
     layerBlock = { val k = glass(); alpha = .22f + .78f * k; val s = 1f + swell * k; scaleX = s; scaleY = s },
     onDrawBackdrop = { draw -> val m = 1f + .12f * glass(); scale(m, m) { draw() } },
     onDrawSurface = { drawRect(p.tint.copy(alpha = .06f * glass())) },
+)
+
+/** The bead over a page's titles (GlassTitles): a clear rim at rest, a stronger lens while it travels over the letters. */
+fun Modifier.beadGlass(words: LayerBackdrop, p: Palette, travel: () -> Float): Modifier = drawBackdrop(
+    backdrop = words,
+    shape = { GlassCapsule },
+    effects = { val k = travel(); lens((9f + 9f * k).dp.toPx(), (14f + 26f * k).dp.toPx(), depthEffect = true) },
+    highlight = { Highlight.Default.copy(width = 1.dp, alpha = if (p.dark) .8f else 1f) },
+    shadow = { Shadow(radius = 12.dp, color = p.shadow.copy(alpha = p.shadow.alpha * .7f)) },
+    layerBlock = { scaleY = 1f + .05f * travel() },
 )
 
 /**

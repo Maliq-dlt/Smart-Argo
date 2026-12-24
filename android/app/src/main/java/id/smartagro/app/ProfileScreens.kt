@@ -268,7 +268,7 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
 @Composable internal fun DeletionPendingScreen(state: AppState, model: AgroViewModel) {
     val p = palette
     val d = state.deletion ?: return
-    Column(Modifier.fillMaxSize().background(p.canvas).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding()
+    Column(Modifier.fillMaxSize().page(p).verticalScroll(rememberScrollState()).statusBarsPadding().navigationBarsPadding()
         .padding(horizontal = 20.dp, vertical = 32.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Spacer(Modifier.height(24.dp))
         Text("Akun ini dijadwalkan dihapus", style = T.largeTitle, color = p.ink, modifier = Modifier.semantics { heading() })

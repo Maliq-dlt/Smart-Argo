@@ -6,7 +6,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -169,18 +168,22 @@ class IslandTest {
         compose.onNodeWithTag("island-stack").assertDoesNotExist()
 
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
-        compose.onNodeWithText("Kabar pot di bilah atas").performScrollTo().assertExists()
-        compose.onNodeWithText("Uji kabar island").performScrollTo().assertExists()
+        val account = compose.onNode(hasScrollToNodeAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))
+        account.performScrollToNode(hasText("Kabar"))
+        compose.onNodeWithText("Kabar").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        compose.onNodeWithText("Kabar pot di bilah atas").assertExists()
+        account.performScrollToNode(hasText("Uji kabar island"))
+        compose.onNodeWithText("Uji kabar island").assertExists()
         compose.onNodeWithText("Sejajarkan dengan kamera").assertDoesNotExist()
         compose.onNodeWithText("Kecilkan").assertDoesNotExist()
         compose.onNodeWithText("Besarkan").assertDoesNotExist()
 
         // Pinning a pot still works in Detail.
         compose.onNode(hasText("Hari ini") and hasClickAction()).performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cabai halaman"))
-        compose.onNodeWithText("Cabai halaman").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasTestTag("pin-pot"))
-        val pin = compose.onNodeWithTag("pin-pot")
+        compose.onNodeWithText("Cabai halaman").assertExists()
+        compose.tapPotLens()
+        compose.onNodeWithText("Alat").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        val pin = compose.onNodeWithText("Tampil di bilah atas HP").performScrollTo()
         pin.assertIsOff().performSemanticsAction(SemanticsActions.OnClick)
         pin.assertIsOn()
         pin.performSemanticsAction(SemanticsActions.OnClick).assertIsOff()

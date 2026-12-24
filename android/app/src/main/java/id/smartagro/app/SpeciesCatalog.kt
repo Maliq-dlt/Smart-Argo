@@ -19,9 +19,10 @@ data class SpeciesSpec(
     val growthDays: Int,
     val maxDay: Int,
     val phases: List<PhaseSpec>,
+    val generic: Boolean = false,
 ) {
     val curated: Boolean get() = tier == "kurasi"
-    val plantable: Boolean get() = scene != null
+    val plantable: Boolean get() = speciesId != 0
 }
 
 private val LEARNING_PHASES = listOf(PhaseSpec("Mengamati", 0))
@@ -98,9 +99,51 @@ internal object SpeciesCatalog {
             maxDay = 180,
             phases = LEARNING_PHASES,
         ),
+        SpeciesSpec(
+            id = "hortensia", speciesId = 5, tag = "HT", name = "Hortensia",
+            category = "hias", form = "semak", tier = "belajar",
+            aliases = listOf("hortensia", "hydrangea", "kembang bokor", "bunga bokor"), latin = "Hydrangea macrophylla",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
+        SpeciesSpec(
+            id = "bentuk-perdu", speciesId = 101, tag = "PD", name = "Perdu",
+            category = "hias", form = "semak", tier = "belajar", generic = true,
+            aliases = emptyList(), latin = "",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
+        SpeciesSpec(
+            id = "bentuk-daun-lebar", speciesId = 102, tag = "DL", name = "Daun lebar",
+            category = "hias", form = "roset", tier = "belajar", generic = true,
+            aliases = emptyList(), latin = "",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
+        SpeciesSpec(
+            id = "bentuk-daun-tegak", speciesId = 103, tag = "DT", name = "Daun tegak",
+            category = "hias", form = "roset", tier = "belajar", generic = true,
+            aliases = emptyList(), latin = "",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
+        SpeciesSpec(
+            id = "bentuk-menjuntai", speciesId = 104, tag = "MJ", name = "Menjuntai",
+            category = "hias", form = "menjuntai", tier = "belajar", generic = true,
+            aliases = emptyList(), latin = "",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
+        SpeciesSpec(
+            id = "bentuk-berdaging", speciesId = 105, tag = "BD", name = "Berdaging",
+            category = "hias", form = "roset", tier = "belajar", generic = true,
+            aliases = emptyList(), latin = "",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
+        SpeciesSpec(
+            id = "bentuk-berbunga", speciesId = 106, tag = "BB", name = "Berbunga",
+            category = "hias", form = "semak", tier = "belajar", generic = true,
+            aliases = emptyList(), latin = "",
+            scene = null, growthDays = 120, maxDay = 180, phases = LEARNING_PHASES,
+        ),
     )
 
-    val plantable: List<SpeciesSpec> get() = all.filter { it.plantable }
+    val plantable: List<SpeciesSpec> get() = all
 
     fun byId(id: String): SpeciesSpec? = all.find { it.id == id }
     fun byCode(speciesId: Int): SpeciesSpec? = all.find { it.speciesId == speciesId }
@@ -111,8 +154,10 @@ internal object SpeciesCatalog {
             "bawang" in text -> all[1]
             "anggrek" in text -> all[2]
             "peoni" in text -> all[3]
+            all[4].aliases.any { it in text } -> all[4]
             "cabai" in text || "cabe" in text || "lombok" in text || "capsicum" in text -> all[0]
-            else -> SpeciesSpec("unknown", 0, "", crop, "", "", "belajar", emptyList(), "", null, 62, 90, LEARNING_PHASES)
+            // A plant Tane has no guide for keeps its own name; the name still tells which picture is closest.
+            else -> SpeciesSpec("unknown", (guessPlant(crop) as? PlantGuess.Shaped)?.form?.speciesId ?: 0, "", crop, "", "", "belajar", emptyList(), "", null, 62, 90, LEARNING_PHASES)
         }
     }
 
@@ -125,12 +170,12 @@ internal object SpeciesCatalog {
         }
     }
 
-    private fun fold(text: String): String = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
+    fun fold(text: String): String = Normalizer.normalize(text.lowercase(Locale.ROOT), Normalizer.Form.NFD)
         .replace(Regex("[\\u0300-\\u036f]"), "")
         .trim()
 
     fun search(query: String, onlyPlantable: Boolean = false): List<SpeciesSpec> {
-        val source = if (onlyPlantable) plantable else all
+        val source = (if (onlyPlantable) plantable else all).filterNot { it.generic }
         val q = fold(query)
         val words = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
         if (words.isEmpty()) return source

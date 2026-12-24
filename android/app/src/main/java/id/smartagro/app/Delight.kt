@@ -1,5 +1,8 @@
 package id.smartagro.app
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.text
+import androidx.compose.ui.text.AnnotatedString
 import android.content.Context
 import android.graphics.RuntimeShader
 import android.os.Build
@@ -123,6 +126,25 @@ val LocalNavScope = staticCompositionLocalOf<AnimatedVisibilityScope?> { null }
             }
         }
     }
+}
+
+/**
+ * A page builds itself when it is opened (Maliq 24 Dec): 0 to 1 once per visit to the page, quick at first and soft at the end. Only what
+ * is on the page grows; the page itself never slides or zooms, so it is easy on the eyes.
+ */
+@Composable internal fun rememberBuildUp(part: String, seconds: Float = 1f, version: Any = Unit): State<Float> {
+    val still = !rememberFirst(part, version)
+    val built = remember { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(still) { if (still) built.snapTo(1f) else built.animateTo(1f, tween((seconds * 1000).toInt(), easing = Motion.Emphasized)) }
+    return built.asState()
+}
+
+/** A number that counts up from zero when its page opens, or [along] with something else that fills (0..1); after that its digits roll from one reading to the next. */
+@Composable internal fun CountingText(part: String, value: Double, style: TextStyle, color: Color, modifier: Modifier = Modifier, along: State<Float>? = null, format: (Double) -> String) {
+    val built = along ?: rememberBuildUp(part)
+    val counting by remember { derivedStateOf { built.value < 1f } }
+    if (!counting) RollingText(format(value), style, color, modifier)
+    else Text(format(value * built.value), modifier.clearAndSetSemantics { text = AnnotatedString(format(value)) }, style = style.copy(fontFeatureSettings = "tnum"), color = color, maxLines = 1, softWrap = false)
 }
 
 // ---------------------------------------------------------------- The sky over the pot

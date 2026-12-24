@@ -7,8 +7,8 @@ data class GardenSite(val id: String,val name: String,val kind: String,val place
 data class GardenSlot(val id: String,val siteId: String,val name: String,val unitId: String?,val share: Boolean = false)
 data class GardenPlant(val id: String,val siteId: String,val slotId: String,val zone: String,val unitId: String?,val name: String,
     val species: Int,val ordinal: Int,val code: Long,val plantedOn: LocalDate,val endedOn: LocalDate?,val outcome: String? = null,val shared: Boolean = false) {
-    val tag get() = "${when(species) { 1->"CB";2->"BM";3->"AB";4->"PN";else->"SP$species" }}-$ordinal"
-    val crop get() = when(species) { 1->"Cabai";2->"Bawang merah";3->"Anggrek bulan";4->"Peoni";else->"Spesies $species" }
+    val tag get() = "${SpeciesCatalog.byCode(species)?.tag ?: "SP$species"}-$ordinal"
+    val crop get() = SpeciesCatalog.byCode(species)?.name ?: "Tanaman"
 }
 data class Garden(val sites: List<GardenSite>,val plants: List<GardenPlant>,val emptySlots: Int,val slots: List<GardenSlot> = emptyList())
 

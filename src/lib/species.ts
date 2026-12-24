@@ -5,7 +5,8 @@
  * Ids of the curated species stay `cabai` and `bawang`: those strings are already stored in account tokens and saved
  * sessions, so nothing needs an alias or a migration. */
 export type CuratedId = 'cabai' | 'bawang'
-export type SpeciesId = CuratedId | 'anggrek' | 'peoni'
+export type SpeciesId = CuratedId | 'anggrek' | 'peoni' | 'hortensia'
+  | 'bentuk-perdu' | 'bentuk-daun-lebar' | 'bentuk-daun-tegak' | 'bentuk-menjuntai' | 'bentuk-berdaging' | 'bentuk-berbunga'
 /** The pots the stage can draw (components/plantScene/plants.ts). */
 export type SceneId = 'cabai' | 'bawang' | 'anggrek'
 /** `start` is the first day (HST) of the phase. */
@@ -20,7 +21,8 @@ export interface Species {
   tag: string
   name: string
   category: 'sayur_buah' | 'hias' | 'perkebunan'
-  form: 'semak' | 'roset' | 'umbi'
+  form: 'semak' | 'roset' | 'umbi' | 'menjuntai'
+  generic: boolean
   /** `kurasi`: a validated profile exists (the paper). `belajar`: the plant is observed and learned from, no profile. */
   tier: 'kurasi' | 'belajar'
   /** Other names people type when they look for it, and its Latin name; both only feed `searchSpecies`. */
@@ -40,13 +42,13 @@ export interface Curated extends Species { id: CuratedId; tier: 'kurasi'; scenar
 const LEARNING_PHASES: readonly Phase[] = [{ name: 'Mengamati', start: 0 }]
 const CURATED: Record<CuratedId, Curated> = {
   cabai: {
-    id: 'cabai', speciesId: 1, tag: 'CB', name: 'Cabai', category: 'sayur_buah', form: 'semak', tier: 'kurasi',
+    id: 'cabai', speciesId: 1, tag: 'CB', name: 'Cabai', category: 'sayur_buah', form: 'semak', tier: 'kurasi', generic: false,
     aliases: ['cabe', 'lombok', 'cabai rawit', 'cabai merah'], latin: 'Capsicum annuum', scene: 'cabai',
     scenario: 0, growthDays: 62, maxDay: 90,
     phases: [{ name: 'Awal tanam', start: 0 }, { name: 'Vegetatif', start: 1 }, { name: 'Berbunga', start: 31 }, { name: 'Berbuah', start: 56 }],
   },
   bawang: {
-    id: 'bawang', speciesId: 2, tag: 'BM', name: 'Bawang merah', category: 'sayur_buah', form: 'umbi', tier: 'kurasi',
+    id: 'bawang', speciesId: 2, tag: 'BM', name: 'Bawang merah', category: 'sayur_buah', form: 'umbi', tier: 'kurasi', generic: false,
     aliases: ['bawang', 'shallot', 'brambang'], latin: 'Allium cepa var. aggregatum', scene: 'bawang',
     scenario: 7, growthDays: 48, maxDay: 65,
     phases: [{ name: 'Awal tanam', start: 0 }, { name: 'Vegetatif', start: 1 }, { name: 'Pembentukan umbi', start: 26 }, { name: 'Pematangan umbi', start: 51 }],
@@ -56,8 +58,15 @@ export const CURATED_IDS: readonly CuratedId[] = ['cabai', 'bawang']
 export const SPECIES: readonly Species[] = [
   CURATED.cabai,
   CURATED.bawang,
-  { id: 'anggrek', speciesId: 3, tag: 'AB', name: 'Anggrek bulan', category: 'hias', form: 'roset', tier: 'belajar', aliases: ['anggrek', 'orchid', 'phalaenopsis'], latin: 'Phalaenopsis amabilis', scene: 'anggrek', growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
-  { id: 'peoni', speciesId: 4, tag: 'PN', name: 'Peoni', category: 'hias', form: 'semak', tier: 'belajar', aliases: ['peony', 'paeonia', 'mawar cina'], latin: 'Paeonia lactiflora', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'anggrek', speciesId: 3, tag: 'AB', name: 'Anggrek bulan', category: 'hias', form: 'roset', tier: 'belajar', generic: false, aliases: ['anggrek', 'orchid', 'phalaenopsis'], latin: 'Phalaenopsis amabilis', scene: 'anggrek', growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'peoni', speciesId: 4, tag: 'PN', name: 'Peoni', category: 'hias', form: 'semak', tier: 'belajar', generic: false, aliases: ['peony', 'paeonia', 'mawar cina'], latin: 'Paeonia lactiflora', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'hortensia', speciesId: 5, tag: 'HT', name: 'Hortensia', category: 'hias', form: 'semak', tier: 'belajar', generic: false, aliases: ['hortensia', 'hydrangea', 'kembang bokor', 'bunga bokor'], latin: 'Hydrangea macrophylla', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'bentuk-perdu', speciesId: 101, tag: 'PD', name: 'Perdu', category: 'hias', form: 'semak', tier: 'belajar', generic: true, aliases: [], latin: '', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'bentuk-daun-lebar', speciesId: 102, tag: 'DL', name: 'Daun lebar', category: 'hias', form: 'roset', tier: 'belajar', generic: true, aliases: [], latin: '', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'bentuk-daun-tegak', speciesId: 103, tag: 'DT', name: 'Daun tegak', category: 'hias', form: 'roset', tier: 'belajar', generic: true, aliases: [], latin: '', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'bentuk-menjuntai', speciesId: 104, tag: 'MJ', name: 'Menjuntai', category: 'hias', form: 'menjuntai', tier: 'belajar', generic: true, aliases: [], latin: '', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'bentuk-berdaging', speciesId: 105, tag: 'BD', name: 'Berdaging', category: 'hias', form: 'roset', tier: 'belajar', generic: true, aliases: [], latin: '', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
+  { id: 'bentuk-berbunga', speciesId: 106, tag: 'BB', name: 'Berbunga', category: 'hias', form: 'semak', tier: 'belajar', generic: true, aliases: [], latin: '', scene: null, growthDays: 120, maxDay: 180, phases: LEARNING_PHASES },
 ]
 const BY_ID = new Map<string, Species>(SPECIES.map(species => [species.id, species]))
 /** Any species of the catalog by its id. */
@@ -73,11 +82,12 @@ export const curated = (id: CuratedId): Curated => CURATED[id]
 /** Token metadata is written by its owner, so an inherited key like "constructor" must not pass: use the list, not `in`. */
 export const isCuratedId = (value: unknown): value is CuratedId => CURATED_IDS.includes(value as CuratedId)
 /** Saved sessions carry the crop as free text (`profile.crop`), not an id. "bawang" anywhere selects the shallot, a name
- * with "anggrek" or "peoni" selects that learning species, and everything else is chili, as it always was.
+ * with a known learning species selects it, and everything else is chili.
  * ponytail: a session does not store its species id yet; read the crop text until a third curated species needs more. */
 export function speciesOfCrop(crop: string): SpeciesId {
   const text = crop.toLowerCase()
-  return text.includes('bawang') ? 'bawang' : text.includes('anggrek') ? 'anggrek' : text.includes('peoni') ? 'peoni' : 'cabai'
+  return text.includes('bawang') ? 'bawang' : text.includes('anggrek') ? 'anggrek' : text.includes('peoni') ? 'peoni'
+    : speciesById('hortensia').aliases.some(alias => text.includes(alias)) ? 'hortensia' : 'cabai'
 }
 /** "0", "1–30", … for the phase guide: each phase runs to the day before the next starts, the last to `maxDay`. */
 export function phaseRanges(id: SpeciesId): [range: string, name: string][] {
@@ -90,12 +100,13 @@ export function phaseRanges(id: SpeciesId): [range: string, name: string][] {
 
 const fold = (text: string) => text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').trim()
 /** Species whose name, alias or Latin name contains every word typed (accents and case ignored). The best matches come
- * first (the name starts with the query, then an alias does); an empty query lists the whole catalog. */
+ * first (the name starts with the query, then an alias does); an empty query lists all named species. */
 export function searchSpecies(query: string): Species[] {
   const q = fold(query), words = q.split(/\s+/).filter(Boolean)
-  if (!words.length) return [...SPECIES]
+  const named = SPECIES.filter(species => !species.generic)
+  if (!words.length) return named
   const rank = (species: Species) => fold(species.name).startsWith(q) ? 0 : species.aliases.some(alias => fold(alias).startsWith(q)) ? 1 : 2
-  return SPECIES.filter(species => { const hay = fold([species.name, ...species.aliases, species.latin].join(' ')); return words.every(word => hay.includes(word)) })
+  return named.filter(species => { const hay = fold([species.name, ...species.aliases, species.latin].join(' ')); return words.every(word => hay.includes(word)) })
     .map((species, order) => ({ species, order, rank: rank(species) })).sort((a, b) => a.rank - b.rank || a.order - b.order).map(entry => entry.species)
 }
 /** "Cabai 3": the name a plant gets when its owner gives none. */

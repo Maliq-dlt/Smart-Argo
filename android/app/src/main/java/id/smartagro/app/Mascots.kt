@@ -1,5 +1,17 @@
 package id.smartagro.app
 
+import java.util.concurrent.ConcurrentHashMap
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.Brush
+import android.graphics.BitmapFactory
+import android.content.res.Resources
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
@@ -37,7 +49,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -55,8 +66,8 @@ import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 
 /*
- * Nagi (凪, calm: a dark face under a sprouting caping) and Ritsu (律, rhythm: a water drop with eyes), drawn from the
- * brand sheet's shapes (design-previews/brand-2026-12-05/v2.html, 240-unit grid). Roles and moments:
+ * Nagi (凪, calm: a dark, soft face under a woven, sprouting caping) and Ritsu (律, rhythm: a water drop with eyes): Blender
+ * pictures (design-previews/nagi-3d/lapis.py), one per moving part, on the brand sheet's 240-unit grid; the eyes are drawn. Roles and moments:
  * docs/superpowers/specs/2026-12-05-maskot-nagi-ritsu.md. A face never switches: every number that differs between
  * two faces eases from one to the other, so an expression change reads as one movement (no blink, no bounce).
  */
@@ -90,22 +101,16 @@ const val RITSU_RATIO = 152f / 190f
  */
 @Composable fun Nagi(modifier: Modifier = Modifier, face: Face = Face.Neutral, look: Float? = null, interactive: Boolean = false,
                      onTap: (() -> Unit)? = null, onDoubleTap: (() -> Unit)? = null, draggable: Boolean = true, lookY: Float? = null, cheerOnTap: Boolean = true) =
-    Mascot("Nagi", modifier.aspectRatio(NAGI_RATIO), face, look, lookY, interactive, draggable, ::nagiPose, onTap, onDoubleTap, cheerOnTap = cheerOnTap) { pose, dx, dy, ink, scratch ->
+    Mascot("Nagi", modifier.aspectRatio(NAGI_RATIO), face, look, lookY, interactive, draggable, ::nagiPose, onTap, onDoubleTap, cheerOnTap = cheerOnTap,
+        parts = if (palette.dark) NAGI_DARK else NAGI_LIGHT) { pose, dx, dy, parts, scratch ->
         withTransform({ scale(size.width / 188f, size.width / 188f, Offset.Zero); translate(-26f, -16f) }) {
-            drawOval(ink.shadow, Offset(84f, 179f), Size(72f, 8f))
+            ground(120f, 181f)
             withTransform({ translate(0f, pose.lift); scale(1f, pose.stretch, Offset(120f, 180f)) }) {
-                drawPath(NAGI_FACE, ink.face)
-                // Exact v2.html brand-sheet coordinates & capsule eyes (matches BrandMark / splash icon pixel for pixel).
-                eye(scratch, 104.5f, 135.5f, pose, dx, dy, false, ink.eye, ink.face)
-                eye(scratch, 133.5f, 133.5f, pose, dx, dy, true, ink.eye, ink.face)
+                part(parts[0], 68, 82, 104, 103)
+                eye(scratch, 104.5f, 135.5f, pose, dx, dy, false)
+                eye(scratch, 133.5f, 133.5f, pose, dx, dy, true)
                 withTransform({ translate(0f, pose.hat); rotate(pose.tilt, Offset(120f, 118f)) }) {
-                    drawPath(HAT_LEFT, ink.hatA)
-                    drawPath(HAT_RIGHT, ink.hatB)
-                    drawPath(HAT_WEAVE, ink.weave, style = weaveStroke)
-                    drawPath(HAT_BRIM, ink.brim, style = brimStroke)
-                    drawPath(SPROUT_STEM, ink.stem, style = stemStroke)
-                    drawPath(SPROUT_LEFT, ink.leafA)
-                    drawPath(SPROUT_RIGHT, ink.leafB)
+                    part(parts[1], 30, 25, 180, 100)
                 }
             }
         }
@@ -115,28 +120,26 @@ const val RITSU_RATIO = 152f / 190f
 @Composable fun Ritsu(modifier: Modifier = Modifier, face: Face = Face.Neutral, interactive: Boolean = false,
                       onTap: (() -> Unit)? = null, onDoubleTap: (() -> Unit)? = null, look: Float? = null, tapLabel: String? = null,
                       lookY: Float? = null, cheerOnTap: Boolean = true) =
-    Mascot("Ritsu", modifier.aspectRatio(RITSU_RATIO), face, look, lookY, interactive, true, ::ritsuPose, onTap, onDoubleTap, tapLabel, cheerOnTap) { pose, dx, dy, ink, scratch ->
+    Mascot("Ritsu", modifier.aspectRatio(RITSU_RATIO), face, look, lookY, interactive, true, ::ritsuPose, onTap, onDoubleTap, tapLabel, cheerOnTap,
+        if (palette.dark) RITSU_DARK else RITSU_LIGHT) { pose, dx, dy, parts, scratch ->
         withTransform({ scale(size.width / 152f, size.width / 152f, Offset.Zero); translate(-44f, -14f) }) {
-            drawOval(ink.shadow, Offset(84f, 192f), Size(72f, 8f))
+            ground(120f, 194f)
             val foot = Offset(120f, 194f)
             withTransform({ translate(0f, pose.lift); rotate(pose.tilt, foot); scale(2f - pose.stretch, pose.stretch, foot) }) {
-                drawPath(DROP, ink.drop)
-                drawPath(DROP_DEEP, ink.dropDeep)
-                // The shine dims when he is sad.
-                drawPath(DROP_SHINE, ink.shine.copy(alpha = .75f + .35f * minOf(0f, pose.brow)), style = shineStroke)
-                drawCircle(ink.shine.copy(alpha = .6f), 4.5f, Offset(84f, 134f))
-                eye(scratch, 117.5f, 136f, pose, dx, dy, false, ink.eye, ink.drop)
-                eye(scratch, 142.5f, 134f, pose, dx, dy, true, ink.eye, ink.drop)
+                part(parts[0], 61, 34, 118, 160)
+                eye(scratch, 117.5f, 136f, pose, dx, dy, false)
+                eye(scratch, 142.5f, 134f, pose, dx, dy, true)
             }
         }
     }
 
 @Composable private fun Mascot(name: String, modifier: Modifier, face: Face, look: Float?, lookY: Float?, interactive: Boolean, draggable: Boolean, poseOf: (Face) -> Pose,
                                onTap: (() -> Unit)?, onDoubleTap: (() -> Unit)?, tapLabel: String? = null, cheerOnTap: Boolean = true,
-                               draw: DrawScope.(Pose, Float, Float, MascotInk, Path) -> Unit) {
+                               parts: IntArray, draw: DrawScope.(Pose, Float, Float, List<ImageBitmap>, Path) -> Unit) {
     val haptics = rememberHaptics()
     val scratch = remember { Path() }
-    val ink = if (palette.dark) DarkInk else LightInk
+    val resources = LocalContext.current.resources
+    val pictures = remember(parts) { parts.map { MascotArt.of(resources, it) } }
     var taps by remember { mutableIntStateOf(0) }
     var cheer by remember { mutableStateOf(false) }
     LaunchedEffect(taps) { if (taps > 0) { cheer = true; delay(900); cheer = false } }
@@ -211,7 +214,7 @@ const val RITSU_RATIO = 152f / 190f
         val now = pose().let { if (blink.value > 0f) it.copy(h = lerp(it.h, 2.5f, blink.value)) else it }
         // Upward gaze stays modest so Nagi's eyes never touch his caping brim.
         val yShift = if (aimAtY.value < 0f) aimAtY.value * 3.2f else aimAtY.value * 4.2f
-        draw(now, lerp(now.dx, aimAt.value * 5f, aimed.value), lerp(now.dy, yShift, aimedY.value), ink, scratch)
+        draw(now, lerp(now.dx, aimAt.value * 5f, aimed.value), lerp(now.dy, yShift, aimedY.value), pictures, scratch)
     }
 }
 
@@ -264,59 +267,55 @@ private fun ritsuPose(face: Face) = eyes(face).copy(
     return { lerp(ends[0], ends[1], t.value) }
 }
 
-/** One eye (v2.html): vertical rounded capsule that eases into expressive happy/closed arcs and angled sad/worried eyelids. */
-private fun DrawScope.eye(scratch: Path, cx: Float, cy: Float, p: Pose, dx: Float, dy: Float, right: Boolean, ink: Color, face: Color) {
+/** One eye: an upright pill that eases into a happy or closed arc; the slanted lids of the sad and worried faces cut it off. */
+private fun DrawScope.eye(scratch: Path, cx: Float, cy: Float, p: Pose, dx: Float, dy: Float, right: Boolean) {
     val x = cx + dx
     val y = cy + dy
     if (p.open > .01f) {
         val h = lerp(4.5f, p.h, p.open)
         val r = minOf(p.w, h) / 2f
-        drawRoundRect(ink.copy(alpha = minOf(1f, p.open * 2f)), Offset(x - p.w / 2f, y - h / 2f), Size(p.w, h), CornerRadius(r, r))
+        val pill = { drawRoundRect(EyeWhite.copy(alpha = minOf(1f, p.open * 2f)), Offset(x - p.w / 2f, y - h / 2f), Size(p.w, h), CornerRadius(r, r)) }
+        if (abs(p.brow) <= .01f) pill() else {
+            val out = if (right) 1f else -1f
+            val side = if (p.brow < 0f) out else -out
+            val drop = if (p.brow < 0f) 14f else 13f
+            scratch.rewind()
+            scratch.moveTo(x + side * 9f, cy - 12f)
+            scratch.lineTo(x - side * 4f, cy - 12f)
+            scratch.lineTo(x + side * 9f, cy - 12f + drop * abs(p.brow))
+            scratch.close()
+            clipPath(scratch, ClipOp.Difference) { pill() }
+        }
     }
     if (p.open < .99f) drawPath(scratch.apply {
         rewind()
         moveTo(x - 6f, y + p.arcEnd); quadraticTo(x, y + p.arcMid, x + 6f, y + p.arcEnd)
-    }, ink.copy(alpha = minOf(1f, (1f - p.open) * 2f)), style = lidStroke)
-    if (abs(p.brow) > .01f) {
-        val out = if (right) 1f else -1f
-        val side = if (p.brow < 0f) out else -out
-        val drop = if (p.brow < 0f) 14f else 13f
-        val depth = abs(p.brow)
-        drawPath(scratch.apply {
-            rewind()
-            moveTo(x + side * 9f, cy - 12f); lineTo(x - side * 4f, cy - 12f); lineTo(x + side * 9f, cy - 12f + drop * depth); close()
-        }, face)
-    }
+    }, EyeWhite.copy(alpha = minOf(1f, (1f - p.open) * 2f)), style = lidStroke)
 }
 
-private val weaveStroke = Stroke(1.6f)
-private val brimStroke = Stroke(3f, cap = StrokeCap.Round)
-private val stemStroke = Stroke(3.2f, cap = StrokeCap.Round)
-private val shineStroke = Stroke(5f, cap = StrokeCap.Round)
+/** A picture in its place on the grid. */
+private fun DrawScope.part(image: ImageBitmap, x: Int, y: Int, w: Int, h: Int) =
+    drawImage(image, dstOffset = IntOffset(x, y), dstSize = IntSize(w, h), filterQuality = FilterQuality.Medium)
+
+/** The soft shadow under the feet; it stays on the ground when the mascot lifts. */
+private fun DrawScope.ground(x: Float, y: Float) = withTransform({ scale(1f, .13f, Offset(x, y)) }) {
+    drawCircle(Brush.radialGradient(0f to Color(0x661A0C05), .55f to Color(0x331A0C05), 1f to Color(0x001A0C05), center = Offset(x, y), radius = 48f), 48f, Offset(x, y))
+}
+
+private val EyeWhite = Color(0xFFF6F3EA)
 private val lidStroke = Stroke(4.5f, cap = StrokeCap.Round)
-private class MascotInk(val face: Color, val eye: Color, val hatA: Color, val hatB: Color, val weave: Color, val brim: Color, val stem: Color,
-                        val leafA: Color, val leafB: Color, val drop: Color, val dropDeep: Color, val shine: Color, val shadow: Color)
+// In the dark the face is lit from the front, so it stands off the near-black page.
+private val NAGI_LIGHT = intArrayOf(R.drawable.nagi_body, R.drawable.nagi_hat)
+private val NAGI_DARK = intArrayOf(R.drawable.nagi_body_dark, R.drawable.nagi_hat)
+private val RITSU_LIGHT = intArrayOf(R.drawable.ritsu_body)
+private val RITSU_DARK = intArrayOf(R.drawable.ritsu_body_dark)
 
-// Light: the brand sheet's colors. Dark: the same characters lifted a step and faded toward sage, so the dark face and the
-// caping still stand off the near-black canvas (the dark palette's "not too green" rule holds for them too).
-private val LightInk = MascotInk(face = Color(0xFF1B2A20), eye = Color(0xFFF3F5EE), hatA = Color(0xFF2F5A3C), hatB = Color(0xFF3C6A47),
-    weave = Color(0xBF4B7A45), brim = Color(0xFFC3DF95), stem = Color(0xFF4D7A3E), leafA = Color(0xFF6E9A52), leafB = Color(0xFFC3DF95),
-    drop = Color(0xFF2E6E84), dropDeep = Color(0xFF245A6C), shine = Color(0xFF9CC3CF), shadow = Color(0x1F18211B))
-// Dark: lit from the front, not dimmed. The face sits a clear step above the canvas (#111210) and the caping near the
-// app's tint, so the pair reads on the dark canvas instead of sinking into it.
-private val DarkInk = MascotInk(face = Color(0xFF4A574E), eye = Color(0xFFF3F5EE), hatA = Color(0xFF7E9C78), hatB = Color(0xFF90AE89),
-    weave = Color(0xBFB3CBA8), brim = Color(0xFFE4F2C9), stem = Color(0xFF9DB78E), leafA = Color(0xFFA9C495), leafB = Color(0xFFE4F2C9),
-    drop = Color(0xFF5A9BB2), dropDeep = Color(0xFF477F94), shine = Color(0xFFC6E2EA), shadow = Color(0x66000000))
-
-private fun shape(d: String): Path = PathParser().parsePathString(d).toPath()
-private val NAGI_FACE = shape("M72 132 C72 104 94 92 120 92 C146 92 168 104 168 132 C168 162 148 180 120 180 C92 180 72 162 72 132 Z")
-private val HAT_LEFT = shape("M34 112 Q120 136 206 106 L120 52 Z")
-private val HAT_RIGHT = shape("M120 52 L206 106 Q164 122 120 124 Z")
-private val HAT_WEAVE = shape("M120 52 L82 120 M120 52 L158 121 M120 52 L101 123")
-private val HAT_BRIM = shape("M40 113 Q120 135 200 108")
-private val SPROUT_STEM = shape("M120 53 C120 46 121 41 124 36")
-private val SPROUT_LEFT = shape("M123 38 C113 29 103 31 99 38 C107 43 116 43 123 38 Z")
-private val SPROUT_RIGHT = shape("M124 36 C129 25 140 22 147 27 C143 36 133 40 124 36 Z")
-private val DROP = shape("M124 34 C138 66 178 96 178 138 C178 172 152 194 120 194 C88 194 62 172 62 138 C62 100 100 70 124 34 Z")
-private val DROP_DEEP = shape("M64 150 C72 178 98 194 120 194 C150 194 172 176 177 148 C150 166 92 168 64 150 Z")
-private val DROP_SHINE = shape("M86 116 C93 96 107 81 120 67")
+/** The mascots' pictures, decoded once per process (5 MB together) and shared by every Nagi and Ritsu on screen. */
+internal object MascotArt {
+    private val kept = ConcurrentHashMap<Int, ImageBitmap>()
+    // Mipmaps: the same picture is shown from 24 dp to 200 dp, and a plain filter would make the weave shimmer when small.
+    fun of(resources: Resources, id: Int): ImageBitmap = kept.getOrPut(id) {
+        requireNotNull(BitmapFactory.decodeResource(resources, id)).apply { setHasMipMap(true) }.asImageBitmap()
+    }
+    fun warm(resources: Resources) = (NAGI_LIGHT + NAGI_DARK + RITSU_LIGHT + RITSU_DARK).forEach { of(resources, it) }
+}

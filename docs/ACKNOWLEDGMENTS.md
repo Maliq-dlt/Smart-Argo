@@ -57,19 +57,16 @@ Models and texture maps: [Poly Haven](https://polyhaven.com), [CC0](https://poly
 
 The six illustrations in `android/app/src/main/res/drawable-nodpi/art_*.webp` (care-streak badges for 3, 7 and 30 days; no pot yet; offline; something went wrong) were generated with OpenAI GPT Image from text prompts written for Tane, in the same soft-render style as the plant renders (no reference images, no third-party artwork), then cut out to transparency and exported as WebP.
 
-The interface sounds in `android/app/src/main/res/raw/sfx_*.ogg` are recordings from [Freesound](https://freesound.org), found through [Openverse](https://openverse.org). They were trimmed, faded, peak-normalized and converted to mono OGG; nothing else was changed.
+The interface sounds in `android/app/src/main/res/raw/sfx_*.ogg` were replaced on 2026-12-24. They are recordings from [Freesound](https://freesound.org), found through [Openverse](https://openverse.org). They were trimmed, faded, filtered, levelled and converted to mono OGG; some were also changed in pitch, and the chimes combine several kalimba notes.
 
-- `sfx_press`: "Soft UI Button Click" by Jummit, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_step`: "Metal tick 1" by kubawolanin, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_open`: "UI Series: Hollow pop" by brandondelehoy, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_close`: "Wooden hit short soft" by jorickhoofd, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- `sfx_pull`: "digital_whoosh_soft.wav" by ludvique, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_watered`: "Single Water Drop" by paespedro, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_ripple`: "Water drop / Splash" by bxyorna, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_confirm`: "Chime Notification" by Jofae, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_happy`: "Sparkling Star 01.wav" by MATRIXXX_, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-- `sfx_worried`: "Pop down impact_4(9lrs,mltprcssng).wav" by newlocknew, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- `sfx_streak`: "Complete Chime" by FoolBoyMedia, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- `sfx_press`: ["Wood Knock Clean Close.wav"](https://freesound.org/people/Geoff-Bremner-Audio/sounds/670316) by Geoff-Bremner-Audio, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_step`: ["cup_02.wav"](https://freesound.org/people/Nightflame/sounds/368613) by Nightflame, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_open`, `sfx_close`: ["Single Water Drop"](https://freesound.org/people/paespedro/sounds/174718) by paespedro, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_pull`: ["tapping amphora-10.wav"](https://freesound.org/people/Thalamus_Lab/sounds/205071) by Thalamus_Lab, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
+- `sfx_ripple`: ["water drop 1.aif"](https://freesound.org/people/beskhu/sounds/273870) by beskhu, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_watered`: ["Watering the plant with cup 01"](https://freesound.org/people/CaKon/sounds/522152) by CaKon, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- `sfx_pour`, `sfx_pour_short`: ["Water To Glass"](https://freesound.org/people/Black_River_Phonogram/sounds/414077) by Black_River_Phonogram, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
+- `sfx_confirm`, `sfx_happy`, `sfx_worried`, `sfx_streak`: ["Kalimba note 8 / C (diatonic in C)"](https://freesound.org/people/iainmccurdy/sounds/681790) and ["Kalimba note 9 / D (diatonic in C)"](https://freesound.org/people/iainmccurdy/sounds/681791) by iainmccurdy, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and ["Kalimba (note G)"](https://freesound.org/people/sergeeo/sounds/175579) by sergeeo, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 
 ## Carousel interaction
 

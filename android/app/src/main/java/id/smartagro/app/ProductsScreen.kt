@@ -153,7 +153,6 @@ internal fun ProductsManageScreen(
                                     "${prod.label} · ${prod.serial}",
                                     subtitle = if (count == 0) "Belum ada unit aktif · Ketuk untuk membuat" else "$count/$limit unit aktif · Tambah unit baru",
                                     glyph = PhosphorPaths.PlusBold,
-                                    glyphColor = p.tint,
                                     enabled = !state.busy,
                                     onClick = { creatingForProduct = prod },
                                 )
@@ -190,14 +189,13 @@ internal fun ProductsManageScreen(
                                 )
                                 Spacer(Modifier.height(10.dp))
                                 Group(link.group(devs.any { it.unitId == u.id && it.id == link.device })) {
-                                    Cell("Ubah nama", glyph = PhosphorPaths.PencilSimple, glyphColor = p.tint, enabled = !state.busy, onClick = { renamingUnit = u })
+                                    Cell("Ubah nama", glyph = PhosphorPaths.PencilSimple, enabled = !state.busy, onClick = { renamingUnit = u })
                                     if (!state.demo) {
                                         Cell(
                                             "Profil agronomi",
                                             value = u.profileVersion?.let { "v$it" },
                                             subtitle = "Lihat sumber bukti & ganti versi profil",
                                             glyph = PhosphorPaths.Leaf,
-                                            glyphColor = p.tint,
                                             enabled = !state.busy,
                                             onClick = { inspectingUnitProfile = u },
                                         )
@@ -212,7 +210,6 @@ internal fun ProductsManageScreen(
                                                 else -> "Belum terpasang"
                                             },
                                             glyph = PhosphorPaths.Package,
-                                            glyphColor = p.secondary,
                                             chevron = false,
                                         )
                                         if (!placedHere && d.status == "active" && !state.demo) {
@@ -285,7 +282,7 @@ internal fun ProductsManageScreen(
                                             )
                                         }
                                     }
-                                    Cell("Riwayat aktivitas unit", glyph = PhosphorPaths.ClockCounterClockwise, glyphColor = p.secondary, enabled = !state.busy, onClick = { model.loadUnitLifecycleEvents(u.id) })
+                                    Cell("Riwayat aktivitas unit", glyph = PhosphorPaths.ClockCounterClockwise, enabled = !state.busy, onClick = { model.loadUnitLifecycleEvents(u.id) })
                                     val hasPlacement = devs.any { it.unitId == u.id }
                                     Cell(
                                         "Arsipkan unit",

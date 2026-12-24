@@ -117,17 +117,22 @@ internal fun historyWindowEndingAt(end: Instant, ownershipStart: Instant?): Hist
 data class HistoryCursor(val at: Instant,val id: String) { init { checkedId(id) } }
 data class CareEntry(val id: String,val unitId: String,val kind: String,val observedAt: Instant,val createdAt: Instant,val amountMl: Double?,val notes: String)
 data class CareJournalPage(val entries: List<CareEntry>,val snapshot: Instant,val next: HistoryCursor?)
+/** A plant without a sensor has no unit; its notes sit in the same journal under this id, and on the server under the plant. */
+internal fun cycleTarget(cycleId: String) = "cycle-$cycleId"
+internal fun cycleOf(target: String): String? = target.removePrefix("cycle-").takeIf { it != target }
 internal fun careJournalBody(unitId: String,requestId: String,kind: String,observedAt: Instant,amountMl: Double?,notes: String): JSONObject {
-    checkedId(unitId);checkedId(requestId)
+    val cycle=cycleOf(unitId)
+    checkedId(cycle ?: unitId);checkedId(requestId)
     val clean=notes.trim()
     require(kind in listOf("watering","fertilizing","inspection","note"))
     require(clean.codePointCount(0,clean.length)<=2000 && clean.toByteArray(Charsets.UTF_8).size<=8000 && (kind!="note" || clean.isNotEmpty()))
     require(if(kind=="watering") amountMl!=null && amountMl.isFinite() && amountMl>0 && amountMl<=100000 else amountMl==null)
-    return JSONObject().put("p_unit_id",unitId).put("p_request_id",requestId).put("p_kind",kind).put("p_observed_at",observedAt.truncatedTo(ChronoUnit.MICROS).toString())
+    return JSONObject().put(if(cycle!=null) "p_cycle_id" else "p_unit_id",cycle ?: unitId).put("p_request_id",requestId).put("p_kind",kind).put("p_observed_at",observedAt.truncatedTo(ChronoUnit.MICROS).toString())
         .put("p_amount_ml",amountMl ?: JSONObject.NULL).put("p_notes",clean)
 }
 internal fun parseCareEntry(row: JSONObject,unitId: String): CareEntry {
-    require(row.id("unit_id")==unitId)
+    val cycle=cycleOf(unitId)
+    require(if(cycle!=null) row.id("cycle_id")==cycle else row.id("unit_id")==unitId)
     val kind=row.text("kind",20)
     val amount=row.nullableNumber("amount_ml")
     val notes=nullableText(row,"notes",2000) ?: throw IllegalArgumentException("Catatan tidak valid.")
@@ -137,10 +142,17 @@ internal fun parseCareEntry(row: JSONObject,unitId: String): CareEntry {
 }
 suspend fun AgroApi.appendCareJournal(unitId: String,requestId: String,kind: String,observedAt: Instant,amountMl: Double? = null,notes: String = ""): CareEntry {
     val body=careJournalBody(unitId,requestId,kind,observedAt,amountMl,notes)
-    val entry=parseCareEntry(rpc("append_my_care_journal",body).success().getJSONObject("entry"),unitId)
+    val entry=parseCareEntry(rpc(if(cycleOf(unitId)!=null) "append_my_cycle_care" else "append_my_care_journal",body).success().getJSONObject("entry"),unitId)
     require(entry.kind==kind && entry.observedAt==observedAt.truncatedTo(ChronoUnit.MICROS) && entry.amountMl==amountMl && entry.notes==body.getString("p_notes"))
     return entry
 }
+/** Notes of every living plant without a sensor, newest first. */
+internal fun parseCycleCare(json: JSONObject): List<CareEntry> {
+    val entries=json.success().array("entries").objects(500).map { parseCareEntry(it,cycleTarget(it.id("cycle_id"))) }
+    require(entries.map { it.id }.distinct().size==entries.size)
+    return entries
+}
+suspend fun AgroApi.readCycleCare(): List<CareEntry> = parseCycleCare(rpc("read_my_cycle_care"))
 private fun older(a: HistoryCursor,b: HistoryCursor) = a.at<b.at || a.at==b.at && a.id<b.id
 private fun parseCursor(json: JSONObject,key: String): HistoryCursor? {
     require(json.has("next_cursor"))

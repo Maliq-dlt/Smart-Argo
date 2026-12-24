@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { CURATED_IDS, PLANTABLE, SPECIES, curated, isCuratedId, phaseRanges, plantNickname, plantTag, sceneOf, searchSpecies, speciesById, speciesOfCrop } from '../src/lib/species.ts'
+import { emptyGarden, gardenFromServer } from '../src/lib/garden.ts'
+import { CURATED_IDS, PLANTABLE, SPECIES, curated, isCuratedId, phaseRanges, plantNickname, plantTag, sceneOf, searchSpecies, speciesByCode, speciesById, speciesOfCrop } from '../src/lib/species.ts'
 
 const scenarios: { profile: { crop: string } }[] = JSON.parse(readFileSync(new URL('../src/lib/scenarios.json', import.meta.url), 'utf8'))
 
@@ -13,10 +14,43 @@ test('every species has a unique positive integer code that fits a Postgres inte
   assert.ok(2146 * 1_000_000 + 999_999 <= 2_147_483_647)
 })
 
-test('two species are curated from the paper and two are learning-only', () => {
+test('only the two species curated from the paper have profiles', () => {
   assert.deepEqual(SPECIES.filter(s => s.tier === 'kurasi').map(s => s.id), ['cabai', 'bawang'])
-  assert.deepEqual(SPECIES.filter(s => s.tier === 'belajar').map(s => s.id), ['anggrek', 'peoni'])
+  assert.ok(SPECIES.slice(2).every(s => s.tier === 'belajar'))
   assert.deepEqual([...CURATED_IDS], ['cabai', 'bawang'])
+})
+
+test('species numbers, names and tiers agree in Kotlin, TypeScript, Swift and both SQL seeds', () => {
+  const rows = (path: string, pattern: RegExp) => {
+    const text = readFileSync(new URL('../' + path, import.meta.url), 'utf8')
+    return [...text.matchAll(pattern)].map(([, id, name, tier]) => [Number(id), name, tier])
+  }
+  const catalog = /speciesI[dD]\s*[:=]\s*(\d+),\s*tag\s*[:=]\s*['"][A-Z]+['"],\s*name\s*[:=]\s*['"]([^'"]+)['"],[^(){}]*?tier\s*[:=]\s*['"](\w+)['"]/g
+  const sql = /\((\d+),\s*'([^']+)',\s*'(kurasi|belajar)'\)/g
+  const expected = SPECIES.map(s => [s.speciesId, s.name, s.tier])
+  for (const path of ['src/lib/species.ts', 'android/app/src/main/java/id/smartagro/app/SpeciesCatalog.kt', 'ios/Sources/TaneCore/Garden.swift']) {
+    assert.deepEqual(rows(path, catalog), expected, path)
+  }
+  assert.deepEqual(rows('supabase/migrations/20261115100000_garden_sites_cycles.sql', sql), expected.slice(0, 4))
+  assert.deepEqual(rows('supabase/migrations/20261223000000_plant_forms.sql', sql), expected.slice(4))
+})
+
+test('server plants keep their species and nickname even without a web drawing', () => {
+  for (const species_id of [5, 101, 102, 103, 104, 105, 106]) {
+    const book = gardenFromServer({
+      sites: [{ id: 's', name: 'Rumah', kind: 'pot', placement: 'indoor' }],
+      slots: [{ id: 'p', site_id: 's', name: 'Jendela' }],
+      cycles: [{ id: 'c', slot_id: 'p', species_id, plant_no: 1, nickname: 'Milik ibu', planted_on: '2026-12-01' }],
+    }, emptyGarden())
+    const cycle = book.slots[0].cycles[0]
+    const species = speciesByCode(cycle.speciesId)
+    assert.ok(species)
+    assert.equal(cycle.nickname, 'Milik ibu')
+    assert.equal(species.generic, species_id >= 101)
+    assert.equal(species.scene, null)
+    assert.equal(sceneOf(species.id), 'anggrek')
+    if (species.generic) assert.notEqual(speciesOfCrop(species.name), species.id)
+  }
 })
 
 test('curated agronomy matches the numbers the simulator used before the catalog', () => {
@@ -57,8 +91,11 @@ test('only species with a drawing can be planted, and an undrawn one still has a
 
 test('search finds a plant by its name, an alias or its Latin name, ignoring case and accents, best match first', () => {
   const ids = (query: string) => searchSpecies(query).map(s => s.id)
-  assert.deepEqual(ids(''), ['cabai', 'bawang', 'anggrek', 'peoni'])
-  assert.deepEqual(ids('   '), ['cabai', 'bawang', 'anggrek', 'peoni'])
+  assert.deepEqual(ids(''), ['cabai', 'bawang', 'anggrek', 'peoni', 'hortensia'])
+  assert.deepEqual(ids('   '), ids(''))
+  assert.deepEqual(ids('kembang bokor'), ['hortensia'])
+  assert.deepEqual(ids('daun'), [])
+  assert.equal(speciesOfCrop('Hydrangea macrophylla'), 'hortensia')
   assert.deepEqual(ids('cab'), ['cabai'])
   assert.deepEqual(ids('CABE'), ['cabai'])
   assert.deepEqual(ids('lombok'), ['cabai'])

@@ -45,7 +45,7 @@ class WalletTest {
         assertTrue(flat.all { it.startsAt == null })
     }
 
-    @Test fun theNextSinarBarIsTheCarriedShareAndStaysInItsTrack() {
+    @Test fun theNextCoinShowsTheCarriedShare() {
         assertEquals(.15f, nextSinarShare(policy(remainder = 30.0)), 1e-6f)
         assertEquals(0f, nextSinarShare(policy(remainder = 0.0)), 0f)
         assertEquals("1.240", grouped(1240))
@@ -67,7 +67,7 @@ class WalletTest {
         assertEquals(balance.confirmed - balance.reserved, balance.available)
     }
 
-    @Test fun theBalanceLineWalksBackThroughTheLedger() {
+    @Test fun theBalanceWalksBackThroughTheLedger() {
         val today = LocalDate.of(2026, 12, 13)
         val noon = { d: Long -> today.minusDays(d).atTime(12, 0).toInstant(ZoneOffset.UTC) }
         val ledger = listOf(LedgerEntry("a", 3, "Energi panel", noon(0)), LedgerEntry("b", -40, "Tukar", noon(2)),
@@ -79,8 +79,19 @@ class WalletTest {
         val sample = balanceHistory(sampleWallet(today).first.available, sampleLedger(today), today, 30, ZoneOffset.UTC)
         assertTrue(sample.all { it.second >= 0 })
         assertEquals(128L, sample.last().second)
-        assertArrayEquals(floatArrayOf(.5f, .5f), resample(listOf(4L, 4L)).copyOfRange(0, 2), 0f)
-        assertEquals(1f, resample(listOf(1L, 9L)).last(), 0f)
+    }
+
+    @Test fun earnedByDaySumsOnlyCreditsOnTheLocalDateInRequestedOrder() {
+        val day = LocalDate.of(2026, 12, 22)
+        val midnight = Instant.parse("2026-12-21T17:00:00Z")
+        val entries = listOf(
+            LedgerEntry("a", 3, "Energi panel", midnight),
+            LedgerEntry("b", -40, "Tukar", midnight.plusSeconds(1)),
+            LedgerEntry("c", 2, "Energi panel", midnight.plusSeconds(2)),
+            LedgerEntry("d", 7, "Energi panel", midnight.minusSeconds(1)),
+        )
+        val days = listOf(day, day.plusDays(1), day.minusDays(1))
+        assertEquals(listOf(5L, 0L, 7L), earnedByDay(entries, days, ZoneOffset.ofHours(7)))
     }
 
     private fun shot(name: String) = compose.runOnIdle {

@@ -4,7 +4,7 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
-/** Section 11: who counts as a new account, what Nagi says on the sign-up form, and where the introduction's camera looks. */
+/** Section 11: who counts as a new account, what Nagi says on the sign-up form, and what the introduction's soil asks for. */
 class IntroductionTest {
     private fun session(created: String?, lastIn: String?) = Session.parse(JSONObject().put("access_token", "a").put("refresh_token", "r")
         .put("expires_in", 3600).put("user", JSONObject().put("email", "grower@example.test").apply {
@@ -44,71 +44,13 @@ class IntroductionTest {
         }
     }
 
-    @Test fun theReadyLineGreetsByFirstName() {
-        assertEquals("Siap, Maliq!", IntroStep.Ready.headline("  Maliq Athaya "))
-        assertEquals("Siap!", IntroStep.Ready.headline(""))
-        assertEquals("Aku panggil siapa?", IntroStep.Name.headline("Maliq"))
+    @Test fun nagiCallsTheOwnerByFirstName() {
+        assertEquals("Maliq", firstName("  Maliq Athaya "))
+        assertNull(firstName("  "))
     }
 
-    @Test fun theCameraKeepsTheWorldCoveredAndTheSpeakerInSight() {
-        // Stages from a tall phone to a short one with the keyboard up and large text, at two densities.
-        listOf(Triple(412f, 430f, 2.625f), Triple(360f, 300f, 3f), Triple(320f, 220f, 2f), Triple(600f, 520f, 2f)).forEach { (wDp, hDp, d) ->
-            val w = wDp * d
-            val h = hDp * d
-            val cast = castOn(w, h, d)
-            assertTrue("pair shrinks at most to half: ${cast.fit}", cast.fit in .5f..1f)
-            listOf(cast.nagi, cast.ritsu, cast.sprout, cast.sign).forEach { r ->
-                assertTrue("$r stands on the stage ${w}x$h", r.left >= 0f && r.right <= w && r.top >= 0f && r.bottom <= h)
-            }
-            IntroStep.entries.forEach { step ->
-                val shot = step.shot(cast, w, h)
-                assertTrue("$step zooms in, never out: ${shot.scale}", shot.scale >= 1f)
-                val tx = lensX(shot.scale, shot.x, w)
-                val ty = lensY(shot.scale, shot.y, h)
-                // The world's edges stay outside the stage, and a shot at rest is already inside: the edge never has to
-                // stop the camera at either end of a move.
-                assertTrue(tx <= 0f && tx + w * shot.scale >= w - .5f)
-                assertTrue(ty <= 0f && ty + h * shot.scale >= h - .5f)
-                assertEquals("$step is held inside the world", w * .5f - shot.x * shot.scale, tx, .5f)
-                if (step == IntroStep.Name) assertTrue("the name sign is in the name shot", cast.sign.center.x * shot.scale + tx in 0f..w)
-                val speaker = if (step.speaker == Speaker.Nagi) cast.nagi else cast.ritsu
-                val x = speaker.center.x * shot.scale + tx
-                val y = speaker.center.y * shot.scale + ty
-                assertTrue("$step keeps ${step.speaker} in sight on ${wDp}x$hDp dp: ($x, $y)", x in 0f..w && y in 0f..h)
-            }
-        }
-    }
-
-    @Test fun theCameraTakesOneSmoothPathBetweenSteps() {
-        // 12a: the old move was two springs, the first cut short (its speed lost), restarted whenever the stage changed
-        // size. Now one zoom-and-pan path per move, eased; played at 60 frames a second, Nagi's place and size on screen
-        // never change speed by more than 2.5 dp from one frame to the next (the worst today is about 1.7, the easing).
-        listOf(Triple(412f, 430f, 2.625f), Triple(360f, 300f, 3f), Triple(320f, 220f, 2f), Triple(600f, 520f, 2f)).forEach { (wDp, hDp, d) ->
-            val w = wDp * d
-            val h = hDp * d
-            val cast = castOn(w, h, d)
-            val steps = IntroStep.entries
-            (steps.zipWithNext() + steps.reversed().zipWithNext()).forEach { (from, to) ->
-                val a = from.shot(cast, w, h)
-                val b = to.shot(cast, w, h)
-                assertEquals(a, zoomAt(a, b, w, 0f))
-                assertEquals(b, zoomAt(a, b, w, 1f))
-                val near = zoomAt(a, b, w, .999f)
-                assertEquals("$from>$to arrives where it lands", b.x, near.x, 1f)
-                assertEquals(b.scale, near.scale, .01f)
-                val frames = glideMs(zoomLength(a, b, w)) * 60 / 1000
-                val seen = (0..frames).map { i ->
-                    val s = zoomAt(a, b, w, GLIDE.transform(i / frames.toFloat()))
-                    assertTrue("$from>$to never pulls back past the whole world: ${s.scale}", s.scale >= .99f)
-                    val k = s.scale.coerceAtLeast(1f)
-                    floatArrayOf(cast.nagi.center.x * k + lensX(k, s.x, w), cast.nagi.center.y * k + lensY(k, s.y, h), cast.nagi.width * k)
-                }
-                for (axis in 0..2) {
-                    val speed = seen.zipWithNext { p, q -> (q[axis] - p[axis]) / d }
-                    val jolt = speed.zipWithNext { p, q -> kotlin.math.abs(q - p) }.max()
-                    assertTrue("$from>$to on ${wDp}x$hDp dp changes speed by $jolt dp a frame (axis $axis)", jolt <= 2.5f)
-                }
-            }
-        }
+    @Test fun theSoilAsksForWaterOnlyWhenDry() {
+        assertEquals(listOf(-1, 0, 1), listOf(.1f, .5f, .9f).map(::soilAsks))
+        assertEquals(3, listOf(-1, 0, 1).map(::introWords).toSet().size)
     }
 }

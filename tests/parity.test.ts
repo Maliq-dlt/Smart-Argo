@@ -10,6 +10,7 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 const kotlinCatalog = read('android/app/src/main/java/id/smartagro/app/SpeciesCatalog.kt')
 const kotlinObservation = read('android/app/src/main/java/id/smartagro/app/Observation.kt')
 const speciesSql = read('supabase/migrations/20261115100000_garden_sites_cycles.sql')
+const formsSql = read('supabase/migrations/20261223000000_plant_forms.sql')
 const overviewSql = read('supabase/migrations/20261123050000_care_reading_continuity.sql')
 
 interface Row { speciesId: number; tag: string; name: string; tier: string }
@@ -22,16 +23,17 @@ test('species ids, tags, names and tiers agree in TypeScript, Kotlin and SQL', (
   )].map(m => ({ speciesId: Number(m[1]), tag: m[2], name: m[3], tier: m[4] }))
   assert.deepEqual(kotlin, ts, 'SpeciesCatalog.kt')
 
-  const insert = speciesSql.match(/INSERT INTO public\.plant_species\(species_id, name, tier\) VALUES([^;]+);/)
-  assert.ok(insert, 'plant_species seed not found')
-  const sql = [...insert[1].matchAll(/\((\d+),'([^']+)','(\w+)'\)/g)]
+  const inserts = [speciesSql, formsSql].map(text => text.match(/INSERT INTO public\.plant_species\(species_id, name, tier\) VALUES([^;]+);/)?.[1])
+  assert.ok(inserts.every(Boolean), 'plant_species seed not found')
+  const sql = [...inserts.join('').matchAll(/\((\d+),'([^']+)','(\w+)'\)/g)]
     .map(m => ({ speciesId: Number(m[1]), name: m[2], tier: m[3] }))
   assert.deepEqual(sql, ts.map(({ speciesId, name, tier }) => ({ speciesId, name, tier })), 'plant_species seed')
 
-  // my_overview builds the tag by indexing this array with species_id, so the order is the species code.
+  // my_overview builds the tag by indexing this array with species_id, so the order is the species code. Later species have
+  // no tag there; every client takes a missing tag and shows the plant's own name.
   const tags = overviewSql.match(/\(ARRAY\[([^\]]+)\]\)\[c\.species_id\]/)
   assert.ok(tags, 'tag array not found in my_overview')
-  assert.deepEqual(tags[1].split(',').map(t => t.trim().replace(/'/g, '')), ts.map(r => r.tag), 'my_overview tags')
+  assert.deepEqual(tags[1].split(',').map(t => t.trim().replace(/'/g, '')), ts.slice(0, 4).map(r => r.tag), 'my_overview tags')
 })
 
 test('learning thresholds agree in TypeScript, Kotlin and SQL', () => {

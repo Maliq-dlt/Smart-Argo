@@ -63,7 +63,7 @@ class Part43bTest {
         val sounds = mapOf(
             "Press" to R.raw.sfx_press, "Step" to R.raw.sfx_step,
             "Open Spread Rise Arrive" to R.raw.sfx_open, "Close Fold Settle Dismiss" to R.raw.sfx_close,
-            "Pull" to R.raw.sfx_pull, "Watered" to R.raw.sfx_watered, "Ripple" to R.raw.sfx_ripple,
+            "Pull" to R.raw.sfx_pull, "Watered" to R.raw.sfx_watered, "Ripple" to R.raw.sfx_ripple, "Pour" to R.raw.sfx_pour, "PourShort" to R.raw.sfx_pour_short,
             "Confirm Linked" to R.raw.sfx_confirm, "Happy Shine" to R.raw.sfx_happy,
             "Worried" to R.raw.sfx_worried, "Streak" to R.raw.sfx_streak,
         )
@@ -72,7 +72,8 @@ class Part43bTest {
             val volume = when (cue.name) {
                 "Press", "Step" -> .25f
                 "Open", "Close", "Pull" -> .35f
-                "Streak" -> .55f
+                "Streak", "PourShort" -> .55f
+                "Pour" -> .6f
                 else -> .45f
             }
             assertEquals(volume, cue.volume, 0f)
@@ -88,13 +89,14 @@ class Part43bUiTest {
     @Test fun previewDoesNotConsumeTheFirstRealCelebration() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         compose.onNodeWithText("Akun").performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kredit suara dan gambar"))
-        compose.onNodeWithText("Uji perayaan").assertIsDisplayed().performClick()
+        compose.onNode(hasScrollToNodeAction() and androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText("Uji perayaan"))
+        compose.onNodeWithText("Uji perayaan").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("3 hari merawat berturut-turut").assertIsDisplayed()
         compose.onNodeWithText("Lanjutkan").performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kredit suara dan gambar"))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Tentang Tane"))
+        compose.onNodeWithText("Tentang Tane").performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithText("Kredit suara dan gambar").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("jorickhoofd", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("iainmccurdy", substring = true).assertIsDisplayed()
         compose.onNodeWithContentDescription("Tutup").performClick()
         val model = compose.runOnIdle { ViewModelProvider(compose.activity)[AgroViewModel::class.java] }
         compose.runOnIdle {
@@ -116,9 +118,10 @@ class Part43bUiTest {
             model.finishCelebration()
             for (i in 7L..29L) save(i)
             assertEquals(StreakBadge.Bunga, model.celebration)
-            model.finishCelebration()
         }
-        compose.onNodeWithContentDescription("30 hari merawat").assertExists()
+        compose.onNodeWithText("30 hari merawat berturut-turut").assertIsDisplayed()
+        compose.onNodeWithText("Lanjutkan").performClick()
+        compose.runOnIdle { assertNull(model.celebration) }
     }
 
     @Test fun storyHoldsResumesAndClosesOnSwipe() {

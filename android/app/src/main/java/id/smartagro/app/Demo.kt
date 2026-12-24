@@ -36,23 +36,36 @@ internal fun practiceWeather(unitId: String): String {
     return skies[(unitId.substringAfter("case-").toIntOrNull() ?: 0).mod(skies.size)]
 }
 
+/** Rain on its way to a practice pot, so its advice can be seen without a real place. The terrace pot stands in the open and dries while one watches. */
+internal fun practiceRain(name: String): Int? = if (name == "Cabai teras") 3 else null
+
 /**
  * Natural pot names for the synthetic practice scenarios (section 15), keeping each scenario's diagnostic title separate
  * so Nagi says "Cabai teras aman." instead of "Cabai 55 cepat mengering aman."
  */
 private val PRACTICE_NAMES = listOf(
-    "Cabai teras", "Cabai jendela", "Cabai sudut", "Cabai balkon", "Cabai rak atas",
-    "Cabai pagar", "Cabai beranda", "Bawang rak", "Cabai halaman", "Cabai genteng",
+    "Cabai teras", "Hortensia jendela", "Monstera sudut", "Sirih balkon", "Sukulen rak",
+    "Cabai pagar", "Anggrek beranda", "Bawang dapur", "Cabai halaman", "Melati genteng",
 )
+/** Practice shows a mixed garden. The scenario about sour soil stays chilli, because only a curated plant has pH limits. */
+private fun practiceCrop(index: Int, crop: String) = when (index) {
+    1 -> "Hortensia"; 2 -> "Monstera"; 3 -> "Sirih"; 4 -> "Sukulen"; 6 -> "Anggrek"; 9 -> "Melati"; else -> crop
+}
+/** The limits of a practice pot: Tane's own for curated plants, and for the plant forms the ones their owner would have set. */
+internal fun practiceReferenceFor(speciesId: Int): Reference? = referenceFor(speciesId) ?: when (speciesId) {
+    105 -> Reference(15.0, 60.0, ph = null)
+    in 101..104 -> Reference(39.0, 88.0, ph = null)
+    else -> null
+}
 internal fun practicePotName(index: Int, crop: String): String = PRACTICE_NAMES.getOrElse(index) { "$crop ${index + 1}" }
 
 fun readDemo(context: Context): AppState {
     opened = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS)
     val json = scenarios(context)
-    val crops = json.map { it.getJSONObject("profile").text("crop") }.distinct()
+    val crops = json.mapIndexed { i, item -> practiceCrop(i, item.getJSONObject("profile").text("crop")) }.distinct()
     val products = crops.mapIndexed { i, _ -> Product("demo-$i", "LATIHAN-${i+1}", "single_pot") }
     val units = json.mapIndexed { i, item ->
-        val crop = item.getJSONObject("profile").text("crop")
+        val crop = practiceCrop(i, item.getJSONObject("profile").text("crop"))
         PlantUnit("case-$i", products[crops.indexOf(crop)].id, practicePotName(i, crop), crop)
     }
     val overviews = json.mapIndexed { i, item ->

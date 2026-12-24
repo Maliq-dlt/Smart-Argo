@@ -125,6 +125,6 @@ internal fun gardenReaction(pots: List<Pot>, offline: Boolean): GardenReaction {
         return GardenReaction(Face.Surprised, "Aku masih menunggu kabar dari pot.")
     val wet = pots.firstOrNull { it.wet }
     if (wet != null) return GardenReaction(Face.Worried, "Tanah ${wet.name} masih terlalu basah.")
-    if (pots.any { it.attention == Attention.Learning }) return GardenReaction(Face.Focus, "Aku masih mengenali kebunmu.")
+    if (pots.any { it.attention == Attention.Learning }) return GardenReaction(Face.Focus, "Aku masih mengenali kebun Anda.")
     return GardenReaction(Face.Happy, "Semua pot cukup lembap!")
 }

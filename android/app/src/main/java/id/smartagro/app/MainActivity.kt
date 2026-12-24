@@ -1,7 +1,7 @@
 package id.smartagro.app
 
+import androidx.compose.animation.core.animateFloatAsState
 import android.content.Intent
-import android.content.res.Configuration
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -119,9 +119,7 @@ class MainActivity : ComponentActivity() {
         if (incomingWaterUnit != null) LiveIslandNotifications.cancel(this)
         incomingSerial = savedInstanceState?.getString("product-link-serial") ?: productLinkSerial(intent.dataString)
         enableEdgeToEdge()
-        // Snapshot what theme Android's system splash actually painted BEFORE syncing UiModeManager, so even on a
-        // first upgrade launch (or API 26-30) AppLaunchLoading smoothly morphs instead of snapping dark -> light.
-        val splashWasDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        kotlin.concurrent.thread { MascotArt.warm(resources) }
         Appearance.load(this)
         // Do NOT block Android's OnPreDrawListener with setKeepOnScreenCondition: AppLaunchLoading already covers the
         // full screen and waits smoothly for !model.restoringSession before lifting its curtain, eliminating any async
@@ -143,7 +141,7 @@ class MainActivity : ComponentActivity() {
                 removeOnce(); mark.flying = false; return@setOnExitAnimationListener
             }
             val at = IntArray(2).also(icon::getLocationInWindow)
-            val f = splashMarkFraction
+            val f = splashSprout
             // Tight failsafe: Android's system SplashScreenView can never linger more than 350 ms over the app.
             provider.view.postDelayed({ removeOnce() }, 350L)
             handoff = LaunchHandoff(
@@ -175,7 +173,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             SmartAgroApp(
-                model, incomingSerial, incomingLinkVersion, mark, handoff, splashWasDark,
+                model, incomingSerial, incomingLinkVersion, mark, handoff,
                 onHandoffDone = { launchFinished = true; handoff?.release(); handoff = null },
                 onLinkHandled = { incomingSerial = null },
             )
@@ -216,25 +214,31 @@ private val tabScreens = listOf(Screen.Products, Screen.History, Screen.Account)
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalSharedTransitionApi::class)
 @Composable
 private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incomingLinkVersion: Int, markTarget: MarkTarget, handoff: LaunchHandoff?,
-                         splashWasDark: Boolean, onHandoffDone: () -> Unit, onLinkHandled: () -> Unit) {
+                         onHandoffDone: () -> Unit, onLinkHandled: () -> Unit) {
     val state = model.state
     val context = LocalContext.current
     val reduced = remember(context) { reducedMotionEnabled(context) }
-    // A signature move is on: at launch (Opsi 1), and when a sign-in lands on Hari ini (Opsi 3 + 8-set random mascot play).
+    // A loading screen is on: at launch, and when a sign-in opens the garden.
     val signedOutNow = state.screen in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
     var entering by rememberSaveable { mutableStateOf(true) }
     var wasSignedOut by remember { mutableStateOf(signedOutNow) }
     var launchPending by remember { mutableStateOf(markTarget.flying && !reduced) }
-    var loginPlaySet by remember { mutableStateOf<MascotPlaySet?>(null) }
+    // Known in the same pass that signs in, so the garden is never drawn for a moment before its loading screen. The page
+    // the visitor came from stays in place until the seedling covers it (covered); the garden is then built behind it.
+    val opening = wasSignedOut && !signedOutNow && !reduced && !launchPending && handoff == null
+    var covered by remember { mutableStateOf(false) }
+    var uncovering by remember { mutableStateOf(false) }
+    val holding = opening && !covered
+    val signedOutState = remember { arrayOf(state) }
+    if (signedOutNow) signedOutState[0] = state
     LaunchedEffect(signedOutNow, reduced) {
-        if (wasSignedOut && !signedOutNow) {
+        if (signedOutNow) { wasSignedOut = true; covered = false } else if (wasSignedOut) {
             entering = true
-            if (!reduced) loginPlaySet = MascotPlayRotation.next()
+            if (!opening) wasSignedOut = false
         }
-        wasSignedOut = signedOutNow
     }
-    LaunchedEffect(entering, markTarget.curtainUp, loginPlaySet) {
-        if (entering && markTarget.curtainUp && loginPlaySet == null) { delay(1600); entering = false }
+    LaunchedEffect(entering, markTarget.curtainUp, opening) {
+        if (entering && markTarget.curtainUp && !opening) { delay(1600); entering = false }
     }
     // The tab bar's +: a short choice first, then the sheet or screen that does it.
     var addingSite by rememberSaveable { mutableStateOf(false) }
@@ -278,29 +282,39 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     }
     val view = LocalView.current
     val overMedia = remember { androidx.compose.runtime.mutableStateOf(false) }
-    val darkHeroTop = state.screen == Screen.Dashboard && overMedia.value
+    val welcome = state.screen == Screen.Login   // terracotta in both appearances
+    val terracotta = opening && !uncovering      // the same ground stays up while the garden is made ready
+    val darkHeroTop = welcome || state.screen == Screen.Dashboard && overMedia.value
     SideEffect {
         (view.context as? android.app.Activity)?.window?.let { window ->
             WindowCompat.getInsetsController(window, view).apply {
-                isAppearanceLightStatusBars = !visualDark && !darkHeroTop
-                isAppearanceLightNavigationBars = !visualDark
+                isAppearanceLightStatusBars = !visualDark && !darkHeroTop && !terracotta
+                isAppearanceLightNavigationBars = !visualDark && !(welcome && state.auth == AuthStep.Welcome) && !terracotta
             }
             window.decorView.setBackgroundColor((if (visualDark) DarkPalette.canvas else LightPalette.canvas).toArgb())
         }
     }
     // Google appears only when this build carries a client ID; otherwise the button could only fail.
     val google = if (BuildConfig.GOOGLE_WEB_CLIENT_ID.isBlank()) null else ({ model.googleLogin(context) })
-    AgroTheme(dark) {
+    // The pot last looked at lends its colour to every other screen. Read only when the shell enters or leaves the pots,
+    // so swiping between pots does not repaint the whole app.
+    val potPage = remember { arrayOf(Ground.Terakota) }
+    val keepPage = remember { { ground: Ground -> potPage[0] = ground } }
+    val withPots = state.screen == Screen.Products || state.screen == Screen.Dashboard
+    val page = remember(withPots) { if (withPots) potPage[0] else potPage[0].reading }
+    AgroTheme(dark, page) {
         val shellHaze = remember { HazeState() }
         val shellBackdrop = rememberShellBackdrop(palette.canvas)
+        val practice = remember { PracticePanel() }
         val screenState = key(state.email, state.demo) { rememberSaveableStateHolder() }
         // Where the current screen came from, kept outside state: it changes only when the screen does.
         val route = remember { arrayOf(state.screen, state.screen) }
+        val opened = remember { booleanArrayOf(false) }
         val detailOrigin = remember { mutableStateOf<Screen?>(null) }
         // A pot opened from Hari ini starts at its plant, where the card's plant lands; other trips keep the place in the list.
         LaunchedEffect(state.screen) { if (state.screen == Screen.Products) screenState.removeState(Screen.Dashboard.name) }
         val fadeDetail = remember { mutableStateOf(false) }
-        // Nagi flies between intra-app seats (e.g. Intro -> Hari ini); Login -> Hari ini uses LoginGardenCurtain (Opsi 3).
+        // Nagi flies between intra-app seats (e.g. Intro -> Hari ini); Login -> Hari ini uses GardenOpening.
         val flight = remember { NagiFlight(launching = false) }
         val plan = remember { arrayOfNulls<String>(2) }
         fun seatOf(screen: Screen): String? = when {
@@ -327,10 +341,13 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             plan[0] = null
             flight.fly(from, to, density)
         }
-        val showTabs = state.screen !in listOf(Screen.Recap, Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending) && state.deletionScheduled == null
+        val navigation = remember { SeekableTransitionState(state.screen) }
+        // Without animation the sign-in page stays until the garden is built; the bar must not appear on top of it meanwhile.
+        val leavingSignIn = reduced && navigation.currentState in listOf(Screen.Login, Screen.Mfa, Screen.DeletionPending)
+        val showTabs = !holding && !leavingSignIn && state.screen !in listOf(Screen.Dashboard, Screen.Recap, Screen.Login, Screen.Mfa, Screen.Intro, Screen.DeletionPending) && state.deletionScheduled == null
         val navInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val showNagi = showTabs && state.units.isNotEmpty() &&
-            state.screen in listOf(Screen.Products, Screen.History, Screen.Account, Screen.Dashboard, Screen.Garden)
+            state.screen in listOf(Screen.Products, Screen.History, Screen.Account, Screen.Garden)
         // At large text sizes a single line can sit directly behind Nagi's resting position.
         // Stop the scroll viewport above the bar (72 dp) and his silhouette, without moving the controls.
         val readingInset = if (showNagi && largeText()) navInset + 72.dp + 78.dp / NAGI_RATIO else 0.dp
@@ -357,6 +374,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             LocalIslandVisible provides false,
             LocalShellHaze provides shellHaze,
             LocalShellBackdrop provides shellBackdrop,
+            LocalPracticePanel provides practice,
             LocalStatusOverMedia provides overMedia,
             LocalReadingInset provides readingInset,
             LocalBottomClearance provides when {
@@ -373,16 +391,18 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             val streakAnchor = remember { mutableStateOf<androidx.compose.ui.layout.LayoutCoordinates?>(null) }
             val current = state.screen
             val parent = state.backScreen()
-            val navigation = remember { SeekableTransitionState(current) }
+            val lens = state.units.isNotEmpty() || state.garden?.plants.orEmpty().any { it.endedOn == null }
+            val lensBack = remember { mutableFloatStateOf(0f) }
             val screens = rememberTransition(navigation, label = "Layar Tane")
             val scope = rememberCoroutineScope()
             val progress = remember { Animatable(0f) }
             var leaving by remember { mutableStateOf<Screen?>(null) }
             var edge by remember { mutableFloatStateOf(1f) }
             var restoring by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-            LaunchedEffect(current) {
+            LaunchedEffect(current, holding) {
+                if (holding) return@LaunchedEffect
                 restoring?.cancel()
-                navigation.animateTo(current)
+                if (opening) navigation.snapTo(current) else navigation.animateTo(current)
                 leaving = null
                 progress.snapTo(0f)
             }
@@ -391,7 +411,8 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                 try {
                     restoring?.cancel()
                     events.collect { event ->
-                        if (parent != null && navigation.currentState == current) {
+                        if (lens && current == Screen.Dashboard && parent == Screen.Products) lensBack.floatValue = event.progress
+                        else if (parent != null && navigation.currentState == current) {
                             leaving = current
                             edge = if (event.swipeEdge == BackEventCompat.EDGE_LEFT) -1f else 1f
                             // Compose the real destination once, behind the card. Only the shared bounds seek in time.
@@ -405,6 +426,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     if (parent != null) UiSounds.play(context, UiSounds.Cue.Close)
                     model.back()
                 } catch (cancelled: CancellationException) {
+                    lensBack.floatValue = 0f
                     restoring = scope.launch {
                         if (zoom && !reduced) {
                             navigation.animateTo(current, Motion.screen())
@@ -436,7 +458,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                 }) {
                     // A watering note saved sends one ring across the screen from the button that saved it (the last tap),
                     // once per note: a note already answered keeps quiet after the screen rotates or the theme changes.
-                    val sweepTint = palette.tint
+                    val sweepTint = WaterLight
                     val note = state.pendingCare?.takeIf { it.kind == "watering" }?.at?.toEpochMilli()
                     var answered by rememberSaveable { mutableStateOf<Long?>(null) }
                     LaunchedEffect(note) {
@@ -448,8 +470,9 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                         UiSounds.play(context, UiSounds.Cue.Watered)
                         if (sweeps) pageRipple.sweep(origin, sweepTint)
                     }
+                    val words = animateFloatAsState(if (showTabs && !(lens && state.screen == Screen.Products)) 1f else 0f, tween(300, easing = Motion.Emphasized), label = "Tulisan meredup")
                     // Both sources: Haze for glass inside screens (nested in this box), the backdrop for glass above it.
-                    Box(Modifier.fillMaxSize().backdropSource(shellBackdrop).hazeSource(shellHaze).pageRipple(pageRipple).imePadding()
+                    Box(Modifier.fillMaxSize().backdropSource(shellBackdrop).hazeSource(shellHaze).dissolveUnderBar(palette.pageBottom, navInset + 84.dp) { words.value }.pageRipple(pageRipple).imePadding()
                         .nestedScroll(scrollWatch)) {
                         SharedTransitionLayout {
                             screens.AnimatedContent(transitionSpec = {
@@ -472,12 +495,15 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                                     depth(targetState) != depth(initialState) -> stack(depth(targetState) > depth(initialState))
                                     else -> calm(200)
                                 }
-                            }) { screen ->
-                                screenState.SaveableStateProvider(screen.name) {
+                            // Hari ini and Rincian are one place (PotScreen.kt): the glass opens, the screen is not replaced.
+                            }, contentKey = { if (lens && it == Screen.Dashboard) Screen.Products else it }) { screen ->
+                                screenState.SaveableStateProvider(if (lens && screen == Screen.Dashboard) Screen.Products.name else screen.name) {
                                     // Only a move from one tab to another brings the new tab's cards in one after another.
                                     val arrival = remember { if (screen == route[0] && route[1] != screen && route[1] in tabScreens && screen in tabScreens) Arrival() else null }
+                                    // Pages build themselves up when chosen in the menu and when the app opens, not on the way back from a page above.
+                                    val visit = remember { Visit(plays = arrival != null || !opened[0]).also { if (screen in tabScreens) opened[0] = true } }
                                     CompositionLocalProvider(LocalSharedScope provides this@SharedTransitionLayout, LocalNavScope provides this@AnimatedContent,
-                                        LocalArrival provides arrival) {
+                                        LocalArrival provides arrival, LocalVisit provides visit, LocalLensBack provides lensBack, LocalPageHolder provides keepPage) {
                                         Box(Modifier.fillMaxSize().graphicsLayer {
                                             val f = if (leaving == screen) progress.value else 0f
                                             if (reduced) alpha = 1f - .3f * f
@@ -490,14 +516,15 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                                             }
                                         }) {
                                             when (screen) {
-                                                Screen.Login -> AuthFlow(state, model, google)
-                                                Screen.Mfa -> MfaPage(state, model)
+                                                Screen.Login -> AuthFlow(if (signedOutNow) state else signedOutState[0], model, google)
+                                                Screen.Mfa -> MfaPage(if (signedOutNow) state else signedOutState[0], model)
                                                 Screen.Intro -> Introduction(state, model)
                                                 Screen.Gallery -> ComponentGallery(model::back)
-                                                Screen.Products -> PlantsHome(state, model, streakAnchor)
-                                                Screen.Dashboard -> PlantDetail(state, model,
-                                                    fromHome = detailOrigin.value == Screen.Products && !state.dashboardFromGarden,
-                                                    onFadeBack = { fadeDetail.value = true; model.back() })
+                                                Screen.Products, Screen.Dashboard -> if (lens) PotScreen(state, model, open = state.screen == Screen.Dashboard)
+                                                    else if (screen == Screen.Products) PlantsHome(state, model, streakAnchor)
+                                                    else PlantDetail(state, model,
+                                                        fromHome = detailOrigin.value == Screen.Products && !state.dashboardFromGarden,
+                                                        onFadeBack = { fadeDetail.value = true; model.back() })
                                                 Screen.Garden -> GardenPlantScreen(state, model)
                                                 Screen.History -> ActivityScreen(state, model)
                                                 Screen.Recap -> RecapStory(state, model::back)
@@ -525,14 +552,9 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                             }
                         }
                     }
-                    // Scroll edge effect (HIG Liquid Glass): content fades under the floating tab bar instead of running into it.
                     // After Welcome the bar fades in as the first tab screen arrives (150 ms late, 300 ms), never a frame before it.
                     val tabsIn = if (reduced) EnterTransition.None else fadeIn(tween(300, 150, Motion.Emphasized))
                     val tabsOut = if (reduced) ExitTransition.None else fadeOut(tween(150))
-                    AnimatedVisibility(showTabs, Modifier.align(Alignment.BottomCenter), enter = tabsIn, exit = tabsOut) {
-                        Box(Modifier.fillMaxWidth().height(navInset + 96.dp).background(
-                            androidx.compose.ui.graphics.Brush.verticalGradient(listOf(androidx.compose.ui.graphics.Color.Transparent, palette.canvas.copy(alpha = .94f)))))
-                    }
                     // Between the scrim and the bar in drawing order: not washed by the scrim, and on his perch his feet
                     // are behind the bar's glass.
                     FloatingNagi(model, state, mascotSubject.value, { scrolled.floatValue }, showNagi)
@@ -559,26 +581,23 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                     var promptDismissed by rememberSaveable { mutableStateOf(false) }
                     val askLivePermission = liveActive && !state.demo && state.email.isNotBlank() &&
                         !promptDismissed && !Appearance.islandPromptAnswered && !LiveIslandNotifications.hasPermission(context)
-                    if (askLivePermission) {
+                    if (askLivePermission && !opening) {
                         LiveIslandPermissionPrompt { promptDismissed = true }
                     }
                     if (addingSite) AddSiteSheet(state, model) { addingSite = false }
+                    PracticeOverlay(practice, shellBackdrop)
                     NagiFlier(flight)
                     model.celebration?.let { badge ->
                         StreakCelebration(badge, streakAnchor.value.takeIf { current == Screen.Products }, model::finishCelebration)
                     }
-                    // Signature move 2 (Opsi 3): Login -> Dashboard morning-fog curtain with 8-set randomized mascot play & telemetry bars.
-                    loginPlaySet?.let { set ->
-                        LoginGardenCurtain(set, state) { loginPlaySet = null }
-                    }
-                    // Signature move 1 (Opsi 1): App Launch botanical loading curtain with seamless system splash handoff.
+                    if (opening) GardenOpening(waiting = { model.state.busy }, onCovered = { covered = true }, onLeaving = { uncovering = true }) { wasSignedOut = false; covered = false; uncovering = false }
                     if (launchPending || handoff != null) {
                         AppLaunchLoading(
                             handoff = handoff,
                             target = markTarget,
                             flight = flight,
-                            splashDark = splashWasDark,
                             isRestoring = { model.restoringSession },
+                            toWelcome = { model.state.screen == Screen.Login && model.state.auth == AuthStep.Welcome },
                         ) {
                             launchPending = false
                             onHandoffDone()

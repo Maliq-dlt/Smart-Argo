@@ -147,8 +147,8 @@ internal object LiveIslandNotifications {
      * Uses `enableFloat = true` + `timeout` so HyperOS pops the native capsule on events (outside & inside app)
      * and clears it automatically without cluttering the status bar when idle.
      */
-    internal fun buildHyperOsFocusParam(news: IslandNews, extraCount: Int = 0, timeoutMs: Long = BACKGROUND_TIMEOUT_MS): String {
-        val summary = buildSummaryLine(news, extraCount)
+    internal fun buildHyperOsFocusParam(news: IslandNews, timeoutMs: Long = BACKGROUND_TIMEOUT_MS): String {
+        val summary = buildSummaryLine(news)
         val chip = shortChipText(news)
         val left = JSONObject()
             .put("type", 1)
@@ -186,14 +186,14 @@ internal object LiveIslandNotifications {
         return JSONObject().put("param_v2", paramV2).toString()
     }
 
-    private fun buildSummaryLine(news: IslandNews, extraCount: Int): String {
+    /** One short line that fits. How many other pots have news is said when the notification is opened out. */
+    private fun buildSummaryLine(news: IslandNews): String {
         val reading = news.value.takeIf { it.isNotBlank() && it != "–" && it != "—" }
-        val base = if (reading != null) "${news.headline} · $reading" else news.headline
-        return if (extraCount > 0) "$base (+$extraCount lainnya)" else base
+        return if (reading != null) "${news.headline} · $reading" else news.headline
     }
 
     private fun plantBitmap(context: Context, news: IslandNews): Bitmap? = runCatching {
-        val resId = renderFor(news.speciesId, news.day)?.res ?: R.mipmap.ic_agro
+        val resId = PotArt.of(news.speciesId).closed
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeResource(context.resources, resId, opts)
         val maxSide = maxOf(opts.outWidth, opts.outHeight)
@@ -208,7 +208,7 @@ internal object LiveIslandNotifications {
         hyperOs: Boolean = isHyperOs(),
         timeoutMs: Long = BACKGROUND_TIMEOUT_MS,
     ): Notification {
-        val summary = buildSummaryLine(news, extraCount)
+        val summary = buildSummaryLine(news)
         val detail = if (extraCount > 0) "${news.spoken}. Ada $extraCount kabar pot lain." else news.spoken
         val open = PendingIntent.getActivity(
             context,
@@ -240,7 +240,7 @@ internal object LiveIslandNotifications {
         }
         // Lock screen privacy: only "Tane · Kabar pot" until unlocked.
         val locked = NotificationCompat.Builder(context, CHANNEL)
-            .setSmallIcon(R.drawable.ic_agro_mono)
+            .setSmallIcon(R.drawable.ic_agro_note)
             .setContentTitle("Tane")
             .setContentText("Kabar pot")
             .build()
@@ -265,7 +265,7 @@ internal object LiveIslandNotifications {
             } ?: Notification.BigTextStyle().bigText(detail)
 
             Notification.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_agro_mono)
+                .setSmallIcon(R.drawable.ic_agro_note)
                 .apply { if (art != null) setLargeIcon(art) }
                 .setColor(accent)
                 .setContentTitle(news.unit.name)
@@ -290,7 +290,7 @@ internal object LiveIslandNotifications {
                 .apply { extras.putBoolean(EXTRA_REQUEST_PROMOTED_ONGOING, true) }
         } else {
             NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_agro_mono)
+                .setSmallIcon(R.drawable.ic_agro_note)
                 .apply { if (art != null) setLargeIcon(art) }
                 .setColor(accent)
                 .setContentTitle(news.unit.name)
@@ -311,7 +311,7 @@ internal object LiveIslandNotifications {
                 .build()
         }
         if (hyperOs) {
-            notification.extras.putString(EXTRA_MIUI_FOCUS_PARAM, buildHyperOsFocusParam(news, extraCount, timeoutMs))
+            notification.extras.putString(EXTRA_MIUI_FOCUS_PARAM, buildHyperOsFocusParam(news, timeoutMs))
         }
         return notification
     }

@@ -34,7 +34,7 @@ internal fun batteryText(days: Double?) = if (days == null) "Belum cukup data"
     val p = palette
     val still = LocalReducedMotion.current
     val color = when (batteryBand(days)) {
-        BatteryBand.High -> p.leaf
+        BatteryBand.High -> p.ink
         BatteryBand.Medium -> p.sun
         BatteryBand.Low -> p.warn
         null -> p.separator

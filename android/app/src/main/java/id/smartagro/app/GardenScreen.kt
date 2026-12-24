@@ -133,13 +133,12 @@ internal fun GardenPlantScreen(state: AppState, model: AgroViewModel) {
                         { model.setSlotSharing(slot.id, it) },
                         subtitle = "Membagikan siklus selesai secara anonim di zona Anda.",
                         glyph = PhosphorPaths.ShareNetwork,
-                        glyphColor = p.tint,
                         enabled = !state.busy,
                     )
                 }
-                Cell("Pengetahuan komunitas", subtitle = "Ringkasan pola dari pemilik di zona iklim sama", glyph = PhosphorPaths.UsersThree, glyphColor = p.secondary, onClick = { showCommunity = true })
+                Cell("Pengetahuan komunitas", subtitle = "Ringkasan pola dari pemilik di zona iklim sama", glyph = PhosphorPaths.UsersThree, onClick = { showCommunity = true })
                 if (!state.demo) {
-                    Cell("Ganti atau tutup siklus", subtitle = "Catat hasil panen lalu mulai spesies baru", glyph = PhosphorPaths.ArrowsLeftRight, glyphColor = p.tint, onClick = { switching = true })
+                    Cell("Ganti atau tutup siklus", subtitle = "Catat hasil panen lalu mulai spesies baru", glyph = PhosphorPaths.ArrowsLeftRight, onClick = { switching = true })
                 }
             }
         }

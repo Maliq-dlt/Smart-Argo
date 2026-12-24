@@ -53,15 +53,15 @@ class AuthFlowTest {
         compose.onNodeWithText("Tane").assertIsDisplayed()
     }
 
-    @Test fun ritsuWatersTheWelcomeSproutOnRequest() {
-        // The garden is decoration; Ritsu's watering is the one thing in it a screen reader can ask for.
-        val ritsu = compose.onNode(hasContentDescription("Ritsu") and hasClickAction())
-        ritsu.assert(SemanticsMatcher("diberi label menyiram") {
-            it.config.getOrElseNullable(SemanticsActions.OnClick) { null }?.label == "Minta Ritsu menyiram tunas"
-        })
-        ritsu.performClick()
-        compose.mainClock.advanceTimeBy(4_000)
-        compose.onNodeWithText("Masuk dengan email").performScrollTo().assertIsDisplayed()
+    /** The scene covers any page whole, and the sprout stands clear of the title and of the ways in. */
+    @Test fun theSproutFitsEveryPage() {
+        for ((w, h) in listOf(412f to 915f, 360f to 640f, 360f to 800f, 800f to 1280f, 915f to 412f)) {
+            val scene = sceneRect(w, h)
+            assertTrue("$w x $h", scene.left <= .01f && scene.top <= .01f && scene.right >= w - .01f && scene.bottom >= h - .01f)
+            assertEquals(720f / 1600f, scene.width / scene.height, 1e-3f)
+        }
+        val sprout = sproutRect(360f, 800f)
+        assertTrue("$sprout", sprout.left >= 24f && sprout.right <= 336f && sprout.top > 180f && sprout.bottom < 560f)
     }
 
     @Test fun aFailedSignInKeepsTheSheetAndWorriesTheMascot() {
@@ -163,33 +163,30 @@ class AuthFlowTest {
     // Robolectric keeps a separate SharedPreferences map on the Activity's Application wrapper; use the one the ViewModel reads.
     private val prefs get() = model.getApplication<android.app.Application>().getSharedPreferences("smart-agro", 0)
 
-    @Test fun aNewAccountMeetsNagiAndRitsuThenLandsOnToday() {
+    @Test fun aNewAccountNamesItsGardenTriesThePotThenLandsOnToday() {
         prefs.edit().putString("intro-for", "grower@example.test").apply()
         state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "Petani Cabai", catalogLoaded = true))
-        compose.onNodeWithText("Halo, aku Nagi!").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Langkah 1 dari 5").assertExists()
+        compose.onNodeWithText("Kebun ini milik siapa?").assertExists()
         // No tab bar and no "back" on the first step: the introduction is its own page.
         compose.onNodeWithText("Kembali").assertDoesNotExist()
         compose.onNodeWithText("Aktivitas").assertDoesNotExist()
-        button("Lanjut").performScrollTo().performClick()
-        compose.onNodeWithText("Aku Ritsu.").assertIsDisplayed()
-        button("Lanjut").performScrollTo().performClick()
-        compose.onNodeWithText("Aku panggil siapa?").assertIsDisplayed()
         // The name comes from the account (Google's or the one typed on Daftar) and cannot be left empty.
         compose.onNodeWithText("Nama").assert(hasText("Petani Cabai"))
         compose.onNodeWithText("Nama").performTextReplacement("  ")
         button("Lanjut").assertIsNotEnabled()
         compose.onNodeWithText("Nama").performTextReplacement("Petani Cabai")
+        button("Lanjut").performScrollTo().performClick()
         button("Kembali").performClick()
-        compose.onNodeWithText("Aku Ritsu.").assertIsDisplayed()
+        compose.onNodeWithText("Kebun ini milik siapa?").assertExists()
         button("Lanjut").performScrollTo().performClick()
-        button("Lanjut").performScrollTo().performClick()
-        compose.onNodeWithText("Kalau tanah mulai kering, aku kabari.").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(4_000)   // Ritsu waters the sprout
-        button("Lanjut").performScrollTo().performClick()
-        compose.onNodeWithText("Siap, Petani!").assertIsDisplayed()
-        compose.onNodeWithText("Lewati").assertDoesNotExist()
-        button("Ke Hari ini").performScrollTo().performClick()
+        compose.mainClock.advanceTimeBy(5_000)   // the water rises by itself once
+        compose.onNodeWithText("Lembapnya pas.").assertExists()
+        val water = compose.onNodeWithContentDescription("Air di dalam pot")
+        water.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.1f) }
+        compose.onNodeWithText("Tanahnya kering.").assertExists()
+        water.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.SetProgress) { it(.9f) }
+        compose.onNodeWithText("Terlalu basah.").assertExists()
+        button("Siap, Petani").performClick()
         compose.runOnIdle { assertEquals(Screen.Products, model.state.screen) }
         assertNull("finished once, never again", prefs.getString("intro-for", null))
     }
@@ -200,26 +197,6 @@ class AuthFlowTest {
         button("Lewati").performClick()
         compose.runOnIdle { assertEquals(Screen.Products, model.state.screen) }
         assertNull(prefs.getString("intro-for", null))
-    }
-
-    @Test fun aSwipeOnTheStageMovesBetweenStepsButNotPastAnEmptyName() {
-        prefs.edit().putString("intro-for", "grower@example.test").apply()
-        state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "", catalogLoaded = true))
-        val stage = compose.onNodeWithTag("intro-stage")
-        fun at(step: Int) = compose.onNodeWithContentDescription("Langkah $step dari 5").assertExists()
-        stage.performTouchInput { swipeLeft() }
-        at(2)
-        stage.performTouchInput { swipeRight() }
-        at(1)
-        stage.performTouchInput { swipeLeft() }
-        stage.performTouchInput { swipeLeft() }
-        at(3)
-        // No name yet: the stage only gives a little, then the camera slides back.
-        stage.performTouchInput { swipeLeft() }
-        at(3)
-        compose.onNodeWithText("Nama").performTextReplacement("Petani")
-        stage.performTouchInput { swipeLeft() }
-        at(4)
     }
 
     /** Review renders of the steps the emulator cannot reach without sending real email (debug talks to production). */
@@ -248,26 +225,12 @@ class AuthFlowTest {
         state(AppState(screen = Screen.Intro, email = "grower@example.test", displayName = "Petani", catalogLoaded = true))
         compose.mainClock.advanceTimeBy(2_000)
         shot("$tag-6-perkenalan")
-        // 12a: the camera halfway to Ritsu, Ritsu reading the pot, the name sign, watering, ready.
-        compose.mainClock.autoAdvance = false
         button("Lanjut").performScrollTo().performClick()
-        compose.mainClock.advanceTimeBy(420)
-        shot("$tag-7a-kamera-tengah")
-        compose.mainClock.advanceTimeBy(1_700)
-        shot("$tag-7b-ritsu-membaca")
-        compose.mainClock.autoAdvance = true
-        button("Lanjut").performScrollTo().performClick()
-        compose.mainClock.advanceTimeBy(1_600)
-        shot("$tag-8-papan-nama")
-        button("Lanjut").performScrollTo().performClick()
-        compose.mainClock.advanceTimeBy(2_400)
-        shot("$tag-9-siram")
-        button("Lanjut").performScrollTo().performClick()
-        compose.mainClock.advanceTimeBy(1_600)
-        shot("$tag-10-siap")
+        compose.mainClock.advanceTimeBy(5_000)
+        shot("$tag-7-geser-air")
         // 12b: a new account has no pots yet, so "Ke Hari ini" flies Nagi into Hari ini's brand mark, which he becomes.
         compose.mainClock.autoAdvance = false
-        button("Ke Hari ini").performScrollTo().performClick()
+        button("Siap, Petani").performClick()
         compose.mainClock.advanceTimeBy(380)
         shot("$tag-11a-ke-logo")
         compose.mainClock.advanceTimeBy(1_400)
@@ -282,17 +245,17 @@ class AuthFlowTest {
         listOf(160L, 300L, 300L, 1_200L).forEachIndexed { i, ms -> compose.mainClock.advanceTimeBy(ms); shot("$tag-12${'a' + i}-ke-tenggeran") }
         compose.mainClock.autoAdvance = true
     }
-    // 12b: a start without the system's splash (as here) hands the stand-in leaf over after 1.5 s; it glides onto Nagi's
-    // caping on Welcome and becomes him, then Welcome's blocks come in.
+    // A start without the system's splash (as here): the porcelain sprout is already there, grows into its place on Welcome,
+    // and the words and buttons follow.
     private fun coldStart(tag: String) {
         compose.mainClock.autoAdvance = false
         listOf(1_400L, 300L, 200L, 200L, 300L, 1_000L).forEachIndexed { i, ms -> compose.mainClock.advanceTimeBy(ms); shot("$tag-buka-${'a' + i}") }
-        compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("Coba tanpa akun").performScrollTo().assertIsDisplayed()
+        // The clock stays by hand: the sun on Welcome never comes to rest once it has started.
+        compose.onNodeWithText("Coba tanpa akun").assertIsDisplayed()
     }
-    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun coldStartLandsOnNagi() = coldStart("terang")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun coldStartGrowsIntoWelcome() = coldStart("terang")
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-mdpi")
-    @Test fun coldStartLandsOnNagiDark() = coldStart("gelap")
+    @Test fun coldStartGrowsIntoWelcomeDark() = coldStart("gelap")
 
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Test fun codePagesRenderLight() = codePages("terang")
     @GraphicsMode(GraphicsMode.Mode.NATIVE) @Config(sdk = [34], qualifiers = "w390dp-h844dp-night-mdpi")

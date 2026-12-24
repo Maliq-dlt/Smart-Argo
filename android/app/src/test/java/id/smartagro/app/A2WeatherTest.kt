@@ -6,6 +6,19 @@ import org.junit.Test
 
 class A2WeatherTest {
     private fun snapshot() = JSONObject("""{"at":"2026-11-16T14:15","condition":"cerah","tempC":34,"humidity":65,"cloud":12,"windMs":2.5,"rainMm":0,"forecast":[{"inHours":2,"condition":"hujan","rainMm":3,"tempC":28}]}""")
+    @Test fun aDryPotInTheOpenMayWaitForRain() {
+        val dry = PotCare(Attention.NeedsWater, false, margin = -3.0)
+        val sky = parseWeatherSnapshot(snapshot())
+        val rain = sky.copy(forecast = listOf(ForecastHour(3, "hujan", 4.0, 24.0)))
+        assertEquals(3, rainIn(rain, "outdoor"))
+        assertNull(rainIn(rain, "indoor"))
+        assertNull(rainIn(sky.copy(forecast = listOf(ForecastHour(3, "hujan", .5, 24.0))), "rooftop"))
+        assertEquals("Tanah mulai kering, tetapi hujan diperkirakan 3 jam lagi. Boleh ditunggu.", rainAdvice(3, dry))
+        assertNull(rainAdvice(3, dry.copy(margin = -12.0)))
+        assertNull(rainAdvice(3, dry.copy(check = "Cek aliran air dulu")))
+        assertNull(rainAdvice(3, PotCare(Attention.Fine, false)))
+        assertNull(rainAdvice(null, dry))
+    }
     @Test fun serverSnapshotPreservesLocalTimeAndMetersPerSecond() {
         val weather=parseWeatherSnapshot(snapshot())
         assertEquals("2026-11-16T14:15",weather.at)

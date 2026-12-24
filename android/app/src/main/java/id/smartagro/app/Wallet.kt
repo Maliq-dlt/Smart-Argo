@@ -1,59 +1,84 @@
 package id.smartagro.app
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.layout.onVisibilityChanged
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onVisibilityChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * The program's unit, named once (section 14): the server still calls it points; people see "Sinar", the light the panel
@@ -64,6 +89,8 @@ internal object Sinar { const val NAME = "Sinar"; const val SYMBOL = "SINAR" }
 
 private val ID = Locale.forLanguageTag("id-ID")
 private val DATE = DateTimeFormatter.ofPattern("d MMM yyyy", ID)
+private val SHORT_DATE = DateTimeFormatter.ofPattern("d MMM", ID)
+private val MONTH = DateTimeFormatter.ofPattern("MMMM", ID)
 private val HOUR = DateTimeFormatter.ofPattern("HH.mm", ID)
 internal fun grouped(value: Long) = String.format(ID, "%,d", value)
 internal fun wh(value: Double) = if (value >= 1000) String.format(ID, "%.1f kWh", value / 1000) else "${value.roundToInt()} Wh"
@@ -131,6 +158,12 @@ internal fun balanceHistory(now: Long, ledger: List<LedgerEntry>, today: LocalDa
     }.asReversed()
 }
 
+internal fun earnedByDay(ledger: List<LedgerEntry>, days: List<LocalDate>, zone: ZoneId): List<Long> {
+    val credits = ledger.filter { it.points > 0 }.groupingBy { it.at.atZone(zone).toLocalDate() }
+        .fold(0L) { total, entry -> total + entry.points }
+    return days.map { credits[it] ?: 0L }
+}
+
 /** The practice wallet's month: the example week's credits, earlier days on a fixed pattern, and one exchange. */
 internal fun sampleLedger(today: LocalDate): List<LedgerEntry> {
     val week = sampleWallet(today).second.days.map { it.creditedPoints }
@@ -151,18 +184,18 @@ private const val TRAVEL_MS = 650
 private const val STAGGER_MS = 90
 private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
 
-/**
- * The top of the wallet, laid out like a crypto wallet: the token, the balance large with its change over the chosen
- * range, the balance line (7 or 30 days, a finger reads any day), what is held, today's panel and the way to the next
- * Sinar, then the round buttons into the sections. New Sinar arrive as points of light that flow from today's panel into
- * the balance, which rolls up as they land.
- */
+// Match ChartPanel's outer inset and inner padding without drawing a card.
+private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable internal fun WalletHero(balance: RewardBalance?, summary: EnergySummary?, sample: Boolean,
                                     ledger: List<LedgerEntry> = emptyList(), section: Int? = null, onSection: ((Int) -> Unit)? = null) {
     val p = palette
     val still = LocalReducedMotion.current
     val context = LocalContext.current
-    val big = T.figure.copy(fontSize = capped(48), lineHeight = capped(54), fontWeight = FontWeight.SemiBold)
+    val big = T.figure.copy(fontSize = capped(64), lineHeight = capped(70), fontWeight = FontWeight.SemiBold)
+    val footnote = T.footnote.copy(fontFeatureSettings = "tnum")
+    val subhead = T.subhead.copy(fontFeatureSettings = "tnum")
     val target = balance?.available
     val today = summary?.days?.lastOrNull()
     // Where the balance starts this visit: practice shows today's credit arriving; an account, what came since last seen.
@@ -170,11 +203,11 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
         target?.let { if (still) it else if (sample) it - (today?.creditedPoints ?: 0) else WalletMemory.seen ?: it }
     }
     val shown = remember { mutableStateOf<Long?>(null) }
-    val flow = remember { Animatable(1f) }
+    val flow = remember(still) { Animatable(1f) }
     val wave = remember(still) { Animatable(1f) }
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
-    val tilt = rememberTilt(visible, rest = -.18f)
+    val tilt = rememberTilt(visible, rest = -.18f, damped = true)
     val titleWidth = remember { mutableIntStateOf(0) }
     val balanceSize = remember { mutableStateOf(IntSize.Zero) }
     var drops by remember { mutableIntStateOf(0) }
@@ -192,40 +225,50 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
             UiSounds.play(context, UiSounds.Cue.Shine)
             scope.launch {
                 wave.snapTo(0f)
-                wave.animateTo(1f, tween(700, easing = Motion.Emphasized))
+                wave.animateTo(1f, Motion.fade(700))
             }
         }
         flow.animateTo(1f, tween(FLOW_MS, easing = LinearEasing))
     }
-    val display = shown.value ?: start
+    val display = if (still) target else shown.value ?: start
     val anchors = remember { arrayOfNulls<LayoutCoordinates>(3) } // hero, where the light starts, where it lands
 
     var range by rememberSaveable { mutableIntStateOf(0) }
     val zone = ZoneId.systemDefault()
     val days = if (range == 0) 7 else 30
-    val series = remember(target, ledger, days, sample) {
+    val series = remember(target, ledger, days, sample, zone) {
         target?.let { balanceHistory(it, ledger, if (sample) LocalDate.now(ZoneOffset.UTC) else LocalDate.now(zone), days, zone) }
     }
 
     Box(Modifier.fillMaxWidth().onGloballyPositioned { anchors[0] = it }) {
-        Panel(Modifier.padding(vertical = 6.dp)) {
-            Row(Modifier.fillMaxWidth().onVisibilityChanged(minFractionVisible = 0f) { visible = it }
+        Column(Modifier.fillMaxWidth().padding(horizontal = p.walletInset, vertical = 8.dp)) {
+            Row(Modifier.fillMaxWidth().clipToBounds().onVisibilityChanged(minFractionVisible = 0f) { visible = it }
                 .sinarLight(titleWidth, balanceSize, tilt) { wave.value }, verticalAlignment = Alignment.CenterVertically) {
-                SinarCoin(tilt, Modifier.zoom("sinar-coin").onGloballyPositioned { if (today == null) anchors[1] = it })
-                Column(Modifier.weight(1f).wrapContentWidth(Alignment.Start).onSizeChanged { titleWidth.intValue = it.width }
-                    .padding(start = 10.dp)) {
-                    Text(Sinar.NAME, style = T.headline, color = p.ink)
-                    Text("${Sinar.SYMBOL} · dari panel surya", style = T.footnote, color = p.secondary)
+                Column(Modifier.weight(1f).padding(end = 8.dp).wrapContentWidth(Alignment.Start)
+                    .onSizeChanged { titleWidth.intValue = it.width }) {
+                    if (display == null) Text("—", style = big, color = p.ink)
+                    else RollingText(grouped(display), big, p.ink, Modifier.onGloballyPositioned {
+                        anchors[2] = it
+                        balanceSize.value = it.size
+                    }.clearAndSetSemantics {
+                        contentDescription = "${grouped(target ?: display)} ${Sinar.NAME} tersedia${if (sample) ", contoh" else ""}"
+                    }.layout { measurable, constraints ->
+                        // Measure all rolling digits before fitting unusually long balances.
+                        val digits = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
+                        val fit = minOf(1f, constraints.maxWidth.toFloat() / digits.width.coerceAtLeast(1))
+                        layout((digits.width * fit).roundToInt(), (digits.height * fit).roundToInt()) {
+                            digits.placeWithLayer(0, 0) {
+                                transformOrigin = TransformOrigin(0f, 0f)
+                                scaleX = fit
+                                scaleY = fit
+                            }
+                        }
+                    })
+                    Text(Sinar.NAME, style = T.body, color = p.ink)
+                    if (sample) Text("Contoh", style = T.caption, color = p.secondary)
                 }
-                if (sample) Text("Contoh", Modifier.clip(RoundedCornerShape(50)).background(p.soft).padding(horizontal = 10.dp, vertical = 4.dp),
-                    style = T.caption, color = p.onSoft)
-            }
-            Row(Modifier.padding(top = 14.dp).onSizeChanged { balanceSize.value = it }, verticalAlignment = Alignment.Bottom) {
-                if (display == null) Text("—", style = big, color = p.ink)
-                else RollingText(grouped(display), big, p.ink, Modifier.onGloballyPositioned { anchors[2] = it }.clearAndSetSemantics {
-                    contentDescription = "${grouped(target ?: display)} ${Sinar.NAME} tersedia${if (sample) ", contoh" else ""}"
-                })
-                Text(Sinar.NAME, Modifier.padding(start = 8.dp, bottom = 8.dp), style = T.title3, color = p.secondary)
+                SinarCoin(tilt, Modifier.size(if (largeText()) 80.dp else 104.dp).zoom("sinar-coin")
+                    .onGloballyPositioned { if (today == null) anchors[1] = it })
             }
             series?.let { s ->
                 val change = s.last().second - s.first().second
@@ -233,36 +276,51 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
                     change > 0 -> "+${grouped(change)} ${Sinar.NAME} dalam $days hari"
                     change < 0 -> "−${grouped(-change)} ${Sinar.NAME} dalam $days hari"
                     else -> "Tetap dalam $days hari"
-                }, style = T.subhead.copy(fontWeight = FontWeight.SemiBold), color = if (change > 0) p.tint else p.secondary)
+                }, Modifier.padding(top = 6.dp), style = subhead, color = p.secondary)
             }
             when {
                 balance == null -> Unit
                 !balance.active -> Text("Program belum aktif di akun ini.", style = T.footnote, color = p.secondary)
-                balance.reserved > 0 -> Text("${grouped(balance.reserved)} ditahan untuk penukaran", style = T.footnote, color = p.secondary)
+                balance.reserved > 0 -> Text("${grouped(balance.reserved)} ditahan untuk penukaran", style = footnote, color = p.secondary)
             }
             series?.let { s ->
-                BalanceChart(s)
-                Segmented(listOf("7 hari", "30 hari"), range, { range = it }, Modifier.padding(top = 10.dp))
+                CoinStacks(s, ledger, zone, summary?.policy)
+                val haptics = rememberHaptics()
+                val tab = animateFloatAsState(range.toFloat(), if (still) snap() else Motion.element(), label = "Rentang Sinar")
+                Row(Modifier.padding(top = 6.dp).fillMaxWidth().selectableGroup().drawBehind {
+                    val x = tab.value * size.width / 2
+                    drawLine(p.separator, Offset(0f, size.height), Offset(size.width, size.height))
+                    drawLine(p.tint, Offset(x, size.height), Offset(x + size.width / 2, size.height), 2.dp.toPx())
+                }) {
+                    listOf("7 hari", "30 hari").forEachIndexed { i, label ->
+                        Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(range == i, role = Role.RadioButton) {
+                            if (range != i) {
+                                haptics.tick()
+                                UiSounds.play(context, UiSounds.Cue.Press)
+                                range = i
+                            }
+                        }, contentAlignment = Alignment.Center) {
+                            Text(label, style = subhead, color = if (range == i) p.ink else p.secondary)
+                        }
+                    }
+                }
             }
             today?.let { d ->
                 Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(icon(PhosphorPaths.Sun), null, Modifier.size(18.dp).onGloballyPositioned { anchors[1] = it }, tint = p.sun)
                     Text(if (d.windows == 0L) "Panel belum terbaca hari ini" else "Panel hari ini ${wh(d.solarWh)} · +${grouped(d.creditedPoints)} ${Sinar.NAME}",
-                        Modifier.padding(start = 8.dp), style = T.subhead, color = p.ink)
+                        Modifier.padding(start = 8.dp), style = subhead, color = p.ink)
                 }
             }
             summary?.policy?.let { policy ->
-                val share = nextSinarShare(policy)
-                val fill = remember { Animatable(if (still) share else 0f) }
-                LaunchedEffect(share) { if (still) fill.snapTo(share) else fill.animateTo(share, tween(900, easing = Motion.Emphasized)) }
-                Box(Modifier.padding(top = 10.dp).fillMaxWidth().height(8.dp).clip(CircleShape).background(p.fill)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(fill.value).clip(CircleShape).background(p.sun))
-                }
                 Text("${wh(policy.effectiveWh - policy.remainderWh)} lagi menuju 1 ${Sinar.NAME} berikutnya",
-                    Modifier.padding(top = 6.dp), style = T.footnote, color = p.secondary)
+                    Modifier.padding(top = 6.dp), style = footnote, color = p.secondary)
             }
-            if (onSection != null) Row(Modifier.padding(top = 18.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                WalletAction.entries.forEach { a -> ActionButton(a, section == a.section) { onSection(a.section) } }
+            if (onSection != null) FlowRow(Modifier.padding(top = 18.dp).fillMaxWidth(),
+                maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.25f) 2 else 4) {
+                WalletAction.entries.forEach { a ->
+                    ActionButton(a, section == a.section, Modifier.weight(1f)) { onSection(a.section) }
+                }
             }
         }
         // The light: a few points, one after another, from today's panel along a soft arc into the balance's last digit.
@@ -287,120 +345,222 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
     }
 }
 
-/** One round wallet button: a filled circle when its section is open. */
-@Composable private fun ActionButton(action: WalletAction, selected: Boolean, onClick: () -> Unit) {
+@Composable private fun ActionButton(action: WalletAction, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = palette
     val still = LocalReducedMotion.current
     val haptics = rememberHaptics()
-    val back by animateColorAsState(if (selected) p.tint else p.soft, if (still) snap() else tween(220), label = "Tombol dompet")
-    val ink by animateColorAsState(if (selected) p.onTint else p.onSoft, if (still) snap() else tween(220), label = "Ikon dompet")
-    Column(Modifier.widthIn(min = 64.dp).clip(RoundedCornerShape(16.dp))
+    val outline = with(LocalDensity.current) { remember(density) { Stroke(2.dp.toPx()) } }
+    val highlight = animateFloatAsState(if (selected) 1f else 0f, if (still) snap() else Motion.element(), label = "Tombol dompet")
+    Column(modifier.clip(RoundedCornerShape(16.dp))
         .selectable(selected, role = Role.Tab) { if (!selected) haptics.tick(); onClick() }.padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(48.dp).clip(CircleShape).background(back), contentAlignment = Alignment.Center) {
-            Icon(icon(action.path), null, Modifier.size(22.dp), tint = ink)
+        Box(Modifier.size(48.dp).drawBehind {
+            drawCircle(p.fill)
+            drawCircle(p.tint, alpha = highlight.value, style = outline)
+        }, contentAlignment = Alignment.Center) {
+            Icon(icon(action.path), null, Modifier.size(22.dp), tint = p.ink)
         }
-        Text(action.label, Modifier.padding(top = 6.dp), style = T.caption, color = if (selected) p.ink else p.secondary, maxLines = 1)
+        Text(action.label, Modifier.padding(top = 6.dp), style = T.caption, textAlign = TextAlign.Center,
+            color = if (selected) p.ink else p.secondary)
     }
 }
 
-private const val SAMPLES = 48
-
-/** A series squeezed into [SAMPLES] points between 0 (its lowest) and 1 (its highest), so two ranges can morph. */
-internal fun resample(values: List<Long>): FloatArray {
-    val lo = values.min().toFloat(); val hi = values.max().toFloat()
-    return FloatArray(SAMPLES) { k ->
-        val x = k / (SAMPLES - 1f) * (values.size - 1)
-        val i = x.toInt().coerceIn(0, maxOf(0, values.size - 2))
-        val v = if (values.size == 1) values[0].toFloat() else values[i] + (values[i + 1] - values[i]) * (x - i)
-        if (hi == lo) .5f else (v - lo) / (hi - lo)
-    }
-}
-
-/**
- * The balance as a line with a soft fill. Changing the range morphs the old line into the new one (ease-in-out, 400 ms,
- * nothing passes its place); a finger on it reads that day.
- */
-@Composable private fun BalanceChart(series: List<Pair<LocalDate, Long>>) {
+@OptIn(androidx.compose.animation.ExperimentalAnimationApi::class)
+@Composable private fun CoinStacks(series: List<Pair<LocalDate, Long>>, ledger: List<LedgerEntry>, zone: ZoneId, policy: EnergyPolicy?) {
     val p = palette
     val still = LocalReducedMotion.current
-    val values = series.map { it.second }
-    val target = remember(values) { resample(values) }
-    var from by remember { mutableStateOf(target) }
-    var to by remember { mutableStateOf(target) }
-    val morph = remember { Animatable(1f) }
-    LaunchedEffect(target) {
-        if (target.contentEquals(to)) return@LaunchedEffect
-        val t = morph.value
-        val a = from; val b = to
-        from = FloatArray(SAMPLES) { a[it] + (b[it] - a[it]) * t }
-        to = target
-        if (still) morph.snapTo(1f) else { morph.snapTo(0f); morph.animateTo(1f, tween(400, easing = Travel)) }
+    val count = series.size
+    val earned = remember(series, ledger, zone) { earnedByDay(ledger, series.map { it.first }, zone) }
+    val descriptions = remember(series, ledger, zone) {
+        val spent = ledger.filter { it.points < 0 }.groupingBy { it.at.atZone(zone).toLocalDate() }
+            .fold(0L) { total, entry -> total - entry.points }
+        series.mapIndexed { i, (date, balance) ->
+            val activity = spent[date]?.let { "menukar ${grouped(it)}" } ?: "+${grouped(earned[i])}"
+            "${DAY.format(date).replaceFirstChar { it.uppercase() }} · $activity ${Sinar.NAME}, saldo ${grouped(balance)}"
+        }
     }
-    var selected by remember(series.size) { mutableIntStateOf(series.lastIndex) }
-    val day = series[selected.coerceIn(0, series.lastIndex)]
-    Text("${DAY.format(day.first).replaceFirstChar { it.uppercase() }} · ${grouped(day.second)} ${Sinar.NAME}",
-        Modifier.padding(top = 14.dp), style = T.footnote, color = p.secondary)
+    var selected by remember(count) { mutableIntStateOf(count - 1) }
+    var pressing by remember(count) { mutableStateOf(false) }
+    val caption = T.caption.copy(fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(Modifier.padding(top = 16.dp).fillMaxWidth()) {
+        // Reserve the tallest reading when a single line would clip at large font scales.
+        val lines = remember(measurer, descriptions, constraints.maxWidth) {
+            descriptions.maxOf { measurer.measure(it, caption, constraints = constraints).lineCount }
+        }
+        Text(descriptions[selected], style = caption, color = p.secondary, minLines = lines)
+    }
+
+    val visited = rememberSaveable { mutableStateOf(false) }
+    val arrival = remember { Animatable(if (visited.value || still) 1f else 0f) }
+    LaunchedEffect(count, still) {
+        val enter = !visited.value && !still
+        visited.value = true
+        if (enter) arrival.animateTo(1f, tween(900, easing = LinearEasing)) else arrival.snapTo(1f)
+    }
+    val share = animateFloatAsState(policy?.let(::nextSinarShare) ?: 0f, if (still) snap() else Motion.element(), label = "Koin berikutnya")
     val haptics = rememberHaptics()
-    fun pick(x: Float, width: Float) {
-        val next = (x / width * (series.size - 1)).roundToInt().coerceIn(0, series.lastIndex)
-        if (selected != next) { haptics.tick(); selected = next }
+    val spoken = remember(earned, series) {
+        "${Sinar.NAME} masuk $count hari terakhir: ${grouped(earned.sum())}. Saldo sekarang ${grouped(series.last().second)}."
     }
-    val line = p.sun
-    val path = remember { Path() }
-    val area = remember { Path() }
-    val wash = remember(line) { Brush.verticalGradient(listOf(line.copy(alpha = .22f), line.copy(alpha = 0f))) }
-    val edge = with(androidx.compose.ui.platform.LocalDensity.current) {
-        remember(density) { Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round) }
+    val plot = Modifier.fillMaxWidth().height(112.dp).clearAndSetSemantics { contentDescription = spoken }
+        .nagiScrub().pointerInput(count) {
+            fun pick(x: Float) {
+                val index = (x / size.width * count).toInt().coerceIn(0, count - 1)
+                if (!pressing || index != selected) haptics.tick()
+                selected = index
+                pressing = true
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                pick(down.position.x)
+                try {
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
+                        ?: return@awaitEachGesture
+                    pick(drag.position.x)
+                    horizontalDrag(drag.id) { change -> pick(change.position.x); change.consume() }
+                } finally {
+                    pressing = false
+                }
+            }
+        }
+    updateTransition(earned, label = "Rentang pemasukan").Crossfade(plot, if (still) snap() else Motion.fade(300),
+        contentKey = { it.size }) { shown ->
+        val counts = remember(shown, policy != null) {
+            shown.mapIndexed { i, n -> n.toFloat() + if (i == shown.lastIndex && policy != null) 1f else 0f }
+        }
+        val peak = counts.max().coerceAtLeast(1f)
+        Row(Modifier.fillMaxSize().drawBehind {
+            val floor = size.height - 10.dp.toPx()
+            drawLine(p.separator, Offset(0f, floor), Offset(size.width, floor))
+        }) {
+            counts.forEachIndexed { i, total ->
+                val opacity = animateFloatAsState(if (pressing && i != selected) .45f else 1f,
+                    if (still) snap() else Motion.element(), label = "Sorot hari")
+                val today = i == shown.lastIndex && policy != null
+                val small = shown.size == 30
+                val delay = .48f * i / shown.lastIndex
+                Spacer(Modifier.weight(1f).fillMaxHeight().graphicsLayer { alpha = opacity.value }.drawWithCache {
+                    val width = minOf(size.width * .78f, if (small) 14.dp.toPx() else 46.dp.toPx())
+                    val radius = width * .16f
+                    val floor = size.height - 10.dp.toPx()
+                    val room = floor - radius * 2 - 1.dp.toPx()
+                    val step = minOf(if (small) 9.dp.toPx() else 15.dp.toPx(), room / peak)
+                    // ponytail: merge subpixel layers, keeping the exact height and spoken amount.
+                    val layers = minOf(total, room).roundToInt()
+                    val spacing = step * total / layers.coerceAtLeast(1)
+                    val shade = if (p.dark) p.sun else lerp(p.sun, p.ink, .38f)
+                    val pale = lerp(p.sun, Color.White, .58f)
+                    val glint = lerp(p.sun, Color.White, .86f)
+                    val side = Brush.horizontalGradient(listOf(shade, pale, p.sun, shade), 0f, width)
+                    val bevel = Brush.verticalGradient(listOf(shade.copy(alpha = 0f), shade),
+                        spacing * .55f, spacing + radius)
+                    val top = Brush.linearGradient(listOf(pale, p.sun), Offset(0f, -radius), Offset(width, radius))
+                    val shadow = Brush.radialGradient(listOf(p.ink, p.ink.copy(alpha = 0f)), Offset.Zero, width * .64f)
+                    val edge = Stroke(.75.dp.toPx())
+                    val face = Size(width, radius * 2)
+                    val body = Path().apply {
+                        arcTo(Rect(0f, -radius, width, radius), 180f, 180f, true)
+                        arcTo(Rect(0f, spacing - radius, width, spacing + radius), 0f, 180f, false)
+                        close()
+                    }
+                    fun DrawScope.coin(alpha: Float) {
+                        drawPath(body, side, alpha = alpha)
+                        drawPath(body, bevel, alpha = alpha * .72f)
+                        drawOval(top, Offset(0f, -radius), face, alpha = alpha)
+                        if (!small) {
+                            drawOval(pale, Offset(0f, -radius), face, alpha = alpha, style = edge)
+                            drawOval(glint, Offset(width * .19f, -radius * .6f),
+                                Size(width * .22f, radius * .52f), alpha = alpha)
+                        }
+                    }
+                    val fall = 26.dp.toPx()
+                    onDrawBehind {
+                        translate(center.x, floor) {
+                            scale(1f, .23f, Offset.Zero) {
+                                drawCircle(shadow, width * .64f, Offset.Zero, alpha = if (layers == 0) .09f else .23f)
+                            }
+                        }
+                        val time = arrival.value
+                        for (k in 0 until layers) {
+                            val start = delay + .18f * k / (layers - 1).coerceAtLeast(1)
+                            val landed = Motion.EaseOut.transform(((time - start) / .34f).coerceIn(0f, 1f))
+                            if (landed <= 0f) break
+                            val y = floor - radius - (k + 1) * spacing
+                            translate(center.x - width / 2, y - (1f - landed) * minOf(fall, y - radius)) {
+                                if (today && k == layers - 1) {
+                                    clipRect(top = -radius, right = width * share.value) { coin(landed) }
+                                    drawPath(body, p.secondary, alpha = landed * .8f, style = edge)
+                                    if (!small) drawOval(p.secondary, Offset(0f, -radius), face, alpha = landed * .6f, style = edge)
+                                } else coin(landed)
+                            }
+                        }
+                    }
+                })
+            }
+        }
     }
-    Canvas(Modifier.padding(top = 8.dp).fillMaxWidth().height(110.dp)
-        .clearAndSetSemantics { contentDescription = "Saldo ${series.size} hari: dari ${grouped(values.first())} ke ${grouped(values.last())} ${Sinar.NAME}" }
-        .nagiScrub().pointerInput(series) { detectTapGestures { pick(it.x, size.width.toFloat()) } }
-        .pointerInput(series) { detectHorizontalDragGestures { change, _ -> pick(change.position.x, size.width.toFloat()) } }) {
-        val pad = 6.dp.toPx()
-        val m = morph.value
-        fun y(k: Int) = pad + (1f - (from[k] + (to[k] - from[k]) * m)) * (size.height - pad * 2)
-        fun x(k: Int) = pad + k / (SAMPLES - 1f) * (size.width - pad * 2)
-        path.apply { rewind(); moveTo(x(0), y(0)); for (k in 1 until SAMPLES) lineTo(x(k), y(k)) }
-        area.apply { rewind(); addPath(path); lineTo(x(SAMPLES - 1), size.height); lineTo(x(0), size.height); close() }
-        drawPath(area, wash)
-        drawPath(path, line, style = edge)
-        val share = if (series.size == 1) 1f else selected / (series.size - 1f)
-        val sx = pad + share * (size.width - pad * 2)
-        val k = (share * (SAMPLES - 1)).roundToInt().coerceIn(0, SAMPLES - 1)
-        drawLine(p.separator, Offset(sx, 0f), Offset(sx, size.height), 1.dp.toPx())
-        drawCircle(p.cell, 6.dp.toPx(), Offset(sx, y(k)))
-        drawCircle(line, 4.dp.toPx(), Offset(sx, y(k)))
+    Row(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+        Text(SHORT_DATE.format(series.first().first), Modifier.weight(1f), style = caption, color = p.secondary)
+        Text(SHORT_DATE.format(series[count / 2].first), Modifier.weight(1f), style = caption, color = p.secondary, textAlign = TextAlign.Center)
+        Text("Hari ini", Modifier.weight(1f), style = caption, color = p.secondary, textAlign = TextAlign.End)
     }
 }
 
-/** The ledger as a wallet's activity: days newest first, each entry with what it was, its time and its signed amount. */
+@Composable private fun WalletSection(title: String, modifier: Modifier, subtitle: String? = null, content: @Composable ColumnScope.() -> Unit) {
+    val p = palette
+    Column(modifier.fillMaxWidth().padding(horizontal = p.walletInset, vertical = 12.dp)) {
+        Spacer(Modifier.fillMaxWidth().height(1.dp).background(p.separator))
+        Text(title, Modifier.padding(top = 16.dp), style = T.headline, color = p.ink)
+        if (subtitle != null) Text(subtitle, style = T.subhead.copy(fontFeatureSettings = "tnum"), color = p.secondary)
+        content()
+    }
+}
+
 @Composable internal fun LedgerDays(entries: List<LedgerEntry>, modifier: Modifier = Modifier) {
     val p = palette
+    val still = LocalReducedMotion.current
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
-    val days = remember(entries) { entries.sortedByDescending { it.at }.groupBy { it.at.atZone(zone).toLocalDate() } }
-    ChartPanel("Riwayat ${Sinar.NAME}", modifier) {
-        if (days.isEmpty()) Text("Belum ada ${Sinar.NAME} masuk atau keluar.", Modifier.padding(top = 8.dp), style = T.subhead, color = p.secondary)
-        days.forEach { (day, list) ->
-            Text(when (day) { today -> "Hari ini"; today.minusDays(1) -> "Kemarin"; else -> DATE.format(day) },
-                Modifier.padding(top = 14.dp, bottom = 2.dp), style = T.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.secondary)
-            list.forEach { e ->
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val sorted = remember(entries) { entries.sortedByDescending { it.at } }
+    val months = remember(sorted, expanded, zone) {
+        (if (expanded) sorted else sorted.take(6)).groupBy { YearMonth.from(it.at.atZone(zone)) }
+    }
+    val dateStyle = T.caption.copy(fontFeatureSettings = "tnum")
+    val amountStyle = T.headline.copy(fontSize = capped(17, 1.5f), fontFeatureSettings = "tnum")
+    val measurer = rememberTextMeasurer()
+    val dateWidth = with(LocalDensity.current) { measurer.measure("Kemarin", dateStyle).size.width.toDp() + 12.dp }
+    WalletSection("Riwayat ${Sinar.NAME}", modifier.animateContentSize(if (still) snap() else Motion.screen())) {
+        if (entries.isEmpty()) Text("Belum ada ${Sinar.NAME} masuk atau keluar.", Modifier.padding(top = 8.dp), style = T.subhead, color = p.secondary)
+        months.forEach { (month, list) ->
+            val year = if (month.year == today.year) "" else " ${month.year}"
+            Text(MONTH.format(month) + year, Modifier.padding(top = 18.dp, bottom = 4.dp),
+                style = T.headline.copy(fontFeatureSettings = "tnum"), color = p.ink)
+            list.forEachIndexed { i, e ->
+                val at = e.at.atZone(zone)
+                val date = when (at.toLocalDate()) {
+                    today -> "Hari ini"
+                    today.minusDays(1) -> "Kemarin"
+                    else -> SHORT_DATE.format(at)
+                }
                 val gain = e.points > 0
                 val amount = grouped(kotlin.math.abs(e.points))
-                Row(Modifier.fillMaxWidth().heightIn(min = 56.dp).clearAndSetSemantics {
-                    contentDescription = "${if (gain) "Masuk" else "Keluar"} $amount ${Sinar.NAME}, ${e.note}, pukul ${HOUR.format(e.at.atZone(zone))}"
-                }, verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(38.dp).clip(CircleShape).background(if (gain) p.sun.copy(alpha = .16f) else p.fill), contentAlignment = Alignment.Center) {
-                        Icon(icon(if (gain) PhosphorPaths.Sun else PhosphorPaths.ArrowsLeftRight), null, Modifier.size(18.dp),
-                            tint = if (gain) p.sun else p.secondary)
-                    }
-                    Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                        Text(e.note, style = T.subhead, color = p.ink, maxLines = 2)
-                        Text(HOUR.format(e.at.atZone(zone)), style = T.footnote, color = p.secondary)
-                    }
-                    Text("${if (gain) "+" else "−"}$amount", style = T.headline.copy(fontFeatureSettings = "tnum"), color = if (gain) p.tint else p.ink)
+                if (i > 0) Spacer(Modifier.padding(start = dateWidth).fillMaxWidth().height(1.dp).background(p.separator))
+                Row(Modifier.fillMaxWidth().clearAndSetSemantics {
+                    contentDescription = "${if (gain) "Masuk" else "Keluar"} $amount ${Sinar.NAME}, ${e.note}, ${DATE.format(at)}, pukul ${HOUR.format(at)}"
+                }.heightIn(min = 48.dp).padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(date, Modifier.width(dateWidth), style = dateStyle, color = p.secondary)
+                    Text(e.note, Modifier.weight(1f).padding(end = 8.dp), style = T.subhead.copy(fontFeatureSettings = "tnum"), color = p.ink)
+                    Text("${if (gain) "+" else "−"}$amount", Modifier.widthIn(max = 96.dp), textAlign = TextAlign.End,
+                        style = amountStyle, color = p.ink)
                 }
+            }
+        }
+        if (!expanded && entries.size > 6) {
+            Box(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { expanded = true },
+                contentAlignment = Alignment.Center) {
+                Text("Lihat semua", style = T.body, color = p.ink)
             }
         }
     }
@@ -416,12 +576,12 @@ internal fun resample(values: List<Long>): FloatArray {
     if (days.isEmpty()) return
     val still = LocalReducedMotion.current
     var selected by remember(days) { mutableIntStateOf(days.lastIndex) }
-    val grow = remember(days) { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(days) { grow.animateTo(1f, tween(800, easing = Motion.Emphasized)) }
+    val grow = remember(days, still) { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(days, still) { if (!still) grow.animateTo(1f, settle(.8f)) }
     val top = days.maxOf { it.solarWh }.coerceAtLeast(1.0)
     val day = days[selected]
     val spoken = "Energi panel ${days.size} hari: ${wh(days.sumOf { it.solarWh })}, ${grouped(days.sumOf { it.creditedPoints })} ${Sinar.NAME}"
-    ChartPanel("Energi panel", modifier, subtitle = "${longDay(day.day).replaceFirstChar { it.uppercase() }} · " +
+    WalletSection("Energi panel", modifier, subtitle = "${longDay(day.day).replaceFirstChar { it.uppercase() }} · " +
         if (day.windows == 0L) "belum ada bacaan" else "${wh(day.solarWh)} · +${grouped(day.creditedPoints)} ${Sinar.NAME}") {
         val bar = p.sun
         val rest = p.sun.copy(alpha = .32f)
@@ -443,11 +603,11 @@ internal fun resample(values: List<Long>): FloatArray {
         }
         Row(Modifier.padding(top = 6.dp).fillMaxWidth()) {
             days.forEachIndexed { i, d ->
-                Text(shortDay(d.day), Modifier.weight(1f), style = T.caption, color = if (i == selected) p.ink else p.tertiary,
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center, maxLines = 1)
+                Text(shortDay(d.day), Modifier.weight(1f), style = T.caption.copy(fontSize = capped(12, 1.2f)),
+                    color = if (i == selected) p.ink else p.secondary, textAlign = TextAlign.Center)
             }
         }
-        summary.policy?.let { Text("Paling banyak ${grouped(it.dailyCap)} ${Sinar.NAME} sehari.", Modifier.padding(top = 10.dp), style = T.footnote, color = p.secondary) }
+        summary.policy?.let { Text("Paling banyak ${grouped(it.dailyCap)} ${Sinar.NAME} sehari.", Modifier.padding(top = 10.dp), style = T.footnote.copy(fontFeatureSettings = "tnum"), color = p.secondary) }
     }
 }
 
@@ -461,8 +621,9 @@ internal fun resample(values: List<Long>): FloatArray {
     val now = eras.indexOfFirst { it.index == policy.era }.coerceAtLeast(0)
     var selected by remember(policy) { mutableIntStateOf(now) }
     val still = LocalReducedMotion.current
-    val draw = remember(policy) { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(policy) { draw.animateTo(1f, tween(1000, easing = Motion.Emphasized)) }
+    val draw = remember(policy, still) { Animatable(if (still) 1f else 0f) }
+    LaunchedEffect(policy, still) { if (!still) draw.animateTo(1f, settle(1f)) }
+    val footnote = T.footnote.copy(fontFeatureSettings = "tnum")
     val era = eras[selected]
     val zone = ZoneId.systemDefault()
     val whenText = when {
@@ -471,22 +632,21 @@ internal fun resample(values: List<Long>): FloatArray {
         else -> "mulai ${DATE.format(era.startsAt.atZone(zone))}"
     }
     val nextText = policy.nextHalvingAt?.let { "Halving berikutnya ${DATE.format(it.atZone(zone))}." } ?: "Belum ada jadwal halving."
-    ChartPanel("Halving", modifier, subtitle = "Era ${era.index + 1} · 1 ${Sinar.NAME} = ${wh(era.whPerSinar)} · $whenText") {
+    WalletSection("Halving", modifier, subtitle = "Era ${era.index + 1} · 1 ${Sinar.NAME} = ${wh(era.whPerSinar)} · $whenText") {
         // The current era as a track from its start to the next halving, like an epoch bar.
         val span = policy.halvingDays; val next = policy.nextHalvingAt
         if (span != null && next != null && span > 0) {
             val left = Duration.between(Instant.now(), next).toDays().coerceIn(0, span)
             val done = (1f - left.toFloat() / span).coerceIn(0f, 1f)
-            val fill = remember(policy) { Animatable(if (still) done else 0f) }
-            LaunchedEffect(done) { if (still) fill.snapTo(done) else fill.animateTo(done, tween(900, easing = Motion.Emphasized)) }
+            val fill = remember(policy, still) { Animatable(if (still) done else 0f) }
+            LaunchedEffect(fill, done) { if (still) fill.snapTo(done) else fill.animateTo(done, Motion.screen()) }
             Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("Era ${policy.era + 1}", style = T.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.ink)
-                Box(Modifier.padding(horizontal = 10.dp).weight(1f).height(8.dp).clip(CircleShape).background(p.fill)) {
-                    Box(Modifier.fillMaxHeight().fillMaxWidth(fill.value).clip(CircleShape).background(p.sun))
-                }
-                Text("Era ${policy.era + 2}", style = T.footnote, color = p.secondary)
+                Text("Era ${policy.era + 1}", style = footnote.copy(fontWeight = FontWeight.SemiBold), color = p.ink)
+                Spacer(Modifier.padding(horizontal = 10.dp).weight(1f).height(8.dp).clip(CircleShape).background(p.fill)
+                    .drawBehind { drawRect(p.sun, size = Size(size.width * fill.value, size.height)) })
+                Text("Era ${policy.era + 2}", style = footnote, color = p.secondary)
             }
-            Text("$left hari lagi sampai halving", Modifier.padding(top = 4.dp), style = T.footnote, color = p.secondary)
+            Text("$left hari lagi sampai halving", Modifier.padding(top = 4.dp), style = footnote, color = p.secondary)
         }
         if (eras.size > 1) {
             val spoken = "Jadwal halving: era ${policy.era + 1} sekarang, 1 ${Sinar.NAME} per ${wh(policy.effectiveWh)}. $nextText"
@@ -496,7 +656,7 @@ internal fun resample(values: List<Long>): FloatArray {
                 if (selected != next) { haptics.tick(); selected = next }
             }
             val path = remember { Path() }
-            val width = with(androidx.compose.ui.platform.LocalDensity.current) { 3.dp.toPx() }
+            val width = with(LocalDensity.current) { 3.dp.toPx() }
             val solid = remember(width) { Stroke(width, cap = StrokeCap.Round) }
             val dashed = remember(width) { Stroke(width, cap = StrokeCap.Round, pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f))) }
             Canvas(Modifier.padding(top = 14.dp).fillMaxWidth().height(110.dp).clearAndSetSemantics { contentDescription = spoken }
@@ -517,13 +677,13 @@ internal fun resample(values: List<Long>): FloatArray {
                         lineTo(i * slot, y(i))
                         lineTo(i * slot + slot * part, y(i))
                     }
-                    val color = when { i == now -> p.sun; i < now -> p.tertiary; else -> p.sun.copy(alpha = .45f) }
+                    val color = when { i == now -> p.sun; i < now -> p.secondary; else -> p.sun.copy(alpha = .45f) }
                     drawPath(path, color, style = if (i > now) dashed else solid)
                 }
                 drawCircle(if (selected == now) p.sun else p.ink, 6.dp.toPx(), Offset(selected * slot + slot / 2, y(selected)))
             }
         }
-        Text(nextText, Modifier.padding(top = 10.dp), style = T.footnote, color = p.secondary)
+        Text(nextText, Modifier.padding(top = 10.dp), style = footnote, color = p.secondary)
     }
 }
 
@@ -533,10 +693,10 @@ internal fun resample(values: List<Long>): FloatArray {
  */
 @Composable internal fun OnChainPlan(modifier: Modifier = Modifier) {
     val p = palette
-    ChartPanel("Rencana ${Sinar.NAME}", modifier) {
+    WalletSection("Rencana ${Sinar.NAME}", modifier) {
         listOf(
             Triple("Sekarang", "Tukar ${Sinar.NAME} dengan hadiah di Tane. Belum bernilai uang.", true),
-            Triple("Berikutnya", "${Sinar.NAME} menjadi token ERC-20 di Ethereum (${Sinar.SYMBOL}), tersimpan di dompet Anda sendiri.", false),
+            Triple("Berikutnya", "Simpan ${Sinar.NAME} (${Sinar.SYMBOL}) di dompet Ethereum Anda sendiri.", false),
             Triple("Nanti", "Tukar ${Sinar.NAME} ke USDT dengan harga pasar.", false),
         ).forEach { (label, text, live) ->
             Row(Modifier.padding(top = 12.dp)) {

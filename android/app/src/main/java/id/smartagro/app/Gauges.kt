@@ -1,5 +1,6 @@
 package id.smartagro.app
 
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -319,26 +320,6 @@ private fun DrawScope.miniPot(blade: Path, p: Palette, speciesId: Int, day: Int,
         }
     }
     drawRoundRect(p.potRim, Offset(11.5f, 30f), Size(41f, 5f), CornerRadius(2f))
-}
-
-/** The one practice marker: a capsule by the title instead of a banner on every screen. It explains itself on tap. */
-@Composable internal fun PracticeCapsule(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val p = palette
-    Row(modifier.heightIn(min = 32.dp).clip(RoundedCornerShape(50)).background(p.soft).clickable(role = Role.Button, onClickLabel = "Tentang mode latihan", onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        Icon(icon(PhosphorPaths.Info), null, Modifier.size(16.dp), tint = p.onSoft)
-        Text("Latihan", style = T.footnote.copy(fontWeight = FontWeight.SemiBold), color = p.onSoft, maxLines = 1)
-    }
-}
-
-@Composable internal fun PracticeSheet(onEnd: () -> Unit, onDismiss: () -> Unit) {
-    val p = palette
-    AgroSheet("Mode latihan", onDismiss) {
-        Text("Semua tanaman, bacaan, dan saran di sini adalah data sintetis dari skenario web. Catatan yang Anda buat hanya tersimpan selama latihan.",
-            Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = T.body, color = p.secondary)
-        Spacer(Modifier.height(12.dp))
-        Group { Cell("Akhiri latihan", destructive = true, onClick = onEnd) }
-    }
 }
 
 /** A filled dot with the status word, used in tiles and rows; the word carries the meaning, the color repeats it. */

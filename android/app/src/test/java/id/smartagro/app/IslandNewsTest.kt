@@ -62,9 +62,16 @@ class IslandNewsTest {
         assertEquals(IslandKind.Saved, noted.kind)
         assertEquals("✓", noted.value)
         assertFalse(noted.announce)
-        // A reading after the note ends the confirmation, so a still-dry pot asks again.
-        val logged = CareEntry("n", "a", "watering", now.minusSeconds(600), now.minusSeconds(600), 250.0, "")
-        assertEquals(IslandKind.Water, islandNews(base.copy(careJournal = listOf(logged)), now)!!.kind)
+        // A still-dry reading only counts once the water has had 30 minutes to reach the probe.
+        fun logged(secondsAgo: Long): AppState {
+            val at = now.minusSeconds(secondsAgo)
+            return base.copy(careJournal = listOf(CareEntry("n", "a", "watering", at, at, 250.0, "")))
+        }
+        assertEquals(IslandKind.Saved, islandNews(logged(600), now)!!.kind)
+        assertEquals(IslandKind.Saved, islandNews(logged(1799), now)!!.kind)
+        assertEquals(setOf("a" to IslandKind.Water), wateringHeld(logged(1799), now))
+        assertEquals(IslandKind.Water, islandNews(logged(1800), now)!!.kind)
+        assertTrue(wateringHeld(logged(1800), now).isEmpty())
     }
 
     @Test fun aPotBehindTheFrontOneStillHoldsItsWaterWhileTheNoteWaits() {

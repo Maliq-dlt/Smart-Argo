@@ -33,10 +33,11 @@ import kotlin.math.sqrt
  *   pushing the page on by 22 dp with a trough behind pulling it back by 8, a blur behind the crest and a hairline of
  *   colour either side.
  * - [sweep], a watering note saved (glass-sweep.ts, `from: 'center'`): the page leans towards the button and snaps back
- *   in 700 ms while one ring crosses the whole screen in 3.4 s, carrying a band of the given colour, a bright hairline,
+ *   in 700 ms while one ring crosses the whole screen in 2.7 s, carrying a band of the given colour, a bright hairline,
  *   specks of light in its wake and a glow left on the screen's edges.
  *
- * The numbers are the kit's own, in dp for its CSS px. Android 13+ only (an AGSL shader over the screens' layer);
+ * The timing is the kit's own. The push is a quarter of it, with no blur and no colour split: at full strength the page's
+ * words bent out of shape while people were reading them (Maliq 23 Dec). Android 13+ only (an AGSL shader over the screens' layer);
  * without it the caller keeps its own plain ring, or none.
  */
 @Stable internal class PageRipple(private val dp: Float) {
@@ -74,6 +75,7 @@ import kotlin.math.sqrt
         if (gather == null) return
         val mine = ++run
         point = at
+        t = 0f // before the wave changes: the last one's end time is in the middle of a longer one, and flashed for a frame
         wave = kind
         tint = color
         try {
@@ -123,9 +125,9 @@ import kotlin.math.sqrt
     }
 
     companion object {
-        val Arrive = Wave(lean = 360f, release = 220f, run = 1100f, hold = 1f, crest = 22f, trough = 8f, wake = 14f, width = null, band = 0f)
-        /** glass-sweep.ts: hold 1.35, snap 700 ms, lens 20.4 × 90, blur 10.8, band strength 0.6, travel 3.43 s. */
-        val Sweep = Wave(lean = 360f, release = 700f, run = 3430f, hold = 1.35f, crest = 20.4f, trough = 8f, wake = 10.8f, width = 45f, band = .6f)
+        val Arrive = Wave(lean = 360f, release = 220f, run = 1100f, hold = .25f, crest = 5f, trough = 2f, wake = 0f, width = null, band = 0f)
+        /** glass-sweep.ts's timing and band; its push is half the kit's, so words under the wave stay readable. */
+        val Sweep = Wave(lean = 360f, release = 700f, run = 2700f, hold = .55f, crest = 11f, trough = 4f, wake = 0f, width = 45f, band = 1.1f)
         const val IN = 360f
         private const val STEP = 34L
         private const val RAMP = 140f
@@ -159,8 +161,8 @@ private class Gather {
         shader.setFloatUniform("uWidth", width)
         shader.setFloatUniform("uRing", ring)
         // The haze, the crest, the trough and the wake (dp), and the colour split at the crest.
-        shader.setFloatUniform("uWave", 16 * dp, wave.crest * dp, wave.trough * dp, wave.wake * dp)
-        shader.setFloatUniform("uSplit", 2 * dp)
+        shader.setFloatUniform("uWave", 0f, wave.crest * dp, wave.trough * dp, wave.wake * dp)
+        shader.setFloatUniform("uSplit", 0f)
         // The sweep's colour: its band behind the crest (strength), and how much edge glow and specks are left.
         shader.setFloatUniform("uTint", tint.red, tint.green, tint.blue, wave.band * .4f)
         shader.setFloatUniform("uAfter", glow, specks)
@@ -225,7 +227,7 @@ half4 main(float2 px) {
         blur *= within;
         float shown = smoothstep(0.2 * uDp, 1.2 * uDp, length(move) + blur);
         if (shown > 0.0) {
-            float2 sp = px + move;
+            float2 sp = clamp(px + move, float2(0.5), uSize - 0.5);
             float4 moved = blur < 0.4 * uDp ? page(sp) : soft(sp, blur);
             float split = crest * uRing * uSplit * uScale * within;
             if (split > 0.3 * uDp) {
@@ -243,10 +245,10 @@ half4 main(float2 px) {
         col.rgb = mix(col.rgb, uTint.rgb, band * uTint.a * uRing);
         float line = exp(-(e * e) / (0.56 * uDp * uDp));
         col.rgb = mix(col.rgb, light, line * uRing * 0.5);
-        // Behind the crest: a glow on the screen's edges (14 dp) and specks of light, both fading.
-        float behind = smoothstep(uFront + 30.0 * uDp, uFront - 60.0 * uDp, dist);
+        // Behind the crest: a glow on the screen's edges (30 dp) and specks of light, both fading.
+        float behind = 1.0 - smoothstep(uFront - 60.0 * uDp, uFront + 30.0 * uDp, dist);
         float edge = min(min(px.x, px.y), min(uSize.x - px.x, uSize.y - px.y));
-        col.rgb = mix(col.rgb, uTint.rgb, exp(-max(edge, 0.0) / (14.0 * uDp)) * 0.6 * uAfter.x * behind);
+        col.rgb = mix(col.rgb, uTint.rgb, exp(-max(edge, 0.0) / (30.0 * uDp)) * 0.75 * uAfter.x * behind);
         float cell = 26.0 * uDp;
         float2 id = floor(px / cell);
         float h = fract(sin(dot(id, float2(12.9898, 78.233))) * 43758.5453);

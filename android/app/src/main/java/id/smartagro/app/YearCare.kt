@@ -1,9 +1,15 @@
 package id.smartagro.app
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -15,10 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
@@ -32,7 +35,6 @@ import java.time.ZoneId
 import java.time.format.TextStyle
 import java.time.temporal.ChronoUnit
 import java.util.Locale
-import kotlinx.coroutines.delay
 
 internal const val YEAR_WEEKS = 53
 
@@ -85,15 +87,8 @@ internal fun monthTotals(year: YearOfWatering, today: LocalDate): List<Pair<Year
     }
 }
 
-internal fun monthGrid(month: YearMonth) = (month.atDay(1).dayOfWeek.value - 1) to month.lengthOfMonth()
-
 private val indonesia = Locale.forLanguageTag("id-ID")
 private fun YearMonth.name() = month.getDisplayName(TextStyle.FULL, indonesia)
-private fun YearOfWatering.summary(date: LocalDate) =
-    "${DAY.format(date)} · " + when (val n = this[date]) {
-        0 -> "tidak disiram"
-        else -> "disiram $n kali"
-    }
 
 @Composable internal fun YearCareCard(entries: List<CareEntry>, examplePotId: String?, visited: MutableState<Boolean> = remember { mutableStateOf(false) }) {
     val p = palette
@@ -107,118 +102,63 @@ private fun YearOfWatering.summary(date: LocalDate) =
     }
     val months = remember(year) { monthTotals(year, today) }
     var choice by remember(today, examplePotId) { mutableStateOf<Int?>(null) }
-    var picked by remember(today, examplePotId) { mutableStateOf<LocalDate?>(null) }
     val (selected, count) = months[choice ?: months.lastIndex]
-    val subtitle = picked?.let { year.summary(it) } ?: if (choice == null)
-        "${months.sumOf { it.second }} kali siram dalam setahun" else "${selected.name()} · $count kali siram"
-    LaunchedEffect(picked) {
-        if (picked != null) { delay(4000); picked = null }
-    }
     val enter = remember { !visited.value }
+    // One pour for the whole year: the months fill from the oldest to this one.
+    val pour = remember { Animatable(if (enter && !still) 0f else 1f) }
     LaunchedEffect(Unit) {
         visited.value = true
-        if (enter && !still) UiSounds.play(context, UiSounds.Cue.Rise)
+        if (enter && !still) {
+            UiSounds.play(context, UiSounds.Cue.Rise)
+            pour.animateTo(1f, settle(1.4f))
+        }
     }
-    fun tick() { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press) }
+    val soil = remember { soilPictures(context.resources) }
 
     ChartPanel("Setahun merawat") {
+        Text(if (choice == null) "${grouped(months.sumOf { it.second }.toLong())} kali siram dalam setahun" else "${selected.name()} · $count kali siram",
+            style = T.subhead, color = p.secondary)
         val measurer = rememberTextMeasurer()
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val lines = measurer.measure("Minggu, 28 September · disiram 99 kali", T.subhead, constraints = constraints).lineCount
-            Text(subtitle, style = T.subhead, color = p.secondary, minLines = lines)
-        }
         val peak = months.maxOf { it.second }.coerceAtLeast(1)
         val density = LocalDensity.current
-        BoxWithConstraints(Modifier.padding(vertical = 12.dp).fillMaxWidth()) {
+        BoxWithConstraints(Modifier.padding(top = 12.dp).fillMaxWidth()) {
             val labelWidth = months.maxOf { measurer.measure(it.first.name().take(3), T.caption).size.width }
             val wide = labelWidth + with(density) { 2.dp.roundToPx() } <= constraints.maxWidth / 12
             val width = maxOf(maxWidth, with(density) { (measurer.measure("M", T.caption).size.width.toDp() + 2.dp) * 12 })
             Row(Modifier.horizontalScroll(rememberScrollState(), reverseScrolling = true).width(width).selectableGroup()) {
                 months.forEachIndexed { i, (month, n) ->
-                    val on = month == selected
+                    val on = choice == i
                     val name = month.name()
-                    val color = animateColorAsState(if (on) p.tint else p.leaf.copy(alpha = .55f),
+                    val height = animateFloatAsState(n.toFloat() / peak, if (still) snap() else Motion.element(), label = "Air bulan")
+                    val light = animateFloatAsState(if (choice == null || on) 1f else .45f,
                         Motion.fade(if (still) Motion.REDUCED_FADE else 220), label = "Bulan pilihan")
-                    val show = remember { Animatable(if (enter) 0f else 1f) }
-                    LaunchedEffect(still) {
-                        if (show.value == 1f) return@LaunchedEffect
-                        if (still) show.animateTo(1f, Motion.fade(Motion.REDUCED_FADE))
-                        else show.animateTo(1f, tween(500, i * 25, Motion.EaseOut))
-                    }
-                    val fraction = n.toFloat() / peak
-                    val height = remember(month) { Animatable(fraction) }
-                    var previous by remember(month) { mutableIntStateOf(n) }
-                    LaunchedEffect(n, peak, still) {
-                        // A new record would otherwise leave the tallest bar fixed at 100%.
-                        if (!still && n > previous && n == peak) height.snapTo(previous.toFloat() / peak)
-                        previous = n
-                        if (still) height.snapTo(fraction) else height.animateTo(fraction, Motion.element())
-                    }
                     Column(Modifier.weight(1f).selectable(on, interactionSource = null, indication = null, role = Role.Tab) {
-                        if (!on || picked != null) { tick(); choice = i; picked = null }
+                        haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); choice = if (on) null else i
                     }.semantics { contentDescription = "$name, $n kali siram" }, horizontalAlignment = Alignment.CenterHorizontally) {
-                        Spacer(Modifier.fillMaxWidth(.72f).height(72.dp).background(p.fill, RoundedCornerShape(6.dp))
-                            .drawBehind {
-                                val h = size.height * if (still) fraction else height.value * show.value
-                                drawRoundRect(color.value, Offset(0f, size.height - h), Size(size.width, h),
-                                    CornerRadius(6.dp.toPx()), alpha = if (still) show.value else 1f)
+                        // Twelve cuts out of one slab of earth, soaked as high as the month was watered.
+                        Spacer(Modifier.padding(horizontal = 2.dp).fillMaxWidth().height(112.dp).graphicsLayer { alpha = light.value }
+                            .clip(RoundedCornerShape(8.dp)).drawBehind {
+                                val (dry, wet) = soil
+                                val w = dry.width / 12
+                                val from = IntOffset(w * i, 0)
+                                val part = IntSize(w, (w * size.height / size.width).toInt().coerceIn(1, dry.height))
+                                val to = IntSize(size.width.toInt() + 1, size.height.toInt() + 1)
+                                drawImage(dry, from, part, IntOffset.Zero, to, filterQuality = FilterQuality.Medium)
+                                val share = height.value * (pour.value * 1.6f - i * .05f).coerceIn(0f, 1f)
+                                if (share > .002f) {
+                                    val y = size.height * (1f - share)
+                                    clipRect(top = y) { drawImage(wet, from, part, IntOffset.Zero, to, filterQuality = FilterQuality.Medium) }
+                                    drawLine(Color(0xFFD9EEF4), Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx(), alpha = .85f)
+                                }
+                                if (p.dark) drawRect(Color(0xFF0E0906), alpha = .3f)
                             })
-                        Text(name.take(if (wide) 3 else 1), Modifier.padding(top = 4.dp).clearAndSetSemantics {},
-                            style = T.caption, color = if (on) p.tint else p.secondary)
+                        Text(name.take(if (wide) 3 else 1), Modifier.padding(top = 6.dp).clearAndSetSemantics {},
+                            style = T.caption, color = if (on || choice == null && i == months.lastIndex) p.ink else p.secondary)
                     }
                 }
-            }
-        }
-        val shift = with(LocalDensity.current) { 8.dp.roundToPx() }
-        AnimatedContent(selected, modifier = if (still) Modifier else Modifier.animateContentSize(Motion.element()),
-            transitionSpec = {
-                val dx = if (targetState > initialState) shift else -shift
-                val change = if (still) fadeIn(Motion.fade(Motion.REDUCED_FADE)) togetherWith fadeOut(Motion.fade(Motion.REDUCED_FADE))
-                    else (fadeIn(Motion.fade()) + slideInHorizontally(tween(220, easing = Motion.EaseOut)) { dx }) togetherWith
-                        (fadeOut(Motion.fade()) + slideOutHorizontally(tween(220, easing = Motion.EaseOut)) { -dx })
-                change.using(null)
-            }, label = "Kalender siram") { month ->
-            MonthCalendar(month, year, today, picked) { date ->
-                tick(); picked = if (picked == date) null else date
             }
         }
         if (example) Text("Contoh setahun latihan. Siram yang Anda catat akan menggantikannya.", style = T.footnote, color = p.secondary,
             modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable private fun MonthCalendar(month: YearMonth, year: YearOfWatering, today: LocalDate, picked: LocalDate?, select: (LocalDate) -> Unit) {
-    val p = palette
-    val (offset, days) = monthGrid(month)
-    Column(Modifier.fillMaxWidth()) {
-        Row {
-            for (letter in "SSRKJSM") Box(Modifier.weight(1f).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-                Text(letter.toString(), style = T.caption, color = p.secondary)
-            }
-        }
-        for (week in 0 until offset + days step 7) Row {
-            repeat(7) { column ->
-                val day = week + column - offset + 1
-                if (day !in 1..days) Spacer(Modifier.weight(1f)) else {
-                    val date = month.atDay(day)
-                    val n = year[date]
-                    val future = date > today
-                    Box(Modifier.weight(1f).heightIn(min = 48.dp)
-                        .selectable(date == picked, interactionSource = null, indication = null, enabled = !future, role = Role.Button) { select(date) }
-                        .semantics {
-                            contentDescription = if (future) DAY.format(date) else year.summary(date)
-                            if (date == today) stateDescription = "Hari ini"
-                        }.drawBehind {
-                            val r = minOf(20.dp.toPx(), size.width / 2)
-                            if (n > 0) drawCircle(p.soft, r)
-                            if (date == today) drawCircle(p.tint, r - .75.dp.toPx(), style = Stroke(1.5.dp.toPx()))
-                            if (n > 1) drawCircle(p.tint, 1.5.dp.toPx(), center + Offset(0f, r - 4.dp.toPx()))
-                        }, contentAlignment = Alignment.Center) {
-                        Text(day.toString(), Modifier.clearAndSetSemantics {}, style = T.caption,
-                            color = when { future -> p.tertiary; n > 0 -> p.onSoft; else -> p.ink })
-                    }
-                }
-            }
-        }
     }
 }

@@ -15,8 +15,11 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
@@ -46,10 +49,10 @@ val Soil = Color(0xFFB99B87)
 val Water = Color(0xFF4A7888)
 
 /**
- * Semantic colors in the iOS sense: a grouped canvas, cells on it, and text in three emphasis levels.
- * Light is the Smart Agro "Sage and moss" palette (website brand). Dark (2026-12-05) is Radix olive, a grey with a
- * faint yellow-green cast, with a faded sage tint: the old moss dark read "too green". Contrast floors are pinned by
- * PaletteTest (ink 7:1, secondary/tint/warn 4.5:1 on cell). Tertiary is for glyphs and disabled states only.
+ * Semantic colors in the iOS sense: a ground, cells on it, and text in three emphasis levels. Since 2026-12-23 the whole
+ * app is one warm ink on the colour of the pot last looked at ([page], PotLens.kt): actions, icons and selection are that
+ * ink. Green is left to leaves and to Nagi. Contrast floors are pinned by PaletteTest (ink 7:1, secondary/tint/warn 4.5:1
+ * on cell). Tertiary is for glyphs and disabled states only.
  */
 @Immutable data class Palette(
     val dark: Boolean,
@@ -60,30 +63,43 @@ val Water = Color(0xFF4A7888)
     val warn: Color, val water: Color, val sun: Color,
     val bar: Color, val barEdge: Color, val shadow: Color,
     /* Measuring language ("garis ukur"): one color per meaning. Ochre = dry or hot, earth = within range, blue = wet or cold;
-     * green stays for actions and selection. Status inks are >= 4.5:1 on cell in both appearances. */
+     * the ink itself is for actions and selection. Status inks are >= 4.5:1 on cell in both appearances. */
     val dryInk: Color, val okInk: Color, val wetInk: Color, val band: Color, val onTint2: Color,
     val pot: Color, val potRim: Color, val soilDry: Color, val soilWet: Color, val leaf: Color, val leaf2: Color, val fruit: Color,
+    val page: Ground = Ground.Terakota, val sheet: Boolean = false,
 )
 internal val LightPalette = Palette(false,
-    canvas = Color(0xFFECEFE7), cell = Color(0xFFFBFCF9), raised = Color(0xFFFFFFFF),
-    ink = Color(0xFF18211B), secondary = Color(0xFF55615A), tertiary = Color(0xFF8A948C),
-    separator = Color(0x2418211B), fill = Color(0x1418211B), pressed = Color(0x0F18211B),
-    tint = Color(0xFF2F5A3C), onTint = Color(0xFFF6F7F2), soft = Color(0xFFE3E8D8), onSoft = Color(0xFF1C2F12),
-    warn = Color(0xFFB84A33), water = Color(0xFF2E6E84), sun = Color(0xFFB8860B),
-    bar = Color(0xB8FBFCF9), barEdge = Color(0x66FFFFFF), shadow = Color(0x2E18211B),
-    dryInk = Color(0xFF8A5A12), okInk = Color(0xFF3F6B45), wetInk = Color(0xFF2E6E84), band = Color(0x212F5A3C), onTint2 = Color(0xD6F6F7F2),
+    canvas = Color(0xFFF0CBB1), cell = Color(0xFFFBF5EC), raised = Color(0xFFFFFFFF),
+    ink = Color(0xFF26140B), secondary = Color(0xFF4D3122), tertiary = Color(0xFF8A6E5C),
+    separator = Color(0x2126140B), fill = Color(0x1726140B), pressed = Color(0x1226140B),
+    tint = Color(0xFF26140B), onTint = Color(0xFFFFF6EA), soft = Color(0xFFEEDFCF), onSoft = Color(0xFF26140B),
+    warn = Color(0xFFA83A22), water = Color(0xFF2C6F8A), sun = Color(0xFFB8860B),
+    bar = Color(0xB8FBF5EC), barEdge = Color(0x66FFFFFF), shadow = Color(0x2E26140B),
+    dryInk = Color(0xFF8A5A12), okInk = Color(0xFF4F3A2A), wetInk = Color(0xFF2C6F8A), band = Color(0x1A26140B), onTint2 = Color(0xD6FFF6EA),
     pot = Color(0xFFC4866A), potRim = Color(0xFFA86C52), soilDry = Color(0xFFDBC69E), soilWet = Color(0xFF4E3B2C),
     leaf = Color(0xFF4D7A3E), leaf2 = Color(0xFF6E9A52), fruit = Color(0xFFC2412F))
 internal val DarkPalette = Palette(true,
-    canvas = Color(0xFF111210), cell = Color(0xFF1A1B19), raised = Color(0xFF222420),
-    ink = Color(0xFFECEEEC), secondary = Color(0xFFAFB5AD), tertiary = Color(0xFF7A8177),
-    separator = Color(0xFF383A36), fill = Color(0x1FECEEEC), pressed = Color(0x14ECEEEC),
-    tint = Color(0xFFB4C4A4), onTint = Color(0xFF151913), soft = Color(0xFF2A2D27), onSoft = Color(0xFFDDE3D4),
-    warn = Color(0xFFD8907A), water = Color(0xFF8FB3C0), sun = Color(0xFFD6BC82),
-    bar = Color(0xB81A1B19), barEdge = Color(0x1AFFFFFF), shadow = Color(0x73000000),
-    dryInk = Color(0xFFD6B07A), okInk = Color(0xFFA9C79C), wetInk = Color(0xFF8FB3C0), band = Color(0x24B4C4A4), onTint2 = Color(0xD1151913),
+    canvas = Color(0xFF2B1711), cell = Color(0xFF241A14), raised = Color(0xFF33271E),
+    ink = Color(0xFFFBF1E4), secondary = Color(0xFFCCB8A5), tertiary = Color(0xFF97826F),
+    separator = Color(0x26FBF1E4), fill = Color(0x1FFBF1E4), pressed = Color(0x14FBF1E4),
+    tint = Color(0xFFFBEEDB), onTint = Color(0xFF26140B), soft = Color(0xFF3B2D23), onSoft = Color(0xFFFBF1E4),
+    warn = Color(0xFFE59A82), water = Color(0xFF8CC6DC), sun = Color(0xFFD6BC82),
+    bar = Color(0xB8241A14), barEdge = Color(0x1AFFFFFF), shadow = Color(0x73000000),
+    dryInk = Color(0xFFE0B878), okInk = Color(0xFFD9C7B2), wetInk = Color(0xFF8CC6DC), band = Color(0x24FBF1E4), onTint2 = Color(0xD126140B),
     pot = Color(0xFF94695A), potRim = Color(0xFF775448), soilDry = Color(0xFFA0907A), soilWet = Color(0xFF382D25),
     leaf = Color(0xFF8FA582), leaf2 = Color(0xFFA9BC9C), fruit = Color(0xFFD27462))
+
+/** The same ink on another pot's colour. */
+internal fun Palette.on(ground: Ground): Palette = copy(page = ground,
+    canvas = if (dark) lerp(ground.darkTop, ground.darkBottom, .5f) else lerp(ground.top, ground.bottom, .4f))
+internal val Palette.pageBottom: Color get() = if (dark) page.darkBottom else page.bottom
+
+/** A sheet is paper laid over the page: its cells are a shade lighter than the paper. */
+internal val Palette.paper: Palette get() = copy(canvas = cell, cell = raised, sheet = true)
+
+/** The page itself, the same light on every screen, so moving between tabs never changes the ground under them. */
+internal fun Modifier.page(p: Palette): Modifier =
+    drawBehind { drawGround(if (p.dark) p.page.darkTop else p.page.top, p.pageBottom, if (p.dark) 1f else 0f) }
 
 /** WCAG contrast ratio between two opaque colors (1 to 21). */
 internal fun contrast(a: Color, b: Color): Double {
@@ -137,8 +153,9 @@ fun icon(path: String): ImageVector = iconCache.getOrPut(path) {
 }
 
 /** Appearance follows the system, as HIG asks; there is no app-level light/dark switch. */
-@Composable fun AgroTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) {
-    val p = if (darkTheme) DarkPalette else LightPalette
+@Composable fun AgroTheme(darkTheme: Boolean = isSystemInDarkTheme(), content: @Composable () -> Unit) = AgroTheme(darkTheme, Ground.Terakota, content)
+@Composable internal fun AgroTheme(darkTheme: Boolean, page: Ground, content: @Composable () -> Unit) {
+    val p = remember(darkTheme, page) { (if (darkTheme) DarkPalette else LightPalette).on(page) }
     val scheme = if (darkTheme) darkColorScheme(
         primary = p.tint, onPrimary = p.onTint, primaryContainer = p.soft, onPrimaryContainer = p.onSoft,
         secondary = p.secondary, secondaryContainer = p.raised, onSecondaryContainer = p.ink,
@@ -163,3 +180,7 @@ fun icon(path: String): ImageVector = iconCache.getOrPut(path) {
         ), content = content)
     }
 }
+
+/** Light through water: what the Siram button gives off when it is pressed, and the wave it sends over the page. */
+internal val WaterLight = Color(0xFF9FE0F5)
+internal val WaterDeep = Color(0xFF12303D)

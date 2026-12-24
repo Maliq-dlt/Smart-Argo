@@ -80,13 +80,13 @@ internal class Pot(val id: String, val name: String, val siteId: String?, val ca
     }
 }
 
-private fun Pot.sentence(allFine: Boolean) = when {
+internal fun Pot.sentence(allFine: Boolean) = when {
     unitId == null -> "Catat siraman di jurnal tanaman."
     awaitingReading -> "Tunggu bacaan berikutnya."
     else -> statusSentence(attention, wet, allFine, at?.let { time(it) }, care.check)
 }
 
-@Composable private fun toneOf(pot: Pot): Color = palette.let { p ->
+@Composable internal fun toneOf(pot: Pot): Color = palette.let { p ->
     when {
         pot.unitId == null -> p.secondary
         pot.awaitingReading -> p.okInk // "Siram dicatat" is a confirmation, not a dry warning.
@@ -166,14 +166,9 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
         })
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable internal fun PlantsHome(state: AppState, model: AgroViewModel, streakAnchor: MutableState<LayoutCoordinates?> = remember { mutableStateOf(null) }) {
-    val now = rememberNow()
-    var plantingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
-    var creatingForProduct by remember { mutableStateOf<Product?>(null) }
-    var practice by rememberSaveable { mutableStateOf(false) }
+/** Every pot the account cares for: the ones with a sensor first, then the plants that have none. */
+internal fun gardenPots(state: AppState, model: AgroViewModel, now: Instant): List<Pot> {
     val cycles = state.garden?.plants.orEmpty().filter { it.endedOn == null }
-    val sites = state.garden?.sites.orEmpty()
     val healths = state.units.associate { it.id to health(state, it, now) }
     val cards = state.units.map { u ->
         val cycle = cycles.firstOrNull { it.unitId == u.id }
@@ -182,16 +177,25 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
         val carePlant = state.carePlants.firstOrNull { it.unitId == u.id }
         PlantCard(u, species, day, liveReferenceFor(species, carePlant, state.demo), healths.getValue(u.id))
     }
-    val pots = cards.map { c ->
+    return cards.map { c ->
         val care = potCare(state, c.unit, c.health, c.ref, now)
         Pot(c.unit.id, c.unit.name, cycles.firstOrNull { it.unitId == c.unit.id }?.siteId, care,
             c.health.moisture, c.health.samples[Sensor.Moisture]?.at,
             c.species.speciesId, c.day, c.unit.id, c.health,
             care.attention == Attention.NeedsWater && waitsForReading(state, c.unit.id, now)) { model.openUnit(c.unit) }
     } + cycles.filter { plant -> state.units.none { it.id == plant.unitId } }.map { plant ->
-        Pot("cycle-${plant.id}", plant.name, plant.siteId, PotCare(Attention.Fine, false), null, null, plant.species,
+        Pot(cycleTarget(plant.id), plant.name, plant.siteId, PotCare(Attention.Fine, false), null, null, plant.species,
             ChronoUnit.DAYS.between(plant.plantedOn, LocalDate.now()).toInt().coerceAtLeast(0), null, null) { model.openGarden(plant) }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable internal fun PlantsHome(state: AppState, model: AgroViewModel, streakAnchor: MutableState<LayoutCoordinates?> = remember { mutableStateOf(null) }) {
+    val now = rememberNow()
+    var plantingSlotId by rememberSaveable { mutableStateOf<String?>(null) }
+    var creatingForProduct by remember { mutableStateOf<Product?>(null) }
+    val sites = state.garden?.sites.orEmpty()
+    val pots = gardenPots(state, model, now)
     val peek = rememberSaveable(saver = androidx.compose.runtime.saveable.Saver<PeekState, String>(
         save = { it.source?.id }, restore = { id ->
             PeekState().apply { source = pots.find { it.id == id }; restored = true }
@@ -233,7 +237,7 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
             listModifier = Modifier.graphicsLayer { if (!still) translationY = pull.dp.dp.toPx() }, subtitle = DAY.format(local),
             leading = { BrandMark(Modifier.width(34.dp).nagiSeat("brand", aroundMark = true).leafPlay()) },
             // The wallet's quiet door (section 14): the Sinar balance beside the title once the program is on for the account.
-            accessory = if (state.demo && streak.current > 0) null else if (state.demo) ({ PracticeCapsule({ practice = true }) })
+            accessory = if (state.demo && streak.current > 0) null else if (state.demo) ({ PracticeCapsule(model::logout) })
                 else state.rewardBalance?.takeIf { it.active }?.let { b -> { SinarCapsule(b.available, { model.navigate(Screen.Rewards) }) } }, actions = {
             if (loadingSince == null) RefreshAction(state, model)
         }) {
@@ -241,7 +245,7 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
                 FlowRow(Modifier.padding(start = 20.dp, end = 20.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     StreakCapsule(streak, streakAnchor)
-                    if (state.demo) PracticeCapsule({ practice = true })
+                    if (state.demo) PracticeCapsule(model::logout)
                 }
             }
             val failed = !state.catalogLoaded && state.messageIsError && pots.isEmpty() && loadingSince == null
@@ -336,7 +340,7 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
                     Group {
                         openSlots.forEach { slot ->
                             val siteName = garden.sites.find { it.id == slot.siteId }?.name.orEmpty()
-                            Cell(slot.name, subtitle = "$siteName · Ketuk untuk mulai tanam", glyph = PhosphorPaths.PlusBold, glyphColor = palette.tint,
+                            Cell(slot.name, subtitle = "$siteName · Ketuk untuk mulai tanam", glyph = PhosphorPaths.PlusBold,
                                 enabled = !state.busy, onClick = { plantingSlotId = slot.id })
                         }
                     }
@@ -374,7 +378,6 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
                             "${product.label} · ${product.serial}",
                             subtitle = if (state.demo) "Belum ada tanaman" else "Belum ada unit sensor · Ketuk untuk membuat",
                             glyph = PhosphorPaths.PlusBold,
-                            glyphColor = palette.tint,
                             enabled = !state.busy,
                             onClick = { if (state.demo) model.select(product) else creatingForProduct = product },
                         )
@@ -395,7 +398,6 @@ internal class HomePull(val still: Boolean, val tick: () -> Unit, val reload: ()
 
     state.garden?.slots?.find { it.id == plantingSlotId }?.let { slot -> PlantSlotSheet(slot, state, model) { plantingSlotId = null } }
     creatingForProduct?.let { prod -> CreateUnitSheet(prod, state, model) { creatingForProduct = null } }
-    if (practice) PracticeSheet({ practice = false; model.logout() }) { practice = false }
 }
 
 /**
@@ -620,8 +622,7 @@ internal const val WATER_BEAT_MS = 380L
 @Composable private fun DayBars(trace: DayTrace, tone: Color, modifier: Modifier = Modifier) {
     val p = palette
     val still = LocalReducedMotion.current
-    val grow = remember { Animatable(if (still) 1f else 0f) }
-    LaunchedEffect(still) { if (still) grow.snapTo(1f) else grow.animateTo(1f, tween(600, easing = Motion.Emphasized)) }
+    val grow = rememberBuildUp("Batang hari", .8f)
     val values = trace.values
     val chart = rememberChartMorph(remember(values, tone) {
         Array(values.size + 1) { i -> ChartMark(values.getOrNull(i)?.toDouble() ?: Double.NaN, ink = tone) }

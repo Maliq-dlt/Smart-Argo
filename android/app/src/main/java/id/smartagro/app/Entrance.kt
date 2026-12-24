@@ -6,10 +6,8 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.runtime.*
@@ -19,7 +17,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -66,16 +63,13 @@ private val markBrim: Path by lazy { markPath(MARK_BRIM) }
 const val MARK_RATIO = MARK_W / MARK_H
 
 /**
- * Where the mark sits inside the splash icon view, as fractions of its side; `res/drawable/ic_splash_mark.xml` draws it
- * at [SPLASH_MARK_X], [SPLASH_MARK_Y] in its 108 grid. The splash draws its icon like an adaptive-icon foreground: only
- * the middle 72 of the 108 units fill the view (measured on API 35: a 108-based guess drew the Compose mark 1.47× too small).
+ * Where the porcelain sprout sits inside the splash icon view, as fractions of its side (printed by masuk_kemas.py). The
+ * splash draws its icon like an adaptive-icon foreground: only the middle 72 of the 108 units fill the view.
  */
-internal val splashMarkFraction = Rect((SPLASH_MARK_X - 18f) / 72f, (SPLASH_MARK_Y - 18f) / 72f,
-    (SPLASH_MARK_X + MARK_W * SPLASH_MARK_SCALE - 18f) / 72f, (SPLASH_MARK_Y + MARK_H * SPLASH_MARK_SCALE - 18f) / 72f)
+internal val splashSprout = Rect(0.17535f, 0.12500f, 0.82465f, 0.87500f)
 
 /**
- * The mark alone, filling a box of ratio [MARK_RATIO]; the same shapes and colours the splash shows (brand_colors.xml),
- * so the handoff is invisible. Caping, face, eyes and brim keep their own colours in each appearance, so the mark never
+ * The mark alone, filling a box of ratio [MARK_RATIO]. Caping, face, eyes and brim keep their own colours in each appearance, so the mark never
  * melts into one silhouette or into the canvas.
  */
 @Composable fun BrandMark(modifier: Modifier = Modifier) {
@@ -170,95 +164,6 @@ fun Modifier.nagiSeat(key: String, aroundMark: Boolean = false): Modifier = comp
             key -> flight.landing.value
             else -> if (key == flight.leaving) 0f else 1f
         }
-    }
-}
-
-/** Seats the launch mark lands on, best first: Nagi himself where he stands on the first screen, else the header's mark. */
-private val LANDINGS = listOf("login", "intro", "perch", "brand")
-
-/**
- * Draws the leaf at the splash icon, releases the splash in the next frame, then glides the leaf onto Nagi's caping on the
- * first screen (or the header's mark) on the screen spring; there the mark becomes him. If no seat reports in time, the
- * leaf stays put and fades as the splash goes.
- */
-@Composable fun LaunchMark(handoff: LaunchHandoff, target: MarkTarget, flight: NagiFlight, onDone: () -> Unit) {
-    val progress = remember(handoff) { Animatable(0f) }
-    val fade = remember(handoff) { Animatable(1f) }
-    var seat by remember(handoff) { mutableStateOf<String?>(null) }
-    LaunchedEffect(handoff) {
-        target.flying = true
-        flight.heading = NagiFlight.ANY
-        if (flight.plan == 0) flight.plan = 1
-        try {
-            withFrameNanos { }          // this frame draws our leaf over the splash leaf
-            withFrameNanos { }
-            handoff.release()
-            // The splash leaves asynchronously; flying before it has gone would start the flight unseen (measured on API 35:
-            // the first visible frame already tilted and shrunk). Wait for it, then rest a beat before lifting off.
-            withTimeoutOrNull(600) { while (!handoff.gone()) withFrameNanos { } }
-            withFrameNanos { }
-            delay(120)
-            withTimeoutOrNull(800) { snapshotFlow { LANDINGS.any { it in flight.seats } }.first { it } }
-            withFrameNanos { }          // one more frame, for a better seat that reports just after the first
-            seat = LANDINGS.firstOrNull { it in flight.seats }
-            val key = seat
-            if (key != null) {
-                flight.landing.snapTo(0f)
-                flight.heading = key
-                flight.sweep = 0f
-                flight.aloft = flight.plan
-                progress.animateTo(1f, Motion.screen()) { flight.sweep = value }
-                flight.landed = flight.plan
-                flight.landing.animateTo(1f, tween(140, easing = LinearEasing))   // his seat shows under the mark…
-                target.flying = false
-                fade.animateTo(0f, tween(180, easing = LinearEasing))               // …then the mark gives way to him
-            } else fade.animateTo(0f, Motion.fade(200))   // nowhere to land: the leaf fades, it never just vanishes
-        } finally {
-            target.flying = false
-            flight.heading = null
-            flight.landed = flight.plan
-            onDone()
-        }
-    }
-    // A gliding leaf, not a shrinking icon: it drifts sideways first, then rises to its place on a curve, tilting once
-    // and levelling out as it lands. The tilt follows the same monotonic progress, so it never swings back.
-    val density = LocalDensity.current
-    val from = handoff.from
-    val dest = seat?.let { flight.seats[it] }?.let(::markIn) ?: from
-    val p = progress.value
-    val size = androidx.compose.ui.geometry.lerp(from.size, dest.size, p)
-    val bend = Offset(from.center.x * .35f + dest.center.x * .65f, from.center.y)
-    val center = from.center * (1 - p) * (1 - p) + bend * (2 * p * (1 - p)) + dest.center * (p * p)
-    Box(Modifier.graphicsLayer {
-        translationX = center.x - size.width / 2
-        translationY = center.y - size.height / 2
-        rotationZ = -14f * sin(PI * p).toFloat()
-        alpha = fade.value
-    }) {
-        with(density) { BrandMark(Modifier.size(size.width.toDp(), size.height.toDp())) }
-    }
-}
-
-/**
- * Before the handoff: the leaf where the API 31+ splash draws it (a 192 dp icon in the window centre), so a frame of our
- * window between the system's splash and its copy in our window looks the same. If no handoff comes in 1.5 s (a start
- * without a splash), the stand-in hands its own leaf to [LaunchMark], which flies it onto Nagi as after a splash.
- */
-@Composable fun SplashStandIn(target: MarkTarget, flight: NagiFlight, onLaunch: (LaunchHandoff) -> Unit) {
-    val at = remember { arrayOfNulls<Rect>(1) }     // where the leaf is in the window; read once, so not state
-    LaunchedEffect(Unit) {
-        delay(1500)
-        target.curtainUp = true
-        val from = at[0]
-        if (from != null) onLaunch(LaunchHandoff(from, release = {}))
-        else { target.flying = false; flight.heading = null; flight.hurry() }
-    }
-    BoxWithConstraints(Modifier.fillMaxSize().clearAndSetSemantics { }) {
-        val side = 192.dp
-        val f = splashMarkFraction
-        BrandMark(Modifier.offset(maxWidth / 2 - side / 2 + side * f.left, maxHeight / 2 - side / 2 + side * f.top)
-            .size(side * f.width, side * f.height)
-            .onGloballyPositioned { at[0] = Rect(it.localToWindow(Offset.Zero), it.localToWindow(Offset(it.size.width.toFloat(), it.size.height.toFloat()))) })
     }
 }
 
@@ -364,7 +269,7 @@ internal suspend fun NagiFlight.fly(from: String, to: String, density: Float) {
         if (end == null) { shown.animateTo(0f, tween(200)); return }
         look = sign(end.center.x - start.center.x) * .85f
         aloft = plan
-        progress.animateTo(1f, tween(flightMs(start, end, density), easing = GLIDE)) { sweep = value }
+        progress.animateTo(1f, tween(flightMs(start, end, density), easing = androidx.compose.animation.core.CubicBezierEasing(.45f, 0f, .2f, 1f))) { sweep = value }
         landed = plan
         landing.animateTo(1f, tween(140, easing = LinearEasing))   // the seat shows under him…
         shown.animateTo(0f, tween(180, easing = LinearEasing))      // …then he gives way to it

@@ -20,11 +20,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +73,45 @@ internal class SoilDay(readings: List<Reading>, latest: Reading?) {
         val now = at(minutes) ?: return false
         val before = at((minutes + 60f).coerceAtMost(back.firstOrNull() ?: 0f)) ?: return false
         return now - before >= 8f
+    }
+
+    /** When the soil reaches [low] if it keeps drying as it has since it last got water; null while that is still guesswork. */
+    fun dryAt(low: Double): Instant? {
+        val last = end ?: return null
+        var from = back.lastIndex
+        // Back to the last time water went in: a small wobble of the sensor does not count as water.
+        while (from > 0 && value[from] - value[from - 1] < 4f && back[from - 1] - back[from] <= GAP_MINUTES) from--
+        val minutes = back[from] - back.last()
+        val fall = value[from] - value.last()
+        val left = value.last() - low
+        if (minutes < 360f || fall < 3f || left <= 0) return null
+        val wait = left / fall * minutes
+        return if (wait > 10 * 1440) null else last.plusSeconds((wait * 60).toLong())
+    }
+}
+
+/** "Siram lagi sekitar Jumat.": never more exact than a guess from one day of drying can be. */
+internal fun nextWatering(at: Instant, now: Instant, zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+    val then = at.atZone(zone)
+    val days = java.time.temporal.ChronoUnit.DAYS.between(now.atZone(zone).toLocalDate(), then.toLocalDate())
+    val part = when (then.hour) { in 4..10 -> "pagi"; in 11..14 -> "siang"; in 15..17 -> "sore"; else -> "malam" }
+    return "Siram lagi sekitar " + when {
+        days <= 0 -> if (at <= now) "hari ini." else "nanti $part."
+        days == 1L -> "besok $part."
+        else -> then.dayOfWeek.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.forLanguageTag("id-ID")) + (if (days >= 7) " pekan depan." else ".")
+    }
+}
+
+/** When water went in, in one unbroken run of readings: the last reading before the soil got clearly wetter within an hour. */
+internal fun wateringMoments(run: List<Reading>): List<Instant> = buildList {
+    var quietUntil = Instant.MIN
+    for (i in 1..run.lastIndex) {
+        val now = run[i].value ?: continue
+        if (run[i].at < quietUntil) continue
+        // Weekly readings may stand further apart than an hour, so the one just before always counts.
+        val before = (i - 1 downTo 0).takeWhile { it == i - 1 || Duration.between(run[it].at, run[i].at).toMinutes() <= 60 }
+            .firstOrNull { j -> run[j].value.let { it != null && now - it >= 8.0 } } ?: continue
+        add(run[before].at); quietUntil = run[i].at.plusSeconds(2 * 3600)
     }
 }
 
@@ -147,9 +183,8 @@ internal fun hourLabel(at: Instant, end: Instant, zone: ZoneId = ZoneId.systemDe
 }
 
 /**
- * The last 24 hours under one marker. The day's moisture is the track itself (nights a shade darker, the line ochre below
- * the pot's dry limit), so the finger can aim for the hour it wants. The marker is a plain white pill at rest and turns to clear
- * glass while it is held. A tap travels there; "Sekarang" travels back.
+ * The last 24 hours under one marker, as a ruler whose marks are the day's moisture, so the finger can aim for the hour it
+ * wants. The marker is milky at rest and turns to clear glass while it is held. A tap travels there; "Sekarang" travels back.
  */
 @Composable internal fun SoilTrack(day: SoilDay, time: SoilTime, ref: Reference?, spoken: String, modifier: Modifier = Modifier) {
     val end = day.end ?: return
@@ -160,7 +195,6 @@ internal fun hourLabel(at: Instant, end: Instant, zone: ZoneId = ZoneId.systemDe
     val scope = rememberCoroutineScope()
     val glass = animateFloatAsState(if (time.held) 1f else 0f, if (still) Motion.fade(Motion.REDUCED_FADE) else Motion.liquid(), label = "Penanda jam")
     val track = if (liquidGlassSupported) rememberLayerBackdrop() else null
-    val shape = RoundedCornerShape(16.dp)
     val pill = RoundedCornerShape(50)
     val startMinute = remember(end) { end.atZone(ZoneId.systemDefault()).toLocalTime().toSecondOfDay() / 60 }
     val label = if (time.past) hourLabel(end.minusSeconds(time.minutes * 60L), end) else "Sekarang"
@@ -198,48 +232,37 @@ internal fun hourLabel(at: Instant, end: Instant, zone: ZoneId = ZoneId.systemDe
                 }
             }
         }) {
-            Canvas(Modifier.fillMaxWidth().height(64.dp).align(Alignment.Center).clip(shape).background(p.fill).backdropSource(track)
-                .drawWithCache {
-                    val inset = 16.dp.toPx()
-                    val w = size.width - 2 * inset
-                    val pad = 8.dp.toPx()
-                    fun x(minutes: Float) = inset + (1f - minutes / DAY_MINUTES) * w
-                    fun y(value: Float) = size.height - pad - (size.height - 2 * pad) * (value / 100f).coerceIn(0f, 1f)
-                    val line = Path()
-                    val area = Path()
-                    var from = -1
-                    fun close(to: Int) { area.lineTo(x(day.back[to]), size.height); area.lineTo(x(day.back[from]), size.height); area.close() }
-                    for (i in day.back.indices) {
-                        val px = x(day.back[i])
-                        val py = y(day.value[i])
-                        if (from < 0 || day.back[i - 1] - day.back[i] > GAP_MINUTES) {
-                            if (from >= 0) close(i - 1)
-                            from = i
-                            line.moveTo(px, py); area.moveTo(px, py)
-                        } else { line.lineTo(px, py); area.lineTo(px, py) }
+            // Printed marks, one every half hour: tall where the soil was wet, a dot where nothing was measured, ochre below
+            // the pot's dry limit. Those up to the marker are inked, the hours after it stay faint.
+            Canvas(Modifier.fillMaxWidth().height(64.dp).align(Alignment.Center).backdropSource(track).drawWithCache {
+                val inset = 16.dp.toPx()
+                val w = size.width - 2 * inset
+                val marks = 48
+                val values = FloatArray(marks + 1) { i -> day.at((1f - i / marks.toFloat()) * DAY_MINUTES) ?: Float.NaN }
+                // The day's own range fills the height, so a slow drying still reads; never less than 20 points apart.
+                val known = values.filter { !it.isNaN() }
+                val low = ((known.minOrNull() ?: 0f) - 4f).coerceAtMost((known.maxOrNull() ?: 100f) - 20f)
+                val span = ((known.maxOrNull() ?: 100f) - low).coerceAtLeast(20f)
+                val stroke = 3.dp.toPx()
+                onDrawBehind {
+                    val shown = 1f - time.back / DAY_MINUTES
+                    for (i in 0..marks) {
+                        val f = i / marks.toFloat()
+                        val v = values[i]
+                        val x = inset + f * w
+                        val h = if (v.isNaN()) 0f else 5.dp.toPx() + ((v - low) / span).coerceIn(.04f, 1f) * size.height * .62f
+                        // The ink arrives across one mark, so nothing flips while the marker passes.
+                        val inked = ((shown - f) * marks + .8f).coerceIn(0f, 1f)
+                        val tone = if (ref != null && v < ref.low) p.dryInk else p.water
+                        drawLine(lerp(p.ink, tone, inked), Offset(x, (size.height - h) / 2), Offset(x, (size.height + h) / 2), stroke, StrokeCap.Round, alpha = .28f + .72f * inked)
                     }
-                    if (from >= 0) close(day.back.lastIndex)
-                    val stroke = Stroke(2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-                    onDrawBehind {
-                        // Night by the clock, so the hours read without a row of numbers.
-                        for (h in 0..24) {
-                            val clock = Math.floorMod(startMinute / 60 - h, 24)
-                            if (clock < 6 || clock >= 18) {
-                                val right = x((h * 60f - (60 - startMinute % 60)).coerceAtLeast(0f))
-                                val left = x((h * 60f + startMinute % 60).coerceAtMost(DAY_MINUTES))
-                                if (right > left) drawRect(p.ink, Offset(left, 0f), Size(right - left, size.height), alpha = .06f)
-                            }
-                        }
-                        val limit = ref?.let { y(it.low.toFloat()) } ?: size.height
-                        clipRect(bottom = limit) { drawPath(area, p.water, alpha = .16f); drawPath(line, p.water, style = stroke) }
-                        clipRect(top = limit) { drawPath(area, p.water, alpha = .16f); drawPath(line, p.dryInk, style = stroke) }
-                    }
-                }) {}
+                }
+            }) {}
             Box(Modifier.layout { measurable, constraints ->
                 val g = glass.value
                 val inset = 16.dp.toPx()
-                val w = ((12f + 32f * g).dp.toPx()).roundToInt()
-                val h = ((60f + 12f * g).dp.toPx()).roundToInt()
+                val w = ((26f + 20f * g).dp.toPx()).roundToInt()
+                val h = ((64f + 6f * g).dp.toPx()).roundToInt()
                 val x = inset + (1f - time.back / DAY_MINUTES) * (constraints.maxWidth - 2 * inset)
                 val placeable = measurable.measure(Constraints.fixed(w.coerceAtLeast(1), h.coerceAtLeast(1)))
                 layout(constraints.maxWidth, constraints.maxHeight) {

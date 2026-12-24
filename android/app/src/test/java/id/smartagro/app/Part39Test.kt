@@ -6,10 +6,9 @@ import java.time.Instant
 
 class Part39Test {
     @Test fun measurements() {
-        assertEquals("20" to "%", splitMeasurement(valueWithUnit(Sensor.Moisture, 20.0)))
-        assertEquals("27,0" to "°C", splitMeasurement(valueWithUnit(Sensor.Temperature, 27.0)))
-        assertEquals("6,2" to "pH", splitMeasurement(valueWithUnit(Sensor.Ph, 6.2)))
-        assertEquals("-1,2" to "°C", splitMeasurement("-1,2 °C"))
+        assertEquals("20%", valueWithUnit(Sensor.Moisture, 20.0))
+        assertEquals("27,0 °C", valueWithUnit(Sensor.Temperature, 27.0))
+        assertEquals("pH 6,2", valueWithUnit(Sensor.Ph, 6.2))
     }
 
     @Test fun hold() {
@@ -37,8 +36,7 @@ class Part39Test {
         assertNull(nearestReading(readings.take(1), at, w) { it })
         assertEquals(at, nearestReading(listOf(at), at.plusSeconds(1800), w) { it })
         assertNull(nearestReading(listOf(at), at.plusSeconds(1801), w) { it })
-        assertEquals("— · —", chartHeader("—", null, false))
-        assertEquals("pH 6,2 · Pukul ${hhmm(at)}", chartHeader(valueWithUnit(Sensor.Ph, 6.2), at, false))
+        assertEquals("—", chartTime(null, false))
         val week = HistoryWindow(at, at.plusSeconds(7 * 86400))
         assertEquals(at, nearestReading(listOf(at), at.plusSeconds(14400), week) { it })
         assertNull(nearestReading(listOf(at), at.plusSeconds(14401), week) { it })

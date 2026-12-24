@@ -6,6 +6,8 @@ import java.time.ZoneId
 
 internal data class MonthRecap(
     val month: YearMonth, val careDays: Int, val wateringCount: Int, val topPotId: String, val longestStreak: Int,
+    /** Water poured in the month, from the notes that say how much. */
+    val waterMl: Double = 0.0,
 )
 
 internal fun monthRecap(entries: List<CareEntry>, today: LocalDate, zone: ZoneId = ZoneId.systemDefault()): MonthRecap? {
@@ -20,5 +22,6 @@ internal fun monthRecap(entries: List<CareEntry>, today: LocalDate, zone: ZoneId
     val top = notes.groupingBy { it.unitId }.eachCount().entries
         .minWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key })
     return MonthRecap(month, days.size, notes.count { it.kind == "watering" }, top.key,
-        careStreak(notes, month.atEndOfMonth(), zone).record)
+        careStreak(notes, month.atEndOfMonth(), zone).record,
+        notes.filter { it.kind == "watering" }.sumOf { it.amountMl ?: 0.0 })
 }

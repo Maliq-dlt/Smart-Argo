@@ -14,5 +14,5 @@ for i in range(COLS*ROWS):
     a = np.asarray(im.crop((69, 62, 469, 462)).resize((CELL, CELL), Image.LANCZOS)).astype(float); a[..., 3] = np.clip((a[..., 3]-16)*255/239, 0, 255)*mask  # the faintest, noisy part of the shadow only costs bytes
     u = np.clip((a[ground:, :, 3]-50)/70, 0, 1); a[ground:, :, 3] *= u*u*(3-2*u)  # the leaves' own thin shadow looks like a smudge
     sheet.paste(Image.fromarray(a.round().astype('uint8')), (i % COLS*CELL, i//COLS*CELL))
-for path, cell in (('public/boot-sprout.webp', 264), ('android/app/src/main/res/drawable-nodpi/boot_sprout.webp', CELL)):
+for path, cell in (('public/boot-sprout.webp', 264),):
     out = os.path.join(root, path); sheet.resize((cell*COLS, cell*ROWS), Image.LANCZOS).save(out, quality=70, alpha_quality=85, method=4); print(path, os.path.getsize(out)//1024, 'KB')

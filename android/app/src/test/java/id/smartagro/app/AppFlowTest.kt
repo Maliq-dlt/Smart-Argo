@@ -30,8 +30,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 
-/** Hari ini greets by the hour; the large title is that greeting. */
-private fun hello() = greeting(java.time.LocalTime.now().hour)
+// The glass opens on touch. Nagi's speech bubble can have a separate Compose root.
+internal fun SemanticsNodeInteractionsProvider.tapPotLens() {
+    onNode(isRoot() and hasAnyDescendant(hasContentDescription("Semua pot"))).performTouchInput { click(center) }
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-mdpi")
@@ -226,77 +228,95 @@ class AppFlowTest {
         compose.onNodeWithText("Kata sandi").performTextInput("local-ui-check")
         screenshot("01-login-password")
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
-        compose.onNodeWithText(hello()).assertIsDisplayed()
-        // Hari ini opens with the date; the one practice marker explains itself.
-        compose.onNodeWithText(DAY.format(java.time.LocalDate.now())).assertIsDisplayed()
+        compose.onNodeWithText("Cabai halaman").assertIsDisplayed()
+        compose.onNodeWithContentDescription("30 persen lembap").assertIsDisplayed()
         compose.onNodeWithText("Latihan").performClick()
         compose.onNodeWithText("Mode latihan").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Tutup").performClick()
+        compose.onNodeWithText("Tutup").performClick()
         screenshot("02-products")
-        // Hari ini has no search: the pots are listed by place, and a row opens its plant.
+        compose.onNodeWithContentDescription("Semua pot").performClick()
         compose.onNodeWithText("Cari nama, kode, atau produk").assertDoesNotExist()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Cabai halaman"))
-        // The row can sit under the floating tab bar after the scroll; its own click action opens it either way.
-        compose.onNodeWithText("Cabai halaman").performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNode(hasText("Siram hari ini") and hasAnyAncestor(hasScrollToNodeAction())).assertExists()
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsActions.Expand)).performSemanticsAction(SemanticsActions.Expand)
+        compose.onNode(hasText("Cabai halaman") and hasClickAction()).performScrollTo().assertIsDisplayed().assertIsSelected()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        // Choosing a pot brings it to the front. Tapping the glass opens its readings.
+        compose.tapPotLens()
+        compose.onNodeWithText("Sekarang. Tanah mulai kering. Siram hari ini.").assertIsDisplayed()
         screenshot("03-dashboard")
-        // A dry pot offers one action: picking the amount records it, and Urungkan takes it back before it is sent.
-        compose.onNode(hasText("Catat siram") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        compose.onNodeWithText("Simpan").performClick()
-        compose.onNodeWithText("Siram dicatat", substring = true).assertExists()
-        compose.onNodeWithText("Urungkan").performClick()
-        compose.onNodeWithText("Siram dicatat", substring = true).assertDoesNotExist()
-        compose.onNode(hasText("Catat siram") and hasClickAction()).assertExists()
-        // Kondisi rows open that sensor's chart in place.
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Diagnostik sensor"))
+        val water = compose.onNode(hasText("Siram") and hasClickAction())
+        water.performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Sekarang. Tunggu bacaan berikutnya.").assertIsDisplayed()
+        compose.onNodeWithText("Urungkan").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Tunggu bacaan berikutnya.", substring = true).assertDoesNotExist()
+        water.assertIsEnabled()
         // Undoing a watering note does not bring the pot's water back as news, so nothing opens over the screen.
         compose.onNodeWithTag("island-stack").assertDoesNotExist()
-        compose.onNodeWithText("Diagnostik sensor").performClick()
+        compose.onNodeWithText("pH").performClick()
+        compose.onNodeWithContentDescription("Telusuri bacaan pH tanah").assertExists()
+        screenshot("03-trend-ph")
+        compose.onNodeWithContentDescription("Tutup").performClick()
+        compose.onNodeWithText("Alat").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Periksa sensor").performClick()
         compose.onNodeWithText("Data skenario latihan", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Kering terkonfirmasi", substring = true).assertIsDisplayed()
         compose.onAllNodesWithText("Waktu ukur:", substring = true).onFirst().assertIsDisplayed()
         compose.onAllNodesWithText("Waktu terima: Tidak tersedia").onFirst().assertIsDisplayed()
-        compose.onNodeWithContentDescription("Tutup").performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("pH tanah"))
-        compose.onNodeWithText("pH tanah").performClick()
-        compose.onNodeWithContentDescription("Telusuri bacaan pH tanah").assertExists()
-        screenshot("03-trend-ph")
-        compose.onNodeWithContentDescription("Tutup").performClick()
-        compose.onNodeWithContentDescription("Ubah nama tanaman").performClick()
+        val diagnostics = SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, "Diagnostik sensor")
+        compose.onNode(hasContentDescription("Tutup") and hasAnyAncestor(diagnostics)).performClick()
+        compose.onNodeWithText("Ubah nama pot").performClick()
         compose.onNodeWithContentDescription("Nama tanaman").performTextReplacement("Cabai kebun")
         compose.onNodeWithText("Simpan nama tanaman").performScrollTo().performClick()
-        compose.onAllNodesWithText("Cabai kebun").onFirst().assertExists()
-        // Aktivitas keeps the plant that was open; its charts open the same chart sheet.
+        compose.onNodeWithContentDescription("Tutup").performClick()
+        compose.onNodeWithContentDescription("Kembali ke Hari ini").assert(hasText("Cabai kebun")).performClick()
+        compose.onNodeWithText("Cabai kebun").assertIsDisplayed()
         compose.onNodeWithText("Aktivitas").performClick()
-        compose.onAllNodesWithText("Cabai kebun").onFirst().assertIsDisplayed()
-        compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(
-            androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange)).performScrollToNode(hasText("Jurnal"))
-        // The Kondisi legend names the sensors too (as tabs); the chart card is the button.
-        val phCard = hasText("pH tanah") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button)
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(phCard)
-        compose.onNode(phCard).performClick()
+        val pot = hasText("Cabai kebun") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Tab)
+        compose.onNode(pot).performScrollTo().assertIsDisplayed()
+        // The journal sheet saves an exact amount immediately. Undo belongs to the pot's quick action.
+        compose.onNodeWithContentDescription("Catat perawatan").performClick()
+        compose.onNodeWithText("Catat untuk Cabai kebun").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Takaran air").performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(175f)) }
+        compose.onNodeWithText("Simpan catatan").performScrollTo().performClick()
+        val saved = hasText("Cabai kebun") and hasText("175 mL")
+        val activity = compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        activity.performScrollToNode(saved)
+        compose.onNode(saved).assertIsDisplayed()
+        activity.performScrollToNode(hasText("Grafik"))
+        compose.onNodeWithText("Grafik").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNode(pot).assertIsSelected()
+        val phChoice = hasText("pH") and SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton)
+        activity.performScrollToNode(phChoice)
+        compose.onNode(phChoice).performSemanticsAction(SemanticsActions.OnClick)
+        val phCard = hasText("Rincian pH tanah") and hasClickAction()
+        activity.performScrollToNode(phCard)
+        compose.onNode(phCard).performSemanticsAction(SemanticsActions.OnClick)
         compose.onNodeWithContentDescription("Telusuri bacaan pH tanah").assertExists()
         screenshot("04-history")
         compose.onNodeWithContentDescription("Tutup").performClick()
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
         compose.onNodeWithText("Masuk ke Tane").assertIsDisplayed()
+        val account = compose.onNode(hasScrollToNodeAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        account.performScrollToNode(hasText("Dompet Sinar"))
         compose.onNodeWithText("Dompet Sinar").assertIsDisplayed()
         // Tampilan: picking Gelap switches the app's appearance; Ikuti HP puts it back (Appearance is app-wide state).
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasContentDescription("Gelap"))
-        compose.onNodeWithContentDescription("Gelap").performClick()
+        account.performScrollToNode(hasText("Tampilan dan suara"))
+        compose.onNodeWithText("Tampilan dan suara").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithContentDescription("Gelap").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(2, Appearance.choice)
-        compose.onNodeWithText("Ikuti HP").performClick()
+        compose.onNode(hasText("Ikuti HP") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(0, Appearance.choice)
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Akhiri latihan"))
+        compose.onNodeWithContentDescription("Tutup").performSemanticsAction(SemanticsActions.OnClick)
+        compose.waitForIdle()
+        account.performScrollToNode(hasText("Akhiri latihan"))
         compose.onNodeWithText("Akhiri latihan").assertIsDisplayed()
         screenshot("05-account")
         compose.onNodeWithText("Hari ini").performClick()
-        // Hari ini keeps its scroll, so the greeting is in the bar as well as in the large title.
-        compose.onAllNodesWithText(hello()).onFirst().assertExists()
+        compose.onNodeWithContentDescription("Semua pot").assertIsDisplayed()
+        compose.onNodeWithText("Cabai kebun").assertIsDisplayed()
         compose.onNode(hasText("Akun") and hasClickAction()).performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Akhiri latihan"))
+        account.performScrollToNode(hasText("Akhiri latihan"))
         compose.onNodeWithText("Akhiri latihan").performSemanticsAction(SemanticsActions.OnClick)
         screenshot("10-logout-return")
         compose.onNodeWithText("Tane").assertIsDisplayed()
@@ -318,6 +338,8 @@ class AppFlowTest {
         // busy: no session exists in the test, so a load would sign the state out (as the garden test does).
         set { AppState(screen=Screen.Account,busy=true,email="maliq@example.test",displayName="Maliq Athaya",products=products,catalogLoaded=true,
             securityLoaded=true,security=AccountSecurity(true,null,emptyList()),rewardLoaded=true) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(8_000) // busy on purpose: the loading screen waits its longest, then opens
         compose.onNodeWithText("Maliq Athaya").assertIsDisplayed()
         screenshot("12-akun")
         set { it.copy(screen=Screen.Profile) }
@@ -344,16 +366,28 @@ class AppFlowTest {
             state.value=AppState(screen=Screen.Products,busy=true,email="grower@example.test",catalogLoaded=true,
                 garden=Garden(listOf(GardenSite("site","Pot ruang tamu","pot","indoor")),listOf(plant),0))
         }
-        // The plants are the account's open plant cycles, not its sensor units: a site with a plant and no device still shows.
-        compose.onNodeWithText("Pot ruang tamu").assertIsDisplayed()
-        compose.onNodeWithText("Anggrek ruang tamu").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(8_000) // busy on purpose: the loading screen waits its longest, then opens
+        compose.onNodeWithText("Anggrek ruang tamu").assertIsDisplayed()
+        compose.onNodeWithText("Belum ada sensor. Catat siraman, lalu Tane mengenali iramanya.").assertIsDisplayed()
+        compose.onNodeWithText("hari sejak ditanam").assertIsDisplayed()
+        compose.tapPotLens()
         compose.onNodeWithText("AB-12 \u00b7 Anggrek bulan").assertIsDisplayed()
-        compose.onNodeWithText("Mengamati \u00b7 profil perawatan spesies ini belum dikurasi.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Belum ada unit sensor terhubung ke zona ini. Aplikasi tidak menampilkan bacaan atau saran perangkat tanpa data.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Lihat sensor perangkat").assertDoesNotExist()
+        compose.onNodeWithText("Belum terhubung").assertIsDisplayed()
+        val garden = compose.onNode(hasScrollToNodeAction())
+        garden.performScrollToNode(hasText("Pot ruang tamu \u00b7 Jendela"))
+        compose.onNodeWithText("Pot ruang tamu \u00b7 Jendela").assertIsDisplayed()
+        val learning = "Mengamati \u00b7 profil perawatan spesies ini belum dikurasi."
+        garden.performScrollToNode(hasText(learning))
+        compose.onNodeWithText(learning).assertIsDisplayed()
+        compose.onNodeWithText("Unit sensor").assertDoesNotExist()
+        val noSensor = "Belum ada unit sensor terhubung ke zona ini. Aplikasi tidak menampilkan bacaan atau saran perangkat tanpa data."
+        garden.performScrollToNode(hasText(noSensor))
+        compose.onNodeWithText(noSensor).assertIsDisplayed()
         screenshot("11-native-garden-orchid")
         compose.onNodeWithContentDescription("Kembali ke Tanaman").performClick()
-        compose.onNodeWithText(hello()).assertIsDisplayed()
+        compose.onNodeWithText("Anggrek ruang tamu").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Semua pot").assertIsDisplayed()
     }
     private fun setState(transform: (AppState) -> AppState) = compose.runOnIdle {
         val model=androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
@@ -384,11 +418,7 @@ class AppFlowTest {
         val name = day.month.getDisplayName(java.time.format.TextStyle.FULL, java.util.Locale.forLanguageTag("id-ID"))
         val month = compose.onNodeWithContentDescription("$name, 2 kali siram")
         month.assertIsNotSelected().performClick().assertIsSelected()
-        val detail = "${DAY.format(day)} · disiram 2 kali"
-        compose.onNodeWithContentDescription(detail).performClick()
-        compose.onNodeWithText(detail).assertIsDisplayed()
         screenshot("tahun-200")
-        compose.mainClock.advanceTimeBy(4100)
         compose.onNodeWithText("$name · 2 kali siram").assertIsDisplayed()
     }
 
@@ -444,28 +474,32 @@ class AppFlowTest {
 
     @Test fun focusCardWatersADryPotAndTakesItBack() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
-        compose.onNodeWithText(hello()).assertIsDisplayed()
-        // The focus card leads with the pot that needs water, in words, with the one action that fits.
+        val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
+        compose.onNodeWithContentDescription("Semua pot").assertIsDisplayed()
         compose.onNodeWithText("Cabai halaman").assertIsDisplayed()
         compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertIsDisplayed()
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Sudah disiram").performClick()
-        compose.mainClock.advanceTimeBy(300)
-        compose.onNodeWithText("Tersiram").assertIsDisplayed()
-        compose.onNodeWithText("Urungkan").assertDoesNotExist()
-        compose.mainClock.advanceTimeBy(120)
-        compose.mainClock.autoAdvance = true
-        compose.onNodeWithText("Siram dicatat").assertIsDisplayed()
+        compose.onNodeWithText("Siram").performClick()
+        compose.onNodeWithText("Tunggu bacaan berikutnya.").assertIsDisplayed()
         compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
-        compose.onNodeWithText("Urungkan").performClick()
-        compose.onNodeWithText("Sudah disiram").assertIsDisplayed()
-        compose.onNodeWithText("Siram hari ini.", substring = true).assertIsDisplayed()
+        compose.runOnIdle {
+            val pending = requireNotNull(model.state.pendingCare)
+            assertEquals(model.state.units.single { it.name == "Cabai halaman" }.id, pending.unitId)
+            assertEquals("watering", pending.kind)
+            assertEquals(250.0, requireNotNull(pending.amountMl), 0.0)
+        }
+        compose.onNodeWithText("Urungkan").assertIsDisplayed().performClick()
+        compose.onNodeWithText("Siram").assertIsDisplayed()
+        compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertIsDisplayed()
+        compose.runOnIdle {
+            assertNull(model.state.pendingCare)
+            assertTrue(model.state.careJournal.isEmpty())
+        }
     }
 
     @Test fun aPotToCheckSaysTheSameOnEveryLine() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
-        compose.runOnIdle { model.openUnit(model.state.units.first { it.name == "Cabai balkon" }) }
+        compose.runOnIdle { model.openUnit(model.state.units.first { it.name == "Sirih balkon" }) }
         compose.onNodeWithText("Tanah terbaca kering. Cek aliran air dulu.").assertExists()
         compose.onNodeWithText("Siram hari ini", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Catat siram").assertDoesNotExist()
@@ -477,33 +511,47 @@ class AppFlowTest {
         compose.runOnIdle { model.openUnit(model.state.units.first { it.name == "Cabai halaman" }) }
         val track = compose.onNodeWithContentDescription("Geser jam untuk melihat tanah sebelumnya")
         track.assertExists()
-        compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertExists()
-        track.performSemanticsAction(SemanticsActions.SetProgress) { it(DAY_MINUTES - 720f) }
-        compose.onNodeWithText("saat itu.", substring = true).assertExists()
-        compose.onNodeWithText("Sampai sekarang", substring = true).assertExists()
+        val current = compose.onNodeWithText("Sekarang. Tanah mulai kering. Siram hari ini.")
+        current.assertIsDisplayed()
+        val end = compose.runOnIdle { model.state.history.maxOf { it.at } }
+        val hour = hourLabel(end.minusSeconds(12 * 3600L), end)
+        track.performSemanticsAction(SemanticsActions.SetProgress) { assertTrue(it(DAY_MINUTES - 720f)) }
+        compose.onNode(hasText("$hour. ", substring = true) and hasText("saat itu.", substring = true)).assertIsDisplayed()
+        current.assertDoesNotExist()
         compose.onNodeWithText("Sekarang").performSemanticsAction(SemanticsActions.OnClick)
-        compose.waitForIdle()
-        compose.onNodeWithText("Tanah mulai kering. Siram hari ini.").assertExists()
+        current.assertIsDisplayed()
+        compose.onNodeWithText("saat itu.", substring = true).assertDoesNotExist()
     }
 
     @Test fun practiceWateringFollowsItsPotThroughDetailAndBackUntilTheNextReading() {
         compose.onNodeWithText("Coba tanpa akun").performScrollTo().performClick()
         val model = androidx.lifecycle.ViewModelProvider(compose.activity)[AgroViewModel::class.java]
         val pot = compose.runOnIdle { model.state.units.first { it.name == "Cabai halaman" } }
-        compose.runOnIdle { model.recordCare(pot.id, "watering", java.time.Instant.now(), 120.0, "") }
-        compose.onNodeWithText("Sudah disiram").assertDoesNotExist()
-        compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
-        compose.runOnIdle { model.openUnit(model.state.units.first { it.id != pot.id }) }
-        compose.runOnIdle { model.openUnit(pot) }
-        val recorded = compose.runOnIdle { model.state.careJournal.single().observedAt }
         val advice = compose.runOnIdle { model.state.demoAdvice.getValue(pot.id).action }
-        compose.onNodeWithText(advice).assertDoesNotExist()
-        compose.onNodeWithText("Simulasikan bacaan berikutnya").performSemanticsAction(SemanticsActions.OnClick)
-        // Detail scrolls to the plant before it delivers the next reading. Wait for that event in virtual time.
-        compose.mainClock.advanceTimeUntil(3_000) {
-            model.state.overviews.first { it.id == pot.id }.at?.isAfter(recorded) == true
+        compose.runOnIdle { model.recordCare(pot.id, "watering", java.time.Instant.now(), 250.0, "") }
+        compose.onNodeWithText("Siram lagi").assertIsDisplayed()
+        compose.onNodeWithText("Siram hari ini.", substring = true).assertDoesNotExist()
+        val other = compose.runOnIdle { model.state.units.first { it.id != pot.id } }
+        compose.runOnIdle { model.openUnit(other) }
+        compose.onNodeWithContentDescription("Kembali ke Hari ini").assert(hasText(other.name))
+        compose.onNodeWithText("Siram lagi").assertDoesNotExist()
+        compose.runOnIdle { model.openUnit(pot) }
+        compose.onNodeWithContentDescription("Kembali ke Hari ini").assert(hasText(pot.name))
+        compose.onNodeWithText("Sekarang. Tunggu bacaan berikutnya.").assertIsDisplayed()
+        compose.onNodeWithText(advice, substring = true).assertDoesNotExist()
+        compose.onNodeWithContentDescription("Kembali ke Hari ini").performClick()
+        compose.onNodeWithText("Tunggu bacaan berikutnya.").assertIsDisplayed()
+        val recorded = compose.runOnIdle {
+            assertEquals(setOf(pot.id to IslandKind.Water), wateringHeld(model.state, java.time.Instant.now()))
+            model.state.careJournal.single().observedAt
         }
+        // The practice loop runs on the main looper. A 250 mL pour lifts this pot from 30% to 55%.
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
+            .idleFor(PRACTICE_READING_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+        compose.onNodeWithText("Tunggu bacaan berikutnya.").assertDoesNotExist()
+        compose.onNodeWithContentDescription("55 persen lembap").assertIsDisplayed()
         compose.runOnIdle {
+            assertTrue(model.state.overviews.single { it.id == pot.id }.at?.isAfter(recorded) == true)
             assertFalse(model.state.demoAdvice.containsKey(pot.id))
             assertTrue(model.state.demoAdvice.isNotEmpty())
             assertEquals(listOf(pot.id), model.state.careJournal.map { it.unitId })

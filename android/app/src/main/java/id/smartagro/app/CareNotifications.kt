@@ -231,7 +231,7 @@ internal object CareNotifications {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         return try {
             NotificationManagerCompat.from(context).notify(notice.key, 0, NotificationCompat.Builder(context, CHANNEL)
-                .setSmallIcon(R.drawable.ic_agro_mono).setContentTitle(notice.title).setContentText(notice.body)
+                .setSmallIcon(R.drawable.ic_agro_note).setContentTitle(notice.title).setContentText(notice.body)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
                 .setContentIntent(open).setAutoCancel(true).build())
             true

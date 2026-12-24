@@ -40,16 +40,6 @@ class Part38Test {
         assertEquals(5, totals.last().second)
     }
 
-    @Test fun gridStartsOnMondayAndHandlesSixRows() {
-        assertEquals(0 to 30, monthGrid(YearMonth.of(2025, 9)))
-        assertEquals(6 to 31, monthGrid(YearMonth.of(2026, 3)))
-    }
-
-    @Test fun gridKnowsLeapYears() {
-        assertEquals(3 to 29, monthGrid(YearMonth.of(2024, 2)))
-        assertEquals(5 to 28, monthGrid(YearMonth.of(2025, 2)))
-    }
-
     @Test fun fertilizerOnlyRemovesTheInsertedToken() {
         val note = "  daun baru\nNPK lama"
         assertEquals("Kompos $note", fertilizerNote(note, null, "Kompos"))

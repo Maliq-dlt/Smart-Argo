@@ -46,7 +46,7 @@ internal fun AddSiteSheet(state: AppState, model: AgroViewModel, dismiss: () -> 
     var plantNow by rememberSaveable { mutableStateOf(true) }
     var speciesQuery by rememberSaveable { mutableStateOf("") }
     var selectedSpecies by rememberSaveable { mutableIntStateOf(1) }
-    var nickname by rememberSaveable { mutableStateOf("") }
+    var planted by rememberSaveable { mutableStateOf(LocalDate.now()) }
 
     val kind = if (kindIdx == 0) "pot" else "garden"
     val placement = listOf("indoor", "outdoor", "rooftop")[placementIdx]
@@ -59,7 +59,7 @@ internal fun AddSiteSheet(state: AppState, model: AgroViewModel, dismiss: () -> 
     val coordsValid = placement == "indoor" || ((latRaw.isBlank() && lonRaw.isBlank()) ||
         (lat != null && lon != null && lat in -90.0..90.0 && lon in -180.0..180.0))
     val siteValid = name.trim().length in 1..60 && (kind == "pot" || zones.size in 1..12) && coordsValid
-    val canSave = !state.busy && siteValid && (!plantNow || selectedSpecies in 1..3)
+    val canSave = !state.busy && siteValid
 
     AgroSheet("Tambah pot atau kebun", dismiss) {
         Group(footer = "Pot pribadi membuat satu zona otomatis. Kebun bisa memiliki sampai 12 zona.") {
@@ -92,10 +92,7 @@ internal fun AddSiteSheet(state: AppState, model: AgroViewModel, dismiss: () -> 
         if (plantNow) {
             Spacer(Modifier.height(10.dp))
             SpeciesPicker(speciesQuery, { speciesQuery = it }, selectedSpecies, { selectedSpecies = it })
-            Spacer(Modifier.height(10.dp))
-            Group {
-                FieldRow("Nama tanaman", nickname, { nickname = it.take(60) }, "Opsional, misal Cabai pagi", ime = ImeAction.Done, enabled = !state.busy)
-            }
+            Group { PlantedOn(planted, { planted = it }, !state.busy) }
         }
         if (state.message != null && state.messageIsError) Banner(state.message, Modifier.padding(16.dp), error = true)
         PrimaryButton(
@@ -106,8 +103,8 @@ internal fun AddSiteSheet(state: AppState, model: AgroViewModel, dismiss: () -> 
                     if (placement == "indoor") null else lat,
                     if (placement == "indoor") null else lon,
                     if (plantNow) selectedSpecies else null,
-                    nickname.takeIf { it.isNotBlank() },
-                    LocalDate.now(),
+                    if (plantNow) nicknameFrom(speciesQuery, selectedSpecies) else null,
+                    if (plantNow) planted else LocalDate.now(),
                     dismiss,
                 )
             },
@@ -123,17 +120,15 @@ internal fun AddSiteSheet(state: AppState, model: AgroViewModel, dismiss: () -> 
 internal fun PlantSlotSheet(slot: GardenSlot, state: AppState, model: AgroViewModel, dismiss: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     var speciesId by rememberSaveable { mutableIntStateOf(1) }
-    var nickname by rememberSaveable { mutableStateOf("") }
+    var planted by rememberSaveable { mutableStateOf(LocalDate.now()) }
     AgroSheet("Tanam di ${slot.name}", dismiss) {
         SpeciesPicker(query, { query = it }, speciesId, { speciesId = it })
-        Spacer(Modifier.height(12.dp))
-        Group {
-            FieldRow("Nama panggilan", nickname, { nickname = it.take(60) }, "Opsional", ime = ImeAction.Done, enabled = !state.busy)
-        }
+        Spacer(Modifier.height(8.dp))
+        Group { PlantedOn(planted, { planted = it }, !state.busy) }
         if (state.message != null && state.messageIsError) Banner(state.message, Modifier.padding(16.dp), error = true)
         PrimaryButton(
-            if (state.busy) "Menyimpan…" else "Mulai tanam hari ini",
-            { model.plantInSlot(slot.id, speciesId, LocalDate.now(), nickname.takeIf { it.isNotBlank() }, dismiss) },
+            if (state.busy) "Menyimpan…" else "Tanam",
+            { model.plantInSlot(slot.id, speciesId, planted, nicknameFrom(query, speciesId), dismiss) },
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(),
             enabled = !state.busy,
             busy = state.busy,
@@ -147,7 +142,6 @@ internal fun SwitchPlantSheet(plant: GardenPlant, state: AppState, model: AgroVi
     var outcomeIdx by rememberSaveable { mutableIntStateOf(0) }
     var query by rememberSaveable { mutableStateOf("") }
     var nextSpecies by rememberSaveable { mutableIntStateOf(if (plant.species == 1) 2 else 1) }
-    var nickname by rememberSaveable { mutableStateOf("") }
     AgroSheet("Ganti tanaman", dismiss) {
         Group(footer = "Siklus ${plant.tag} (${plant.name}) ditutup, lalu siklus baru dimulai di zona ${plant.zone}.") {
             OUTCOMES.forEachIndexed { idx, (_, label) ->
@@ -162,13 +156,9 @@ internal fun SwitchPlantSheet(plant: GardenPlant, state: AppState, model: AgroVi
         Spacer(Modifier.height(12.dp))
         SectionTitle("Tanaman pengganti")
         SpeciesPicker(query, { query = it }, nextSpecies, { nextSpecies = it })
-        Spacer(Modifier.height(12.dp))
-        Group {
-            FieldRow("Nama baru", nickname, { nickname = it.take(60) }, "Opsional", ime = ImeAction.Done, enabled = !state.busy)
-        }
         PrimaryButton(
             if (state.busy) "Menyimpan…" else "Tutup & mulai baru",
-            { model.switchGardenPlant(plant.slotId, nextSpecies, LocalDate.now(), OUTCOMES[outcomeIdx].first, nickname.takeIf { it.isNotBlank() }, dismiss) },
+            { model.switchGardenPlant(plant.slotId, nextSpecies, LocalDate.now(), OUTCOMES[outcomeIdx].first, nicknameFrom(query, nextSpecies), dismiss) },
             Modifier.padding(horizontal = 16.dp, vertical = 14.dp).fillMaxWidth(),
             enabled = !state.busy,
             busy = state.busy,
@@ -243,87 +233,6 @@ internal fun CommunityKnowledgeSheet(speciesId: Int, state: AppState, model: Agr
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-internal fun SpeciesPicker(query: String, onQuery: (String) -> Unit, selectedId: Int, onSelect: (Int) -> Unit) {
-    val p = palette
-    val matches = remember(query) { SpeciesCatalog.search(query) }
-    val context = LocalContext.current
-    val haptics = rememberHaptics()
-    fun select(id: Int) {
-        if (id != selectedId) haptics.tick()
-        UiSounds.play(context, UiSounds.Cue.Press)
-        onSelect(id)
-    }
-    SearchField(query, onQuery, "Cari spesies, nama Latin, atau alias", Modifier.padding(horizontal = 16.dp))
-    Spacer(Modifier.height(10.dp))
-    AnimatedVisibility(query.isBlank(), enter = fadeIn(Motion.fade(150)), exit = fadeOut(Motion.fade(150))) {
-        val species = remember { SpeciesCatalog.plantable }
-        val index = species.indexOfFirst { it.speciesId == selectedId }.coerceAtLeast(0)
-        val pager = rememberPagerState(initialPage = index) { species.size }
-        val scope = rememberCoroutineScope()
-        val still = LocalReducedMotion.current
-        val onSettle by rememberUpdatedState { page: Int ->
-            val id = species[page].speciesId
-            if (query.isBlank() && id != selectedId) select(id)
-        }
-        LaunchedEffect(pager) {
-            snapshotFlow { pager.settledPage }.drop(1).collect { onSettle(it) }
-        }
-        LaunchedEffect(index) {
-            if (pager.settledPage != index) {
-                if (still) pager.scrollToPage(index) else pager.animateScrollToPage(index, animationSpec = Motion.element())
-            }
-        }
-        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            val inset = ((maxWidth - 200.dp) / 2).coerceAtLeast(16.dp)
-            HorizontalPager(state = pager, contentPadding = PaddingValues(horizontal = inset), pageSpacing = 8.dp) { page ->
-                val sp = species[page]
-                val chosen = sp.speciesId == selectedId
-                val shape = RoundedCornerShape(28.dp)
-                Column(Modifier.fillMaxWidth().heightIn(min = 248.dp).graphicsLayer {
-                    val distance = abs(pager.currentPage - page + pager.currentPageOffsetFraction).coerceAtMost(1f)
-                    scaleX = if (still) 1f else 1f - .12f * distance
-                    scaleY = scaleX
-                    alpha = 1f - .4f * distance
-                }.clip(shape).background(p.cell)
-                    .then(if (chosen) Modifier.border(1.5.dp, p.tint, shape) else Modifier)
-                    .clickable(role = Role.Button) {
-                        if (page == pager.settledPage) select(sp.speciesId)
-                        else scope.launch {
-                            if (still) pager.scrollToPage(page) else pager.animateScrollToPage(page, animationSpec = Motion.element())
-                        }
-                    }.clearAndSetSemantics {
-                        contentDescription = "${sp.name}, ${sp.latin}"
-                        selected = chosen
-                    }.padding(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center) {
-                    SpeciesPreview(sp.speciesId, sp.maxDay, Modifier.fillMaxWidth().height(166.dp))
-                    Text(sp.name, style = T.headline, color = p.ink, textAlign = TextAlign.Center)
-                    Text(sp.latin, style = T.footnote, color = p.secondary, textAlign = TextAlign.Center)
-                }
-            }
-        }
-    }
-    Group {
-        if (matches.isEmpty()) {
-            EmptyState("Tanaman tidak ditemukan", "Coba nama lain.", "Hapus pencarian") { onQuery("") }
-        } else matches.forEach { sp ->
-            val on = sp.speciesId == selectedId
-            val tierTag = if (sp.curated) "Acuan terkurasi" else "Mode belajar"
-            Cell(
-                sp.name,
-                subtitle = "${sp.latin} · $tierTag" + if (!sp.plantable) " · Belum bisa ditanam" else "",
-                chevron = false,
-                enabled = sp.plantable,
-                trailing = {
-                    if (on) Icon(icon(PhosphorPaths.CheckCircleFill), "Dipilih", Modifier.size(20.dp), tint = p.tint)
-                },
-                onClick = if (sp.plantable) ({ select(sp.speciesId) }) else null,
-            )
         }
     }
 }

@@ -13,6 +13,7 @@ object UiSounds {
         Open(R.raw.sfx_open, .35f), Spread(R.raw.sfx_open), Rise(R.raw.sfx_open), Arrive(R.raw.sfx_open),
         Close(R.raw.sfx_close, .35f), Fold(R.raw.sfx_close), Settle(R.raw.sfx_close), Dismiss(R.raw.sfx_close),
         Pull(R.raw.sfx_pull, .35f), Watered(R.raw.sfx_watered), Ripple(R.raw.sfx_ripple),
+        Pour(R.raw.sfx_pour, .6f), PourShort(R.raw.sfx_pour_short, .55f),
         Confirm(R.raw.sfx_confirm), Linked(R.raw.sfx_confirm),
         Happy(R.raw.sfx_happy), Shine(R.raw.sfx_happy), Worried(R.raw.sfx_worried),
         Streak(R.raw.sfx_streak, .55f),

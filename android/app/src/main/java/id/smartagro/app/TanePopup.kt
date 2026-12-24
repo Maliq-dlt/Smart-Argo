@@ -176,7 +176,7 @@ internal fun menuStep(time: Float, millis: Long, opening: Boolean, scale: Float)
                 val right = end == (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Ltr)
                 val near = with(density) { overlap.toDp() } + 8.dp
                 val far = 12.dp
-                val surface = p.raised.copy(alpha = if (p.dark) .97f else .955f)
+                val surface = p.raised   // solid: words behind it must not show through
                 Box(Modifier.width(width).heightIn(max = height + with(density) { overlap.toDp() })
                     .semantics { paneTitle = label }
                     .pointerInput(close) { detectTapGestures { close() } }
@@ -223,7 +223,7 @@ internal fun menuStep(time: Float, millis: Long, opening: Boolean, scale: Float)
             }
             val above = space.above
             val right = end == (androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Ltr)
-            val surface = p.raised.copy(alpha = if (p.dark) .97f else .955f)
+            val surface = p.raised   // solid: words behind it must not show through
             val rim = remember(p) { Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) .32f else .94f), p.barEdge)) }
             Box(Modifier.width(width).heightIn(max = height)
                 .semantics { paneTitle = label }

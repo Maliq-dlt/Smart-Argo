@@ -9,12 +9,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Context
 import android.os.Build
 import android.os.PersistableBundle
-import androidx.compose.foundation.background
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -22,13 +19,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.Instant
-import java.util.Locale
 
 internal fun copySensitiveText(context: Context, label: String, text: String) {
     val cm = context.getSystemService(ClipboardManager::class.java) ?: return
@@ -73,10 +71,39 @@ private fun PhoneAlerts() {
             CareNotifications.setEnabled(context, true)
             context.startActivity(CareNotifications.settingsIntent(context))
         } else CareNotifications.setEnabled(context, on)
-    }, subtitle = if (!allowed) "Pengiriman diblokir oleh Android" else "Diperiksa berkala saat HP terhubung ke internet", glyph = PhosphorPaths.Bell, glyphColor = palette.tint)
+    }, subtitle = if (!allowed) "Pengiriman diblokir oleh Android" else "Diperiksa berkala saat ada internet")
     if (!allowed) Cell("Pengaturan notifikasi Android", onClick = { context.startActivity(CareNotifications.settingsIntent(context)) })
     if (enabled && !allowed) Cell("Matikan pemeriksaan berkala", onClick = { CareNotifications.setEnabled(context, false) })
-    if (enabled) {
+}
+
+/** Everything about news in one sheet: where it appears, by email or not, which kinds, and a check on demand. */
+@Composable private fun NewsSheet(state: AppState, model: AgroViewModel, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val checked = remember { CareNotifications.lastCheck(context) }
+    AgroSheet("Kabar", onDismiss, expanded = !state.demo) {
+        val alerts = state.alertPreferences
+        Group {
+            if (!state.demo) PhoneAlerts()
+            IslandToggle(state)
+            if (alerts != null && !state.demo) ToggleCell("Kabar lewat email", alerts.emailEnabled, { on -> model.setAlertPreferences(on, alerts.kinds) }, enabled = !state.busy)
+            else if (!state.demo && !state.busy) Cell("Muat pengaturan kabar", onClick = model::loadAlertPreferences)
+        }
+        if (alerts != null && !state.demo) {
+            SectionTitle("Yang dikabarkan")
+            Group(footer = "Berlaku untuk HP dan email. Email hanya dikirim ke alamat yang sudah dikonfirmasi.") {
+                careKinds.forEach { (kind, label) ->
+                    ToggleCell(label, kind in alerts.kinds, { on -> model.setAlertPreferences(alerts.emailEnabled, if (on) alerts.kinds + kind else alerts.kinds - kind) }, enabled = !state.busy)
+                }
+            }
+        }
+        if (!state.demo && CareNotifications.enabled(context)) { Spacer(Modifier.height(12.dp)); Group { CheckNow(checked) } }
+        Spacer(Modifier.height(20.dp))
+    }
+}
+
+@Composable private fun CheckNow(checked: Instant?) {
+    val context = LocalContext.current
+    run {
         val work = remember(context) { androidx.work.WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(CareNotifications.MANUAL) }.collectAsState(emptyList()).value
         val pending = work.any { !it.state.isFinished }
         val last = checked?.let { "Pemeriksaan terakhir berhasil pada ${time(it)}." } ?: "Belum ada pemeriksaan yang berhasil."
@@ -91,156 +118,82 @@ private fun PhoneAlerts() {
     }
 }
 
+private enum class AccountPart { Tools, News, Looks, About, Credits, Share }
+
+/** Akun, on the same ground as the pots: whose garden this is, then one short list. What a row holds opens over it. */
 @Composable
 internal fun AccountScreen(state: AppState, model: AgroViewModel) {
-    val p = palette
-    val uri = rememberSafeUriHandler()
+    val now = rememberNow()
+    val context = LocalContext.current
     var confirmingLogout by rememberSaveable { mutableStateOf(false) }
+    var part by rememberSaveable { mutableStateOf<AccountPart?>(null) }
     var alertsRequested by remember(state.email) { mutableStateOf(false) }
     LaunchedEffect(state.screen, state.demo, state.email, state.busy) {
         if (state.screen == Screen.Account && !state.demo && !state.busy && state.email.isNotBlank() && !alertsRequested && state.alertPreferences == null && !state.alertsUnavailable) {
             alertsRequested = true
             model.loadAlertPreferences()
+            if (state.careShares == null) model.loadCareShares()
         }
     }
+    val pots = remember(state, now) { gardenPots(state, model, now) }
+    val tools = pots.filter { it.unitId != null }
+    fun show(next: AccountPart) { UiSounds.play(context, UiSounds.Cue.Open); part = next }
     TitledScreen("Akun", actions = { RefreshAction(state, model) }) {
         notices(state)
-        if (state.demo) {
-            // As Settings invites "Sign in to your iPhone": the first row is the way to an account.
-            item(key = "demo-card") {
-                Group {
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Masuk") { model.logout() }.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Box(Modifier.size(60.dp).clip(CircleShape).background(p.soft), contentAlignment = Alignment.BottomCenter) {
-                            Nagi(Modifier.width(46.dp).offset(y = 8.dp))
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text("Masuk ke Tane", style = T.title3, color = p.tint)
-                            Text("Anda sedang memakai data latihan. Masuk untuk memantau pot Anda sendiri.", style = T.subhead, color = p.secondary,
-                                modifier = Modifier.padding(top = 2.dp))
-                        }
-                        Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.size(14.dp), tint = p.tertiary)
-                    }
-                }
-            }
-            item(key = "demo-wallet") {
-                Spacer(Modifier.height(12.dp))
-                Group(inset = 60.dp) {
-                    Cell("Dompet ${Sinar.NAME}", value = "Contoh", glyph = PhosphorPaths.Sun, glyphColor = p.sun,
-                        onClick = { model.navigate(Screen.Rewards) })
-                }
-            }
-            item(key = "appearance") { AppearanceGroup(state) }
-            item(key = "about") { AboutGroup() }
-            if (BuildConfig.DEBUG) item(key = "debug") {
-                Group {
-                    Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) })
-                    Cell("Galeri komponen (Debug)", glyph = PhosphorPaths.Swatches, glyphColor = p.secondary, onClick = { model.navigate(Screen.Gallery) })
-                }
-            }
-            // Ending practice is a destructive row at the end, like Sign Out in Settings, not a full-width red button.
-            item(key = "demo-end") {
-                Spacer(Modifier.height(20.dp))
-                Group { Cell("Akhiri latihan", destructive = true, onClick = model::logout) }
-            }
-        } else {
-            item(key = "profile") {
-                val shownName = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
-                Group {
-                    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Buka profil") { model.navigate(Screen.Profile) }.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        AvatarImage(state.avatar, shownName, 56.dp)
-                        Column(Modifier.weight(1f)) {
-                            Text(shownName, style = T.title3, color = p.ink)
-                            Text(state.email, style = T.subhead, color = p.secondary)
-                        }
-                        Icon(icon(PhosphorPaths.CaretRightBold), null, Modifier.size(14.dp), tint = p.tertiary)
-                    }
-                }
-            }
-            item(key = "workspace-group") {
-                SectionTitle("Produk & hadiah")
-                val pts = state.rewardBalance?.available?.let { "${grouped(it)} ${Sinar.NAME}" } ?: if (state.rewardLoaded) "0 ${Sinar.NAME}" else "Memuat…"
-                Group(inset = 60.dp) {
-                    Cell(
-                        "Produk, QR & transfer",
-                        subtitle = "${state.products.size} produk · ${state.units.size} unit aktif",
-                        glyph = PhosphorPaths.Package,
-                        glyphColor = p.tint,
-                        onClick = { model.navigate(Screen.ManageProducts) },
-                    )
-                    Cell(
-                        "Dompet ${Sinar.NAME}",
-                        value = pts,
-                        glyph = PhosphorPaths.Sun,
-                        glyphColor = p.sun,
-                        onClick = { model.navigate(Screen.Rewards) },
-                    )
-                    Cell(
-                        "Bukti kepemilikan",
-                        subtitle = "Riwayat pencatatan kepemilikan on-chain",
-                        glyph = PhosphorPaths.LinkSimple,
-                        glyphColor = p.water,
-                        onClick = { model.navigate(Screen.Proofs) },
-                    )
-                }
-            }
-            item(key = "apk-update") { UpdateAvailableRow() }
-            item(key = "alert-preferences") {
-                SectionTitle("Peringatan")
-                val alerts = state.alertPreferences
-                Group(footer = "Jenis berlaku untuk email dan notifikasi di HP. Email hanya dikirim ke alamat terkonfirmasi.") {
-                    if (alerts == null) {
-                        if (state.busy) Footnote("Memuat pengaturan…")
-                        else EmptyState("Peringatan belum tersedia", "Pengaturan belum bisa dibaca.", "Coba lagi", image = R.drawable.art_galat, onAction = model::loadAlertPreferences)
-                    } else {
-                        ToggleCell("Peringatan email", alerts.emailEnabled, { on -> model.setAlertPreferences(on, alerts.kinds) }, enabled = !state.busy)
-                        careKinds.forEach { (kind, label) ->
-                            ToggleCell(label, kind in alerts.kinds, { on -> model.setAlertPreferences(alerts.emailEnabled, if(on) alerts.kinds + kind else alerts.kinds - kind) }, enabled = !state.busy)
-                        }
-                    }
-                }
-            }
-            item(key = "appearance") { AppearanceGroup(state) }
-            item(key = "security-group") {
-                SectionTitle("Keamanan")
-                val mfaLabel = state.security?.let { if (it.mfaEnabled) "Verifikasi dua langkah aktif" else "Verifikasi dua langkah mati" }
-                Group(inset = 60.dp) {
-                    Cell(
-                        "Keamanan akun",
-                        value = mfaLabel,
-                        glyph = PhosphorPaths.ShieldCheck,
-                        glyphColor = p.tint,
-                        onClick = { model.navigate(Screen.Security) },
-                    )
-                    if (!state.demo) PhoneAlerts()
-                    Cell(
-                        "Buka profil di website",
-                        glyph = PhosphorPaths.ArrowUpRight,
-                        glyphColor = p.secondary,
-                        onClick = { uri.openUri(WEB + "#profil") },
-                    )
-                    if (BuildConfig.DEBUG) {
-                        Cell("Galeri komponen (Debug)", glyph = PhosphorPaths.Swatches, glyphColor = p.secondary, onClick = { model.navigate(Screen.Gallery) })
-                        // A new account's introduction, without making one on the production backend debug talks to.
-                        Cell("Putar perkenalan (Debug)", glyph = PhosphorPaths.Sparkle, glyphColor = p.secondary, onClick = { model.navigate(Screen.Intro) })
-                    }
-                }
-            }
-            item(key = "about") { AboutGroup() }
-            item(key = "privacy") {
-                Spacer(Modifier.height(20.dp))
-                Group(footer = "Penghapusan juga bisa diminta lewat web: live.smart-agro-demo.pages.dev/#hapus-akun") {
-                    Cell("Hapus akun", destructive = true, enabled = !state.busy, onClick = { model.navigate(Screen.DeleteAccount) })
-                }
-            }
-            item(key = "signout") {
-                Spacer(Modifier.height(16.dp))
-                Group {
-                    Cell("Keluar dari akun", glyph = PhosphorPaths.SignOut, glyphColor = p.warn, destructive = true, onClick = { confirmingLogout = true })
-                }
+        item(key = "who") {
+            val name = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
+            NameLabel(if (state.demo) "Masuk ke Tane" else name,
+                if (state.demo) "untuk merawat pot Anda sendiri" else if (pots.isEmpty()) state.email else "merawat ${pots.size} pot",
+                if (state.demo) "Masuk" else "Buka profil", { if (state.demo) model.logout() else model.navigate(Screen.Profile) }, now)
+        }
+        if (!state.demo) item(key = "apk-update") { UpdateAvailableRow() }
+        item(key = "parts") {
+            Group {
+                if (tools.isNotEmpty() || !state.demo) Cell("Alat", value = "${tools.size}", subtitle = toolSentence(tools, now), onClick = { show(AccountPart.Tools) })
+                Cell("Dompet ${Sinar.NAME}", onClick = { model.navigate(Screen.Rewards) },
+                    value = when { state.demo -> "Contoh"; state.rewardBalance != null -> grouped(state.rewardBalance.available); state.rewardLoaded -> "0"; else -> "Memuat…" })
+                Cell("Kabar", onClick = { show(AccountPart.News) })
+                Cell("Tampilan dan suara", value = listOf("Ikuti HP", "Terang", "Gelap")[Appearance.choice.coerceIn(0, 2)], onClick = { show(AccountPart.Looks) })
+                if (!state.demo) Cell("Keamanan akun", onClick = { model.navigate(Screen.Security) },
+                    subtitle = state.security?.let { if (it.mfaEnabled) "Verifikasi dua langkah aktif" else "Verifikasi dua langkah belum aktif" })
+                if (!state.demo && state.careShares?.mayShare == true) Cell("Bagikan cara merawat", subtitle = "Untuk pemilik tanaman yang sama", onClick = { show(AccountPart.Share) })
+                Cell("Tentang Tane", onClick = { show(AccountPart.About) })
             }
         }
+        if (BuildConfig.DEBUG) item(key = "debug") { DebugGroup(state, model) }
+        // Leaving is a plain row at the end, like Sign Out in Settings, not a full-width red button.
+        item(key = "leave") {
+            Spacer(Modifier.height(20.dp))
+            if (state.demo) Group { Cell("Akhiri latihan", destructive = true, onClick = model::logout) }
+            else Group(footer = "Penghapusan juga bisa diminta lewat web: live.smart-agro-demo.pages.dev/#hapus-akun") {
+                Cell("Keluar dari akun", onClick = { confirmingLogout = true }, chevron = false)
+                Cell("Hapus akun", destructive = true, enabled = !state.busy, onClick = { model.navigate(Screen.DeleteAccount) })
+            }
+        }
+    }
+    val close = { UiSounds.play(context, UiSounds.Cue.Close); part = null }
+    when (part) {
+        AccountPart.Tools -> AgroSheet("Alat", close) {
+            Footnote(toolSentence(tools, now))
+            if (tools.isNotEmpty()) Group { tools.sortedByDescending { needsLook(it, now) }.forEach { pot -> key(pot.id) { ToolRow(pot, now) } } }
+            if (!state.demo) {
+                Spacer(Modifier.height(12.dp))
+                Group {
+                    Cell("Kelola alat", subtitle = "Kode QR, kepemilikan, dan pemindahan", onClick = { part = null; model.navigate(Screen.ManageProducts) })
+                    Cell("Bukti kepemilikan", subtitle = "Catatan publik siapa pemilik alat", onClick = { part = null; model.navigate(Screen.Proofs) })
+                }
+            }
+            Spacer(Modifier.height(20.dp))
+        }
+        AccountPart.News -> NewsSheet(state, model, close)
+        AccountPart.Looks -> AgroSheet("Tampilan dan suara", close) {
+            Group { AppearancePicker(); SoundToggle() }
+            Spacer(Modifier.height(20.dp))
+        }
+        AccountPart.About -> AboutSheet(close) { part = AccountPart.Credits }
+        AccountPart.Credits -> CreditsSheet(close)
+        AccountPart.Share -> ShareCareSheet(state, model, close)
+        null -> Unit
     }
 
     if (confirmingLogout) {
@@ -257,109 +210,112 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
 }
 
-@Composable private fun AppearanceGroup(state: AppState) {
-    SectionTitle("Tampilan")
-    Group(footer = "Geser mataharinya untuk mode gelap. Ukuran teks mengikuti pengaturan HP.") { AppearancePicker() }
+/** Silent for over six hours, never heard from, or running low. */
+private fun needsLook(pot: Pot, now: Instant): Boolean {
+    val at = pot.health?.at ?: return true
+    return java.time.Duration.between(at, now).toHours() >= 6 || (pot.health.battery?.volts ?: 9.0) < 3.4
+}
+
+/** What the account knows about its devices, in one sentence. */
+private fun toolSentence(tools: List<Pot>, now: Instant): String = when (val ask = tools.count { needsLook(it, now) }) {
+    0 -> if (tools.isEmpty()) "Belum ada alat." else "Semuanya mengirim kabar."
+    tools.size -> if (ask == 1) "Perlu dilihat." else "Semuanya perlu dilihat."
+    else -> "$ask perlu dilihat, sisanya mengirim kabar."
+}
+
+/** A device is shown as the pot it stands in: when it last sent, and whether its battery needs looking at. */
+@Composable private fun ToolRow(pot: Pot, now: Instant) {
+    val p = palette
+    val stack = largeText()
+    val battery = pot.health?.battery?.volts?.let { if (it < 3.4) "Baterai lemah" else "Baterai cukup" }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Buka pot") { pot.open() }.semantics(mergeDescendants = true) { }.padding(horizontal = 16.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        SmallPot(pot.species, Modifier.size(52.dp, 58.dp))
+        Column(Modifier.weight(1f)) {
+            Text(pot.name, style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
+            Text(ago(pot.health?.at, now), Modifier.padding(top = 2.dp), style = T.subhead, color = p.secondary)
+            if (stack && battery != null) Text(battery, Modifier.padding(top = 2.dp), style = T.subhead, color = if (battery.endsWith("lemah")) p.warn else p.secondary)
+        }
+        if (!stack && battery != null) Text(battery, style = T.subhead, color = if (battery.endsWith("lemah")) p.warn else p.secondary)
+    }
+}
+
+@Composable internal fun IslandToggle(state: AppState) {
     val context = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     var allowed by remember { mutableStateOf(LiveIslandNotifications.hasPermission(context)) }
-    var previewStreak by rememberSaveable { mutableStateOf(false) }
-    var previewHint by remember { mutableStateOf<String?>(null) }
     DisposableEffect(context, owner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                allowed = LiveIslandNotifications.hasPermission(context)
-            }
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) allowed = LiveIslandNotifications.hasPermission(context)
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
-    val askIsland = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Appearance.markIslandPromptAnswered(context, true)
         Appearance.setIsland(context, granted)
         allowed = LiveIslandNotifications.hasPermission(context)
     }
-    val hyperOs = remember { LiveIslandNotifications.isHyperOs() }
-    val footer = if (hyperOs) {
-        "Muncul otomatis di HyperIsland saat ada kabar baru, lalu menutup sendiri. Aktifkan notifikasi mengambang di pengaturan HP bila belum tampil."
-    } else {
-        "Muncul otomatis di island atau bilah atas HP saat ada kabar baru, lalu menutup sendiri tanpa menumpuk."
-    }
-    Group(footer = previewHint ?: footer) {
-        ToggleCell(
-            "Kabar pot di bilah atas",
-            Appearance.island && allowed,
-            { on ->
-                Appearance.markIslandPromptAnswered(context, true)
-                previewHint = null
-                if (on && Build.VERSION.SDK_INT >= 33 &&
-                    androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                    android.content.pm.PackageManager.PERMISSION_GRANTED
-                ) {
-                    askIsland.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                } else if (on && !allowed) {
-                    Appearance.setIsland(context, true)
-                    context.startActivity(LiveIslandNotifications.settingsIntent(context))
-                } else {
-                    Appearance.setIsland(context, on)
-                }
-            },
-            subtitle = if (Appearance.island && !allowed) "Izin notifikasi belum aktif" else "Muncul otomatis saat ada kabar baru",
-        )
-        if (BuildConfig.DEBUG) Cell(
-            "Uji kabar island",
-            subtitle = "Kirim contoh kabar ke island HP selama 10 detik",
-            onClick = {
-                if (!LiveIslandNotifications.hasPermission(context)) {
-                    if (Build.VERSION.SDK_INT >= 33 &&
-                        androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
-                        android.content.pm.PackageManager.PERMISSION_GRANTED
-                    ) {
-                        askIsland.launch(android.Manifest.permission.POST_NOTIFICATIONS)
-                    } else {
-                        context.startActivity(LiveIslandNotifications.settingsIntent(context))
-                    }
-                } else {
-                    val sent = LiveIslandNotifications.notifyPreview(context, state)
-                    previewHint = if (sent) "Contoh kabar dikirim ke island HP." else "Izin notifikasi belum aktif di pengaturan HP."
-                }
-            },
-        )
-        ToggleCell("Suara", Appearance.sounds, { on ->
-            Appearance.setSounds(context, on)
-            if (on) UiSounds.play(context, UiSounds.Cue.Confirm)
-        }, subtitle = "Ikut volume media; diam saat HP senyap atau Jangan Ganggu")
-        if (BuildConfig.DEBUG) Cell("Uji perayaan", onClick = { previewStreak = true })
-        Cell(
-            "Pengaturan notifikasi HP",
-            onClick = { context.startActivity(LiveIslandNotifications.settingsIntent(context)) },
-        )
-    }
-    if (BuildConfig.DEBUG && previewStreak) StreakCelebration(StreakBadge.Tunas, null) { previewStreak = false }
+    ToggleCell("Kabar pot di bilah atas", Appearance.island && allowed, { on ->
+        Appearance.markIslandPromptAnswered(context, true)
+        if (on && Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED) ask.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        else {
+            Appearance.setIsland(context, on)
+            if (on && !allowed) context.startActivity(LiveIslandNotifications.settingsIntent(context))
+        }
+    }, subtitle = when {
+        Appearance.island && !allowed -> "Izin notifikasi belum aktif"
+        LiveIslandNotifications.isHyperOs() -> "Muncul sebentar di HyperIsland saat ada kabar"
+        else -> "Muncul sebentar saat ada kabar, lalu menutup sendiri"
+    })
+    Cell("Pengaturan notifikasi HP", onClick = { context.startActivity(LiveIslandNotifications.settingsIntent(context)) })
 }
 
-@Composable private fun AboutGroup() {
-    val p = palette
-    val uri = rememberSafeUriHandler()
-    var credits by rememberSaveable { mutableStateOf(false) }
+@Composable private fun SoundToggle() {
     val context = LocalContext.current
-    SectionTitle("Tentang Tane")
-    Group(inset = 60.dp) {
-        Cell("Kebijakan privasi", glyph = PhosphorPaths.LockSimple, glyphColor = p.secondary,
-            onClick = { uri.openUri("https://live.smart-agro-demo.pages.dev/privasi.html") })
-        Cell("Tane di website", glyph = PhosphorPaths.ArrowUpRight, glyphColor = p.secondary, onClick = { uri.openUri(WEB) })
-        Cell("Kredit suara dan gambar", glyph = PhosphorPaths.Info, glyphColor = p.secondary, onClick = {
-            UiSounds.play(context, UiSounds.Cue.Open)
-            credits = true
+    ToggleCell("Suara", Appearance.sounds, { on ->
+        Appearance.setSounds(context, on)
+        if (on) UiSounds.play(context, UiSounds.Cue.Confirm)
+    }, subtitle = "Ikut volume media, diam saat HP senyap")
+}
+
+/** Debug builds only: ways to see screens and news without waiting for them. */
+@Composable private fun DebugGroup(state: AppState, model: AgroViewModel) {
+    val context = LocalContext.current
+    var streak by rememberSaveable { mutableStateOf(false) }
+    SectionTitle("Uji (Debug)")
+    Group {
+        Cell("Uji kabar island", onClick = {
+            if (LiveIslandNotifications.hasPermission(context)) LiveIslandNotifications.notifyPreview(context, state)
+            else context.startActivity(LiveIslandNotifications.settingsIntent(context))
         })
-        Cell("Versi", glyph = PhosphorPaths.Info, glyphColor = p.secondary, value = BuildConfig.VERSION_NAME, chevron = false)
+        Cell("Uji perayaan", onClick = { streak = true })
+        Cell("Putar perkenalan (Debug)", onClick = { model.navigate(Screen.Intro) })
+        Cell("Galeri komponen (Debug)", onClick = { model.navigate(Screen.Gallery) })
     }
-    if (credits) AgroSheet("Kredit suara dan gambar", { credits = false }, expanded = true) {
-        Footnote("Suara dari Freesound lewat Openverse, dipotong dan diratakan volumenya.")
-        Footnote("\"Wooden hit short soft\" oleh jorickhoofd (CC BY 4.0) · \"Pop down impact_4\" oleh newlocknew (CC BY 4.0) · \"Complete Chime\" oleh FoolBoyMedia (CC BY 4.0)")
-        Footnote("\"Soft UI Button Click\" oleh Jummit · \"Metal tick 1\" oleh kubawolanin · \"UI Series: Hollow pop\" oleh brandondelehoy · \"digital_whoosh_soft\" oleh ludvique · \"Single Water Drop\" oleh paespedro · \"Water drop / Splash\" oleh bxyorna · \"Chime Notification\" oleh Jofae · \"Sparkling Star 01\" oleh MATRIXXX_ (semua CC0)")
-        Footnote("Gambar tanaman, lencana dan ilustrasi dibuat khusus untuk Tane.")
+    if (streak) StreakCelebration(StreakBadge.Tunas, null) { streak = false }
+}
+
+@Composable private fun AboutSheet(onDismiss: () -> Unit, onCredits: () -> Unit) {
+    val uri = rememberSafeUriHandler()
+    AgroSheet("Tentang Tane", onDismiss) {
+        Group {
+            Cell("Kebijakan privasi", onClick = { uri.openUri("https://live.smart-agro-demo.pages.dev/privasi.html") })
+            Cell("Tane di website", onClick = { uri.openUri(WEB) })
+            Cell("Kredit suara dan gambar", onClick = onCredits)
+            Cell("Versi", value = BuildConfig.VERSION_NAME, chevron = false)
+        }
+        Spacer(Modifier.height(20.dp))
     }
+}
+
+@Composable private fun CreditsSheet(onDismiss: () -> Unit) = AgroSheet("Kredit suara dan gambar", onDismiss, expanded = true) {
+    Footnote("Suara dari Freesound lewat Openverse, dipotong dan diratakan volumenya.")
+    Footnote("Kalimba: \"Kalimba note 8 / C\" dan \"Kalimba note 9 / D\" oleh iainmccurdy (CC BY 4.0) · \"Kalimba (note G)\" oleh sergeeo (CC BY 3.0)")
+    Footnote("Air: \"Watering the plant with cup 01\" oleh CaKon (CC BY 4.0) · \"Water To Glass\" oleh Black_River_Phonogram · \"Single Water Drop\" oleh paespedro · \"water drop 1\" oleh beskhu (CC0)")
+    Footnote("Sentuhan: \"tapping amphora-10\" oleh Thalamus_Lab (CC BY 3.0) · \"Wood Knock Clean Close\" oleh Geoff-Bremner-Audio · \"cup_02\" oleh Nightflame (CC0)")
+    Footnote("Gambar tanaman, lencana dan ilustrasi dibuat khusus untuk Tane.")
 }
 
 @Composable
@@ -399,16 +355,15 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
             SectionTitle("Verifikasi dua langkah")
             Group(inset = 60.dp, footer = "Gunakan aplikasi autentikator (TOTP) untuk melindungi penukaran hadiah dan akses akun.") {
                 if (sec?.mfaEnabled == true) {
-                    Cell("Autentikator TOTP", value = "Aktif", glyph = PhosphorPaths.ShieldCheck, glyphColor = p.tint, chevron = false)
+                    Cell("Autentikator TOTP", value = "Aktif", glyph = PhosphorPaths.ShieldCheck, chevron = false)
                     Cell("Nonaktifkan autentikator", glyph = PhosphorPaths.Key, glyphColor = p.warn, destructive = true, enabled = !state.busy, onClick = { disablingMfa = true })
                 } else {
-                    Cell("Aktifkan autentikator TOTP", subtitle = "Pindai QR atau salin kunci rahasia", glyph = PhosphorPaths.ShieldCheck, glyphColor = p.tint, enabled = !state.busy, onClick = { model.beginTotpSetup() })
+                    Cell("Aktifkan autentikator TOTP", subtitle = "Pindai QR atau salin kunci rahasia", glyph = PhosphorPaths.ShieldCheck, enabled = !state.busy, onClick = { model.beginTotpSetup() })
                 }
                 Cell(
                     "Kode pemulihan",
                     subtitle = rec?.let { "${it.remaining} dari ${it.total} kode tersisa" } ?: "Kode cadangan satu kali pakai",
                     glyph = PhosphorPaths.Keyhole,
-                    glyphColor = p.secondary,
                     enabled = !state.busy && (sec?.mfaEnabled == true),
                     onClick = { generatingCodes = true },
                 )
@@ -417,7 +372,7 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
         item(key = "pw") {
             SectionTitle("Kata sandi & perangkat")
             Group(inset = 60.dp, footer = "Akun Google juga dapat mengatur kata sandi di sini agar dapat masuk memakai email.") {
-                Cell("Atur atau ganti kata sandi", glyph = PhosphorPaths.LockSimple, glyphColor = p.tint, enabled = !state.busy, onClick = { settingPassword = true })
+                Cell("Atur atau ganti kata sandi", glyph = PhosphorPaths.LockSimple, enabled = !state.busy, onClick = { settingPassword = true })
                 Cell("Keluar dari semua perangkat lain", glyph = PhosphorPaths.SignOut, glyphColor = p.warn, enabled = !state.busy, onClick = { model.signOutOtherSessions() })
             }
         }

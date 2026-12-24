@@ -170,8 +170,8 @@ class Part43UiTest {
         compose.onNodeWithText("Latihan").assertIsDisplayed()
         compose.onNodeWithText("Masuk ke Tane").assertDoesNotExist()
 
-        compose.onNodeWithText("Diukur ", substring = true).performSemanticsAction(SemanticsActions.OnClick)
-        val detail = compose.onNodeWithContentDescription("Ubah nama tanaman")
+        compose.tapPotLens()
+        val detail = compose.onNodeWithContentDescription("Kembali ke Hari ini")
         detail.assertExists()
         drag(dispatcher, BackEventCompat.EDGE_RIGHT)
         compose.runOnIdle { dispatcher.dispatchOnBackCancelled() }
@@ -179,6 +179,7 @@ class Part43UiTest {
         drag(dispatcher, BackEventCompat.EDGE_LEFT)
         compose.runOnIdle { dispatcher.onBackPressed() }
         detail.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Semua pot").assertIsDisplayed()
         compose.onNodeWithText("Latihan").assertIsDisplayed()
     }
 

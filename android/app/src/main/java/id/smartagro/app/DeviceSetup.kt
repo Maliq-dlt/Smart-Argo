@@ -323,7 +323,6 @@ internal suspend fun setupHasMoistureCalibration(network: Network): Boolean =
                                     value = if (phSaved) "Tersimpan" else if (phOpen) "Tutup" else "Atur",
                                     subtitle = "Buffer 4,01 lalu 6,86 langsung dari aplikasi",
                                     glyph = PhosphorPaths.Flask,
-                                    glyphColor = p.tint,
                                     enabled = !busy && network != null,
                                     onClick = { phOpen = !phOpen },
                                 )

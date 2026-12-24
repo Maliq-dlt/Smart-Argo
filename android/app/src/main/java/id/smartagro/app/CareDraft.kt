@@ -12,7 +12,7 @@ internal class CareDraftStore(private val prefs: SharedPreferences, endpoint: St
 
     private fun decode(encoded: String): CareDraft {
         val json = JSONObject(encoded)
-        val care = PendingCare(json.id("unit"),json.text("kind"),json.instant("at"),json.nullableNumber("ml"))
+        val care = PendingCare(json.text("unit"),json.text("kind"),json.instant("at"),json.nullableNumber("ml"))
         val id = json.id("request")
         careJournalBody(care.unitId,id,care.kind,care.at,care.amountMl,"")
         val after = json.getLong("send_after")

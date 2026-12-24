@@ -1,5 +1,14 @@
 package id.smartagro.app
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.layout.Box
@@ -134,12 +143,10 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 /**
  * Signing in (signature move 2, first half). Welcome stays put; email sign-in, sign-up, the signup code and the two
- * reset steps open in one sheet that rises over it while Welcome dims and its words fade. Nagi is one object over both,
- * always peeking over an edge: Welcome's button panel, then the rising sheet once its edge reaches him; he rides that
- * edge up, smaller, and keeps reacting to
- * the form (eyes follow the email as it is typed, the caping comes down over his eyes for the password and lifts to
- * peek when the password is shown, a worried face on an error, never a shake). Ritsu stays on Welcome. Dragging the sheet's top edge down carries it along;
- * let go low enough and the sheet closes. Everything moves on the critically damped screen spring.
+ * reset steps open in one sheet that rises over it while Welcome's words fade. Nagi comes up peeking over the sheet's edge
+ * and reacts to the form (eyes follow the email as it is typed, the caping comes down over his eyes for the password and
+ * lifts to peek when the password is shown, a worried face on an error, never a shake). Dragging the sheet's top edge down
+ * carries it along; let go low enough and the sheet closes. Everything moves on the critically damped screen spring.
  */
 @Composable internal fun AuthFlow(state: AppState, model: AgroViewModel, google: (() -> Unit)?) {
     val p = palette
@@ -149,34 +156,20 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     val still = LocalReducedMotion.current
     val open = state.auth != AuthStep.Welcome
     val cue = remember { MascotCue() }
-    var cheer by remember { mutableIntStateOf(0) }
-    var happy by remember { mutableStateOf(false) }
-    LaunchedEffect(cheer) { if (cheer > 0) { happy = true; delay(1400); happy = false } }
     // 0: Welcome alone; 1: the sheet is up. The page that was open stays in the sheet while it goes down.
     val lift = remember { Animatable(if (open) 1f else 0f) }
     LaunchedEffect(open) { if (still) lift.snapTo(if (open) 1f else 0f) else lift.animateTo(if (open) 1f else 0f, Motion.screen()) }
     val sheetShown by remember { derivedStateOf { lift.value > .001f } }
     val last = remember { arrayOf(AuthStep.SignIn) }
     if (open) last[0] = if (state.auth == AuthStep.SignUp) AuthStep.SignIn else state.auth
-    var origin by remember { mutableStateOf(Offset.Zero) }
-    var welcomeSpot by remember { mutableStateOf<Rect?>(null) }
-    val beat = rememberWelcomeBeat(running = !open && !still)
-    // The launch mark lands on him (12b): peeking as the mark does, he lifts his caping a moment later.
-    val mark = LocalMarkTarget.current
-    var lifted by remember { mutableStateOf(mark?.flying != true) }
-    LaunchedEffect(Unit) { if (!lifted && mark != null) { snapshotFlow { mark.flying }.first { !it }; delay(650); lifted = true } }
-    val landing = !lifted
-    BoxWithConstraints(Modifier.fillMaxSize().background(p.canvas).onGloballyPositioned { origin = it.positionInWindow() }) {
+    val sun = rememberWelcomeSun(running = !open && !still)
+    BoxWithConstraints(Modifier.fillMaxSize().background(Terracotta)) {
         val width = constraints.maxWidth.toFloat()
         val sheetTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 132.dp
         val topPx = with(density) { sheetTop.toPx() }
         val travel = constraints.maxHeight - topPx
         val small = with(density) { Size(116.dp.toPx(), (116f / NAGI_RATIO).dp.toPx()) }
-        AuthWelcome(state, model, google, beat, fade = { lift.value }, onCheer = { cheer++ },
-            onMascotSpot = { welcomeSpot = it.translate(-origin) },
-            modifier = if (open) Modifier.clearAndSetSemantics { } else Modifier)
-        // Welcome dims under the sheet (an iOS page sheet), so the sheet's edge reads although both share the canvas color.
-        if (sheetShown) Box(Modifier.fillMaxSize().graphicsLayer { alpha = lift.value }.background(p.shadow))
+        AuthWelcome(state, model, google, sun, fade = { lift.value }, modifier = if (open) Modifier.clearAndSetSemantics { } else Modifier)
         if (open || sheetShown) Column(Modifier.fillMaxSize().padding(top = sheetTop)
             .offset { IntOffset(0, ((1f - lift.value) * travel).roundToInt()) }
             .consumeWindowInsets(WindowInsets.statusBars)
@@ -204,128 +197,59 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
                 }
             }
         }
-        // Where Nagi is, cut at NAGI_PEEK of his height by the edge in front of him: Welcome's button panel, then the rising
-        // sheet's edge once it passes that line. He stays as he is until the sheet reaches him, then shrinks to the sheet's
-        // size and moves to the middle while he rides it up.
-        fun frame(): Rect {
-            val home = welcomeSpot ?: Rect(Offset((width - small.width) / 2, topPx - small.height * NAGI_PEEK), small)
-            val homeEdge = home.top + home.height * NAGI_PEEK
-            val edge = topPx + (1f - lift.value) * travel
-            val k = ((homeEdge - edge) / (homeEdge - topPx).coerceAtLeast(1f)).coerceIn(0f, 1f)
-            val size = Size(home.width + (small.width - home.width) * k, home.height + (small.height - home.height) * k)
-            val left = home.left + ((width - size.width) / 2 - home.left) * k
-            return Rect(Offset(left, minOf(homeEdge, edge) - size.height * NAGI_PEEK), size)
-        }
-        Nagi(Modifier.offset { frame().topLeft.round() }.layout { measurable, _ ->
+        // Nagi belongs to the form: he comes up with the sheet, peeking over its edge (cut at NAGI_PEEK of his height), and
+        // goes down with it. At rest he is wholly below the page.
+        fun frame() = Rect(Offset((width - small.width) / 2, topPx + (1f - lift.value) * (travel + small.height) - small.height * NAGI_PEEK), small)
+        if (open || sheetShown) Nagi(Modifier.offset { frame().topLeft.round() }.layout { measurable, _ ->
             val f = frame()
             val placeable = measurable.measure(Constraints.fixed(f.width.roundToInt(), f.height.roundToInt()))
             layout(placeable.width, placeable.height) { placeable.place(0, 0) }
-        }.nagiSeat("login").peeking(), interactive = true, look = if (open) cue.look else beat.noticed ?: beat.nagiLook,
-            face = if (open) cue.face ?: Face.Neutral else if (landing) Face.Peek else if (happy) Face.Happy else beat.nagiFace)
+        }.nagiSeat("login").peeking(), interactive = true, look = cue.look, face = cue.face ?: Face.Neutral)
     }
 }
 
 /**
- * Welcome (How We Feel pattern): the brand mark and a two-line serif title at the top, and the buttons on a raised panel
- * where the thumb rests. Nagi peeks over that panel's edge, cut a little under his eyes as on the app icon, and Ritsu
- * stands on the edge beside him. The launch mark lands on Nagi himself (the same cut); the rest rises in after it.
- * No decorative icons: the pair carries the picture, and the only logo on a button is Google's own "G".
+ * Welcome: the app icon's sprout alone on terracotta, the sun going round it ([WelcomeScene]). The name is at the top, the
+ * ways in where the thumb rests; nothing else. It looks like no page inside the app on purpose: this is the door.
  */
-@Composable private fun AuthWelcome(state: AppState, model: AgroViewModel, google: (() -> Unit)?, beat: WelcomeBeat, fade: () -> Float, onCheer: () -> Unit,
-                                     onMascotSpot: (Rect) -> Unit, modifier: Modifier = Modifier) {
-    val p = palette
+@Composable private fun AuthWelcome(state: AppState, model: AgroViewModel, google: (() -> Unit)?, sun: WelcomeSun, fade: () -> Float,
+                                     modifier: Modifier = Modifier) {
+    val dark = animateFloatAsState(if (palette.dark) 1f else 0f, settle(.5f), label = "Gelap")
+    val still = LocalReducedMotion.current
     val configured = model.config.valid
-    val words = Modifier.graphicsLayer { alpha = 1f - fade() }
-    BoxWithConstraints(modifier.fillMaxSize().background(p.canvas)) {
-        val tall = maxHeight
-        // WelcomeStack measures header and panel first, then gives WelcomeGarden the exact remaining height on frame 0
-        // (and at least 32 dp of sky above Nagi on 200 % text). Keeping the sky inside WelcomeGarden's own layout box
-        // eliminates both the 1-frame onSizeChanged jump and RenderNode offscreen-layer clipping of sun & clouds when
-        // alpha transitions (sheet fade or launch curtain lift).
-        WelcomeStack(
-            minHeight = tall,
-            modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
-            header = {
+    val words = Modifier.graphicsLayer { alpha = (1f - fade() * 2f).coerceIn(0f, 1f) }
+    var wide by remember { mutableIntStateOf(1) }
+    CompositionLocalProvider(LocalPalette provides WelcomePalette) {
+        val p = palette
+        BoxWithConstraints(modifier.fillMaxSize().onSizeChanged { wide = it.width }
+            .turnsSun(sun, { wide }, enabled = !still && state.auth == AuthStep.Welcome)) {
+            val tall = maxHeight
+            WelcomeScene(sun, { dark.value }, Modifier.fillMaxSize())
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).heightIn(min = tall).then(words), Arrangement.SpaceBetween) {
                 Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 24.dp).padding(top = 28.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        // The brand mark is a toy: a tap turns it and makes the mascot cheer, a drag pulls it and lets it glide home.
-                        BrandMark(Modifier.width(40.dp).leafPlay(onCheer))
-                        Text("Tane", Modifier.padding(start = 10.dp), style = T.headline, color = p.ink)
-                    }
-                    Text("Tanaman sehat,\ntanpa menebak", Modifier.padding(top = 28.dp).then(words).semantics { heading() },
-                        style = T.largeTitle.balanced(), color = p.ink)
-                    Text("Tane memberi tahu kapan pot perlu disiram.", Modifier.padding(top = 10.dp).then(words),
-                        style = T.body, color = p.secondary)
+                    Text("Tane", Modifier.semantics { heading() }, color = p.ink,
+                        style = T.figure.copy(fontSize = capped(56), lineHeight = capped(60), fontWeight = FontWeight.SemiBold))
+                    Text("Tanaman sehat, tanpa menebak", Modifier.padding(top = 4.dp), style = T.body, color = p.ink)
                 }
-            },
-            garden = {
-                // AuthFlow draws Nagi over this spot, so the same Nagi can ride the sign-in sheet's edge. The spot is the part of
-                // him above the panel; he is reported whole, the rest hidden behind the panel. They stand in a small living
-                // garden; a soft light behind the pair lifts it off the hills in both appearances.
-                val glow = if (p.dark) p.tint.copy(alpha = .14f) else p.raised   // dark: a faint green light, white would read grey
-                Box(Modifier.fillMaxWidth().then(words)) {
-                    WelcomeGarden(beat, { 0f }, Modifier.matchParentSize())
-                    Row(Modifier.align(Alignment.BottomCenter).padding(top = 32.dp).drawBehind {
-                        val center = Offset(size.width * .4f, size.height * .62f)
-                        val radius = size.width * .66f
-                        drawCircle(Brush.radialGradient(listOf(glow, glow.copy(alpha = 0f)), center, radius), radius, center)
-                    }, verticalAlignment = Alignment.Bottom) {
-                        Spacer(Modifier.width(212.dp).aspectRatio(NAGI_RATIO / NAGI_PEEK).onGloballyPositioned {
-                            val seen = it.boundsInWindow()
-                            onMascotSpot(Rect(seen.left, seen.top, seen.right, seen.top + seen.height / NAGI_PEEK))
-                        })
-                        Ritsu(Modifier.padding(start = 6.dp).width(58.dp), face = beat.ritsuFace, look = beat.ritsuLook,
-                            interactive = true, onTap = { beat.asks.trySend(Unit) }, tapLabel = "Minta Ritsu menyiram tunas")
-                        WaterSprout(beat, Modifier.padding(start = 2.dp).size(30.dp, 56.dp))
-                    }
-                }
-            },
-            panel = {
-                // Settled on frame 0 behind the lifting AppLaunchLoading curtain, so the scene reveals with zero blink.
-                Column(Modifier.fillMaxWidth().clip(SheetShape).background(p.raised).navigationBarsPadding()
-                    .padding(horizontal = 24.dp).padding(top = 24.dp, bottom = 12.dp)) {
-                    Column(Modifier.widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally).then(words)) {
+                // Room for the sprout even when large text makes the page scroll.
+                Spacer(Modifier.height(280.dp))
+                Column(Modifier.navigationBarsPadding().padding(horizontal = 24.dp).padding(bottom = 8.dp)
+                    .widthIn(max = 440.dp).fillMaxWidth().align(Alignment.CenterHorizontally)) {
+                    CompositionLocalProvider(LocalPalette provides LightPalette) {
                         if (!configured) Banner("Akun belum tersedia di versi ini. Anda tetap bisa mencoba tanpa akun.", Modifier.padding(bottom = 12.dp))
                         state.message?.let { Banner(it, Modifier.padding(bottom = 12.dp), state.messageIsError) }
-                        if (google != null) {
-                            BrandButton(if (state.busy) "Membuka Google…" else "Lanjut dengan Google", R.drawable.ic_google_g, google,
-                                Modifier.fillMaxWidth(), enabled = configured && !state.busy, busy = state.busy)
-                            TintedButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) },
-                                Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = !state.busy)
-                        } else {
-                            PrimaryButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) }, Modifier.fillMaxWidth(), enabled = !state.busy)
-                            TintedButton("Buat akun", { model.authStep(AuthStep.SignUp) }, Modifier.padding(top = 10.dp).fillMaxWidth(),
-                                enabled = !state.busy)
-                        }
-                        PlainButton("Coba tanpa akun", model::demo, Modifier.padding(top = 6.dp).align(Alignment.CenterHorizontally),
-                            enabled = !state.busy)
+                        if (google != null) BrandButton(if (state.busy) "Membuka Google…" else "Lanjut dengan Google", R.drawable.ic_google_g, google,
+                            Modifier.fillMaxWidth(), enabled = configured && !state.busy, busy = state.busy)
                     }
+                    if (google != null) TintedButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) },
+                        Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = !state.busy)
+                    else {
+                        PrimaryButton("Masuk dengan email", { model.authStep(AuthStep.SignIn) }, Modifier.fillMaxWidth(), enabled = !state.busy)
+                        TintedButton("Buat akun", { model.authStep(AuthStep.SignUp) }, Modifier.padding(top = 10.dp).fillMaxWidth(), enabled = !state.busy)
+                    }
+                    PlainButton("Coba tanpa akun", model::demo, Modifier.padding(top = 4.dp).align(Alignment.CenterHorizontally), enabled = !state.busy)
                 }
-            },
-        )
-    }
-}
-
-@Composable private fun WelcomeStack(
-    minHeight: Dp,
-    modifier: Modifier = Modifier,
-    header: @Composable () -> Unit,
-    garden: @Composable () -> Unit,
-    panel: @Composable () -> Unit,
-) {
-    Layout(content = { header(); garden(); panel() }, modifier = modifier) { measurables, constraints ->
-        val w = constraints.maxWidth
-        val loose = Constraints(minWidth = w, maxWidth = w, minHeight = 0, maxHeight = Constraints.Infinity)
-        val headerP = measurables[0].measure(loose)
-        val panelP = measurables[2].measure(loose)
-        val minGardenH = (minHeight.roundToPx() - headerP.height - panelP.height).coerceAtLeast(0)
-        val gardenP = measurables[1].measure(
-            Constraints(minWidth = w, maxWidth = w, minHeight = minGardenH, maxHeight = Constraints.Infinity),
-        )
-        layout(w, headerP.height + gardenP.height + panelP.height) {
-            headerP.placeRelative(0, 0)
-            gardenP.placeRelative(0, headerP.height)
-            panelP.placeRelative(0, headerP.height + gardenP.height)
+            }
         }
     }
 }
@@ -382,7 +306,7 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             }
         }
     }
-    Column(Modifier.fillMaxSize().background(p.canvas)) {
+    Column(Modifier.fillMaxSize().page(p)) {
         NavBar("", 0f, titleAlpha = 0f, back = "Awal", onBack = { if (!state.busy) model.authStep(AuthStep.Welcome, email) })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
@@ -608,7 +532,7 @@ private val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 @Composable private fun StepPage(back: String, onBack: () -> Unit, glyph: String, title: String, text: AnnotatedString?, busy: Boolean,
                                  spoken: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     val p = palette
-    Column(Modifier.fillMaxSize().background(p.canvas)) {
+    Column(Modifier.fillMaxSize().page(p)) {
         // The way back stays visible while a request runs; it just waits (no button that blinks away and back).
         NavBar("", 0f, titleAlpha = 0f, back = back, onBack = { if (!busy) onBack() })
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(bottom = 24.dp),

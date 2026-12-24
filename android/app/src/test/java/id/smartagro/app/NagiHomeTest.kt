@@ -36,7 +36,8 @@ class NagiHomeTest {
             val now = runCatching { floatingNagi().getUnclippedBoundsInRoot().bottom.value }.getOrDefault(Float.NaN)
             calm = if (abs(now - last) < .5f) calm + 1 else 0
             last = now
-            if (calm >= 3) return floatingNagi()
+            // Not while the loading screen is still over him: a drag would land on that.
+            if (calm >= 3 && compose.onAllNodesWithText("Menyiapkan kebun").fetchSemanticsNodes().isEmpty()) return floatingNagi()
         }
         throw AssertionError("Nagi never came to stand on the bar")
     }

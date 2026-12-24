@@ -138,6 +138,7 @@ public struct SpeciesSpec: Identifiable, Equatable, Hashable, Sendable {
     public let category: String
     public let form: String
     public let tier: String
+    public let generic: Bool
     public let aliases: [String]
     public let latin: String
     public let scene: String?
@@ -156,6 +157,7 @@ public struct SpeciesSpec: Identifiable, Equatable, Hashable, Sendable {
         category: String,
         form: String,
         tier: String,
+        generic: Bool = false,
         aliases: [String],
         latin: String,
         scene: String?,
@@ -170,6 +172,7 @@ public struct SpeciesSpec: Identifiable, Equatable, Hashable, Sendable {
         self.category = category
         self.form = form
         self.tier = tier
+        self.generic = generic
         self.aliases = aliases
         self.latin = latin
         self.scene = scene
@@ -253,6 +256,48 @@ public enum SpeciesCatalog: Sendable {
             maxDay: 180,
             phases: learningPhases
         ),
+        SpeciesSpec(
+            id: "hortensia", speciesID: 5, tag: "HT", name: "Hortensia",
+            category: "hias", form: "semak", tier: "belajar",
+            aliases: ["hortensia", "hydrangea", "kembang bokor", "bunga bokor"], latin: "Hydrangea macrophylla",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
+        SpeciesSpec(
+            id: "bentuk-perdu", speciesID: 101, tag: "PD", name: "Perdu",
+            category: "hias", form: "semak", tier: "belajar", generic: true,
+            aliases: [], latin: "",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
+        SpeciesSpec(
+            id: "bentuk-daun-lebar", speciesID: 102, tag: "DL", name: "Daun lebar",
+            category: "hias", form: "roset", tier: "belajar", generic: true,
+            aliases: [], latin: "",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
+        SpeciesSpec(
+            id: "bentuk-daun-tegak", speciesID: 103, tag: "DT", name: "Daun tegak",
+            category: "hias", form: "roset", tier: "belajar", generic: true,
+            aliases: [], latin: "",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
+        SpeciesSpec(
+            id: "bentuk-menjuntai", speciesID: 104, tag: "MJ", name: "Menjuntai",
+            category: "hias", form: "menjuntai", tier: "belajar", generic: true,
+            aliases: [], latin: "",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
+        SpeciesSpec(
+            id: "bentuk-berdaging", speciesID: 105, tag: "BD", name: "Berdaging",
+            category: "hias", form: "roset", tier: "belajar", generic: true,
+            aliases: [], latin: "",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
+        SpeciesSpec(
+            id: "bentuk-berbunga", speciesID: 106, tag: "BB", name: "Berbunga",
+            category: "hias", form: "semak", tier: "belajar", generic: true,
+            aliases: [], latin: "",
+            scene: nil, growthDays: 120, maxDay: 180, phases: learningPhases
+        ),
     ]
 
     public static var plantable: [SpeciesSpec] { all.filter(\.plantable) }
@@ -264,6 +309,7 @@ public enum SpeciesCatalog: Sendable {
         if lower.contains("bawang") { return all[1] }
         if lower.contains("anggrek") { return all[2] }
         if lower.contains("peoni") || lower.contains("peony") { return all[3] }
+        if all[4].aliases.contains(where: { lower.contains($0) }) { return all[4] }
         if lower.contains("cabai") || lower.contains("cabe") || lower.contains("lombok") || lower.contains("capsicum") {
             return all[0]
         }

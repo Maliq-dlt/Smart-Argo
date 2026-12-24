@@ -196,11 +196,9 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
     var why by rememberSaveable(unit.id) { mutableStateOf(false) }
     var diagnostics by rememberSaveable(unit.id) { mutableStateOf(false) }
     var inspectingProfile by rememberSaveable(unit.id) { mutableStateOf(false) }
-    var practice by rememberSaveable { mutableStateOf(false) }
     var confirmingRise by remember(unit.id) { mutableStateOf<WateringRise?>(null) }
     var watering by rememberSaveable(unit.id) { mutableStateOf(false) }
     var chart by rememberSaveable(unit.id) { mutableStateOf<Sensor?>(null) }
-    val uri = rememberSafeUriHandler()
     val scope = rememberCoroutineScope()
     val view = PotView(state, unit)
     val cycle = view.cycle
@@ -279,10 +277,10 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
     val stageLayer = if (liquidGlassSupported) rememberLayerBackdrop() else null
     val listLayer = if (liquidGlassSupported) rememberLayerBackdrop() else null
     val under = if (stageLayer != null && listLayer != null) rememberCombinedBackdrop(stageLayer, listLayer) else null
-    val sheetOpen = renaming || why || diagnostics || inspectingProfile || practice || confirmingRise != null || watering || chart != null
+    val sheetOpen = renaming || why || diagnostics || inspectingProfile || confirmingRise != null || watering || chart != null
     val pull = detailPull(list, state.screen == Screen.Dashboard && !sheetOpen, fromHome, if (fromHome) model::back else onFadeBack)
     Box(Modifier.fillMaxSize().then(if (fromHome) Modifier.zoom("unit-${unit.id}") else Modifier)
-        .then(pull).background(p.canvas)) {
+        .then(pull).page(p)) {
         Box(Modifier.fillMaxWidth().height(stage).backdropSource(stageLayer)) {
             val pots = if (many) listOfNotNull(unit, state.units.getOrNull(index - 1), state.units.getOrNull(index + 1)) else listOf(unit)
             val views = pots.map { if (it == unit) view else PotView(state, it) }
@@ -393,10 +391,10 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                     // At very large text the name takes the whole width (one size smaller) and the capsule goes under it.
                     if (largeText()) {
                         Text(unit.name, Modifier.semantics { heading() }, style = T.title1, color = p.ink)
-                        if (state.demo) Box(Modifier.padding(top = 6.dp)) { PracticeCapsule({ practice = true }) }
+                        if (state.demo) Box(Modifier.padding(top = 6.dp)) { PracticeCapsule(model::logout) }
                     } else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text(unit.name, Modifier.weight(1f, fill = false).semantics { heading() }, style = T.largeTitle, color = p.ink)
-                        if (state.demo) PracticeCapsule({ practice = true })
+                        if (state.demo) PracticeCapsule(model::logout)
                     }
                     Text(listOfNotNull(unit.crop, today?.let { "Hari ke-$it" }).joinToString(" · "), Modifier.padding(top = 2.dp),
                         style = T.subhead, color = p.secondary)
@@ -513,7 +511,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                         ConditionRow(Sensor.Ph, h, ref, state.demo) { chart = Sensor.Ph }
                         volts?.let { Cell("Baterai", subtitle = if (it < 3.4) "Lemah" else "Cukup",
                             value = String.format(java.util.Locale.forLanguageTag("id-ID"), "%.2f V", it), chevron = false) }
-                        Cell("Diagnostik sensor", glyph = PhosphorPaths.Info, glyphColor = p.secondary, onClick = { diagnostics = true })
+                        Cell("Diagnostik sensor", glyph = PhosphorPaths.Info, onClick = { diagnostics = true })
                     }
                 }
             }
@@ -605,7 +603,6 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                                 "Siklus, panen & komunitas",
                                 subtitle = "${cycle.tag} · Ganti tanaman, lepas sensor, atau berbagi pola",
                                 glyph = PhosphorPaths.ArrowsLeftRight,
-                                glyphColor = p.tint,
                                 onClick = { model.openGardenFromDetail(cycle) },
                             )
                         }
@@ -615,11 +612,9 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                                 value = unit.profileVersion?.let { "v$it" },
                                 subtitle = "Lihat sumber bukti & ganti versi profil",
                                 glyph = PhosphorPaths.Leaf,
-                                glyphColor = p.tint,
                                 onClick = { inspectingProfile = true },
                             )
                         }
-                        Cell("Kelola pot di website", glyph = PhosphorPaths.LinkSimple, glyphColor = p.secondary, onClick = { uri.openUri(WEB + "#simulasi") })
                     }
                 }
             }
@@ -643,7 +638,6 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
     chart?.let { s -> ChartSheet(state, model, s, ref) { chart = null } }
     if (diagnostics) SensorDiagnosticsSheet(unit, h, state.demo, state.demoScenarios[unit.id]) { diagnostics = false }
     if (inspectingProfile) ProfileInspectAssignSheet(unit, state, model) { inspectingProfile = false }
-    if (practice) PracticeSheet({ practice = false; model.logout() }) { practice = false }
     confirmingRise?.let { rise ->
         WaterSheet(unit.name, renderFor(species.speciesId, today), null, { confirmingRise = null }) { amount ->
             model.recordCareWithUndo(unit.id, "watering", amount, rise.to)

@@ -22,6 +22,9 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -374,9 +377,9 @@ private val None = mutableFloatStateOf(0f)
     })
 }
 
-/** [header] draws the small pot and the figure; Rincian turns it off because its sheet already shows the plant's own pot and amount. */
+/** [header] draws the plant's own pot, soaked as high as the amount, and the figure; Rincian turns it off because its sheet already shows the plant's own pot and amount. */
 @Composable internal fun WaterRuler(amount: Double, color: State<Color>, enabled: Boolean, edit: () -> Unit,
-                                    header: Boolean = true, set: (Int) -> Unit) {
+                                    header: Boolean = true, art: PotArt = PotArt.Cabai, set: (Int) -> Unit) {
     val p = palette
     val still = LocalReducedMotion.current
     val context = LocalContext.current
@@ -388,12 +391,9 @@ private val None = mutableFloatStateOf(0f)
     var selected by remember { mutableIntStateOf(snapWaterAmount(amount.toFloat())) }
     var lastTick by remember { mutableLongStateOf(-40L) }
     var precise by remember { mutableStateOf(amount != selected.toDouble()) }
-    var tilt by remember { mutableFloatStateOf(0f) }
-    val slope = animateFloatAsState(if (still) 0f else tilt, Motion.element(), label = "Miring")
     val fill = animateFloatAsState(.08f + .9f * waterShare(amount), if (still) snap() else Motion.screen(), label = "Takaran")
     fun choose(at: Float) {
         val next = at.coerceIn(1f, LAST.toFloat())
-        tilt = (next - position).coerceIn(-1f, 1f)
         position = next
         val ml = snapWaterAmount(next * STEP)
         if (!precise && ml == selected) return
@@ -410,25 +410,7 @@ private val None = mutableFloatStateOf(0f)
     LaunchedEffect(enabled) { if (!enabled) motion?.cancel() }
     val number = amount.toBigDecimal().stripTrailingZeros().toPlainString().replace('.', ',')
     Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        if (header) Spacer(Modifier.size(96.dp, 72.dp).drawWithCache {
-            val pot = Path().apply {
-                moveTo(0f, 0f); lineTo(size.width, 0f); lineTo(size.width * .86f, size.height)
-                lineTo(size.width * .14f, size.height); close()
-            }
-            val water = Path()
-            val rim = Stroke(3.dp.toPx(), join = StrokeJoin.Round)
-            onDrawBehind {
-                val y = size.height * (1f - fill.value)
-                val d = slope.value * 4.dp.toPx()
-                water.rewind()
-                water.moveTo(0f, y + d); water.lineTo(size.width, y - d)
-                water.lineTo(size.width, size.height); water.lineTo(0f, size.height); water.close()
-                drawPath(pot, p.cell)
-                clipPath(pot) { drawPath(water, color.value, alpha = .78f) }
-                drawPath(pot, p.pot, style = rim)
-                drawLine(p.potRim, Offset(-4.dp.toPx(), 0f), Offset(size.width + 4.dp.toPx(), 0f), 6.dp.toPx(), StrokeCap.Round)
-            }
-        })
+        if (header) SheetPot(art, { fill.value }, Modifier.height(if (largeText()) 150.dp else 236.dp))
         fun type() {
             motion?.cancel()
             UiSounds.play(context, UiSounds.Cue.Open)
@@ -450,7 +432,6 @@ private val None = mutableFloatStateOf(0f)
                 if (!target.isFinite() || !precise && snapWaterAmount(target) == selected) false else {
                     motion?.cancel()
                     choose(snapWaterAmount(target).toFloat() / STEP)
-                    tilt = 0f
                     true
                 }
             }
@@ -464,16 +445,11 @@ private val None = mutableFloatStateOf(0f)
             }, tap = { at ->
                 motion?.cancel()
                 choose((position + (at.x - size.width / 2f) / pitch).roundToInt().toFloat())
-                tilt = 0f
             }, end = { velocity ->
                 val v = if (still) 0f else -velocity / pitch
                 val target = (position + v * .12f).roundToInt().coerceIn(1, LAST).toFloat()
                 motion = scope.launch {
-                    try {
-                        if (still) choose(target) else animate(position, target, v, spring(dampingRatio = 1f, stiffness = 260f)) { x, _ ->
-                            choose(x)
-                        }
-                    } finally { tilt = 0f }
+                    if (still) choose(target) else animate(position, target, v, spring(dampingRatio = 1f, stiffness = 260f)) { x, _ -> choose(x) }
                 }
             }) { _, delta ->
                 val raw = origin - delta.x / pitch
@@ -492,6 +468,30 @@ private val None = mutableFloatStateOf(0f)
                     2.dp.toPx(), StrokeCap.Round)
             }
             drawLine(color.value, Offset(center.x, 8.dp.toPx()), Offset(center.x, size.height - 8.dp.toPx()), 4.dp.toPx(), StrokeCap.Round)
+        }
+    }
+}
+
+/** The plant's own picture for a sheet: closed, or cut open with the soil soaked to [level]. [grains] 0..1 drops feed onto the soil. */
+@Composable internal fun SheetPot(art: PotArt, level: (() -> Float)?, modifier: Modifier = Modifier, grains: () -> Float = { 0f }) {
+    val pictures = rememberPotPictures(art)
+    val feed = palette.sun
+    Canvas(modifier.fillMaxWidth()) {
+        val all = pictures ?: return@Canvas
+        val w = all.closed.width * size.height / all.closed.height
+        val left = ((size.width - w) / 2).roundToInt()
+        fun draw(image: ImageBitmap) = drawImage(image, dstOffset = IntOffset(left, 0), dstSize = IntSize(w.roundToInt(), size.height.roundToInt()),
+            filterQuality = FilterQuality.Medium)
+        if (level == null) draw(all.closed) else {
+            draw(all.dry)
+            clipRect(top = size.height * (art.lo + (art.hi - art.lo) * level().coerceIn(0f, 1f))) { draw(all.wet) }
+        }
+        val t = grains()
+        if (t > 0f && t < 1f) for (i in 0 until 14) {
+            val own = ((t - i * .02f) / .74f).coerceIn(0f, 1f)
+            if (own <= 0f || own >= 1f) continue
+            val x = size.width / 2 + ((i * 37 % 29) / 14f - 1f) * w * .11f
+            drawCircle(feed, (1.6f + i % 3 * .5f).dp.toPx(), Offset(x, size.height * (.3f + (art.hi - .3f) * own * own)), alpha = min(1f, own * 5f))
         }
     }
 }

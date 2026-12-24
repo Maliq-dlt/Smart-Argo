@@ -43,9 +43,9 @@ import androidx.compose.ui.unit.dp
                 Cell("Coba alat tersambung", Modifier.onGloballyPositioned { link.anchor = it },
                     onClick = { link.play("gallery") }, chevron = false)
                 link.row("gallery")
-                Cell(Sensor.Moisture.label, glyph = PhosphorPaths.DropFill, glyphColor = p.water, value = reading(Sensor.Moisture, 62.0), onClick = {})
-                Cell("Suhu tanah", glyph = PhosphorPaths.Thermometer, glyphColor = p.sun, value = "27,4 °C", onClick = {})
-                Cell("pH tanah", glyph = PhosphorPaths.Flask, glyphColor = p.tint, value = "6,4")
+                Cell(Sensor.Moisture.label, glyph = PhosphorPaths.DropFill, value = reading(Sensor.Moisture, 62.0), onClick = {})
+                Cell("Suhu tanah", glyph = PhosphorPaths.Thermometer, value = "27,4 °C", onClick = {})
+                Cell("pH tanah", glyph = PhosphorPaths.Flask, value = "6,4")
                 ToggleCell("Bagikan ke komunitas", share, { share = it }, glyph = PhosphorPaths.UsersThree, glyphColor = Moss,
                     subtitle = "Tiga angka per siklus, tanpa identitas.")
             }

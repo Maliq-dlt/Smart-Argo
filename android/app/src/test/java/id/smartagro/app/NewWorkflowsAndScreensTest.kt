@@ -74,6 +74,8 @@ class NewWorkflowsAndScreensTest {
         // busy: there is no session in the test, so any load would end it (the buttons this test presses ignore busy).
         setState { it.copy(screen = Screen.DeleteAccount, busy = true, email = "grower@example.test", displayName = "Maliq", products = listOf(prod), catalogLoaded = true,
             securityLoaded = true, security = AccountSecurity(false, null, emptyList())) }
+        compose.waitForIdle()
+        compose.mainClock.advanceTimeBy(8_000) // busy on purpose: the loading screen waits its longest, then opens
         compose.onNodeWithText("Sebelum menghapus akun").assertIsDisplayed()
         compose.onNodeWithContentDescription("Langkah 1 dari 3").assertExists()
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("SA-POT-0001"))
@@ -90,9 +92,9 @@ class NewWorkflowsAndScreensTest {
     }
 
     @Test fun speciesCatalogSearchAndPhasesMatchContract() {
-        assertEquals(4, SpeciesCatalog.all.size)
-        assertEquals(3, SpeciesCatalog.plantable.size)
-        assertFalse(SpeciesCatalog.byId("peoni")!!.plantable)
+        assertEquals(11, SpeciesCatalog.all.size)
+        assertEquals(SpeciesCatalog.all, SpeciesCatalog.plantable)
+        assertTrue(SpeciesCatalog.all.all { it.plantable })
         assertEquals(1, SpeciesCatalog.search("lombok").first().speciesId)
         assertEquals(3, SpeciesCatalog.search("phalaenopsis").first().speciesId)
         val chiliPhases = SpeciesCatalog.phaseRanges(1)
@@ -257,14 +259,9 @@ class NewWorkflowsAndScreensTest {
                 historyLoaded = true,
             )
         }
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(ORIGIN_LABEL))
-        compose.onNodeWithText(ORIGIN_LABEL).assertIsDisplayed()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Sehat"))
-        // Scrolling to the next section lifts the buttons clear of the floating tab bar, which would take the tap.
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Kondisi"))
-        compose.onNodeWithText("Sehat").performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Pengecekan terakhir: sehat."))
-        compose.onNodeWithText("Pengecekan terakhir: sehat.").assertIsDisplayed()
+        compose.onNodeWithText(ORIGIN_LABEL).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Sehat").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Pengecekan terakhir: sehat.").performScrollTo().assertIsDisplayed()
     }
 
     @Config(sdk = [34], qualifiers = "w320dp-h640dp-mdpi")
@@ -336,16 +333,19 @@ class NewWorkflowsAndScreensTest {
                 historyLoaded = true,
                 careLoaded = true,
                 careUnitId = unitId,
+                soilMonth = SoilMonthState(unitId, java.time.YearMonth.now()),
             )
         }
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Siklus, panen & komunitas"))
-        compose.onNodeWithText("Profil agronomi").assertExists()
-        compose.onNodeWithText("Siklus, panen & komunitas").performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Alat").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        compose.onNodeWithText("Acuan perawatan").assertHasClickAction()
+        compose.onNodeWithContentDescription("Tutup").performClick()
+        val cycle = compose.onNodeWithText("Tanaman ini")
+        cycle.performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Ganti atau tutup siklus"))
-        compose.onNodeWithText("Ganti atau tutup siklus").assertExists()
+        compose.onNodeWithText("Ganti atau tutup siklus").assertIsDisplayed()
         compose.onNodeWithContentDescription("Kembali ke Cabai teras").performClick()
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Siklus, panen & komunitas"))
-        compose.onNodeWithText("Siklus, panen & komunitas").assertExists()
+        compose.onNodeWithContentDescription("Kembali ke Hari ini").assert(hasText("Cabai teras"))
+        cycle.performScrollTo().assertIsDisplayed()
     }
 
     @Test fun transferStepUpSheetOpensUnderSecureFlagAndRecoveryEnforces20Chars() {

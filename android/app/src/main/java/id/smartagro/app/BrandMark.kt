@@ -13,8 +13,8 @@ internal const val MARK_BRIM = "M7.38,105.33Q89.66,115.98 165.13,78.11"
 internal const val MARK_BRIM_WIDTH = 3f
 
 /** Caping, face, eyes and brim in each appearance; brand_colors.xml in res/values and res/values-night holds the same for the splash. */
-internal val MARK_LIGHT = listOf(Color(0xFF2F5A3C), Color(0xFF18211B), Color(0xFFF3F5EE), Color(0xFFC3DF95))
-internal val MARK_DARK = listOf(Color(0xFFB4C4A4), Color(0xFF4A574E), Color(0xFFF3F5EE), Color(0xFFE4F2C9))
+internal val MARK_LIGHT = listOf(Color(0xFFB8552F), Color(0xFF26140B), Color(0xFFFFF6EA), Color(0xFFF2B58C))
+internal val MARK_DARK = listOf(Color(0xFFD98A5F), Color(0xFF4A3226), Color(0xFFFFF6EA), Color(0xFFF6D3B4))
 internal const val MARK_W = 170.7911f
 internal const val MARK_H = 133.1492f
 /** Where the mark's box starts in Nagi's 240-unit drawing (Mascots.kt), so the launch mark can land on Nagi's own caping. */

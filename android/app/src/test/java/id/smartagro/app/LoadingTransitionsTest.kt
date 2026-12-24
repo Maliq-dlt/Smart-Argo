@@ -6,11 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
-import kotlin.random.Random
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -23,59 +21,30 @@ import org.robolectric.annotation.Config
 class LoadingTransitionsTest {
     @get:Rule val compose = createAndroidComposeRule<MainActivity>()
 
-    @Test fun mascotPlayRotationShufflesAllEightSetsWithoutImmediateRepeats() {
-        MascotPlayRotation.resetForTest()
-        val seeded = Random(20261209)
-        val total = MascotPlaySet.entries.size
-        assertEquals(8, total)
-        val firstRound = List(total) { MascotPlayRotation.next(seeded) }
-        assertEquals(total, firstRound.toSet().size)
-        assertEquals(MascotPlaySet.entries.toSet(), firstRound.toSet())
-        val secondRound = List(total) { MascotPlayRotation.next(seeded) }
-        assertEquals(total, secondRound.toSet().size)
-        // Shuffled bags must not stay locked to the fixed enum declaration order or repeat back-to-back.
-        assertNotEquals("shuffled order must differ from fixed enum order", MascotPlaySet.entries.toList(), firstRound)
-        val combined = firstRound + secondRound
-        for (i in 1 until combined.size) {
-            assertNotEquals("adjacent login sets must differ", combined[i - 1], combined[i])
-        }
-        // Multiple fresh cold starts with different seeds must not always start on the same first set.
-        val firstPicks = (1..12).map { seed ->
-            MascotPlayRotation.resetForTest()
-            MascotPlayRotation.next(Random(seed * 7919))
-        }.toSet()
-        assertTrue("fresh launches should vary opening mascot game: $firstPicks", firstPicks.size >= 4)
+    @Test fun theOpeningShadowStandsAtTheHour() {
+        assertEquals(.5f, sunNow(java.time.LocalTime.NOON), .001f)
+        assertEquals(.5f, sunNow(java.time.LocalTime.MIDNIGHT), .001f)
+        assertEquals(.25f, sunNow(java.time.LocalTime.of(9, 0)), .001f)
+        assertEquals(.94f, sunNow(java.time.LocalTime.of(17, 59)), .001f)
+        assertEquals(.06f, sunNow(java.time.LocalTime.of(18, 0)), .001f)
     }
 
-    @Test fun loginGardenCurtainPlaysAllEightSetsAndFinishesCleanly() {
-        val state = AppState(screen = Screen.Products, demo = true)
-        var current by mutableStateOf<MascotPlaySet?>(null)
-        val finished = mutableListOf<MascotPlaySet>()
-        compose.mainClock.autoAdvance = false
-        compose.runOnUiThread {
-            compose.activity.setContent {
-                AgroTheme(false) {
-                    current?.let { active ->
-                        LoginGardenCurtain(active, state) {
-                            finished += active
-                            current = null
-                        }
-                    }
-                }
-            }
-        }
-        for (playSet in MascotPlaySet.entries) {
-            compose.runOnIdle {
-                androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { current = playSet }
-            }
-            compose.mainClock.advanceTimeByFrame()
-            // Step across rise (280 ms), gameplay midpoint (1750 ms), and morning-fog clear (460 ms).
-            listOf(320L, 600L, 600L, 650L, 1200L).forEach { compose.mainClock.advanceTimeBy(it) }
+    @Test fun gardenOpeningWaitsForTheFirstReadingsButNeverForever() {
+        for (answers in listOf(true, false)) {
+            var show by mutableStateOf(true)
+            var busy by mutableStateOf(true)
+            var covered = 0
+            compose.mainClock.autoAdvance = false
+            compose.runOnUiThread { compose.activity.setContent { AgroTheme(false) { if (show) GardenOpening({ busy }, { covered++ }) { show = false } } } }
+            compose.waitForIdle() // composed before the clock moves
+            compose.mainClock.advanceTimeBy(2200)
+            assertTrue("still up while the readings are loading", show)
+            assertEquals("the garden is built once, behind the seedling", 1, covered)
+            if (answers) compose.runOnUiThread { androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { busy = false } }
+            compose.mainClock.advanceTimeBy(if (answers) 1100 else 3400)
             compose.waitForIdle()
-            assertEquals("playSet $playSet must finish cleanly", null, current)
-            assertTrue("playSet $playSet must invoke onDone", playSet in finished)
+            assertFalse("gone after ${if (answers) "the answer" else "the longest wait"}", show)
         }
-        assertEquals(MascotPlaySet.entries, finished)
     }
 
     /**
@@ -97,7 +66,7 @@ class LoadingTransitionsTest {
             compose.activity.setContent {
                 AgroTheme(false) {
                     if (show) {
-                        AppLaunchLoading(handoff, target, flight, splashDark = true, isRestoring = { false }) {
+                        AppLaunchLoading(handoff, target, flight, isRestoring = { false }) {
                             releasedBeforeDone = releaseCount > 0
                             doneCount++
                             show = false
@@ -121,7 +90,7 @@ class LoadingTransitionsTest {
             )
         }
 
-        // Let two pixel-locked frames + Opsi 1 launch (including dark->light morph) + rounded curtain lift finish cleanly.
+        // Let two pixel-locked frames + the launch screen (including dark->light morph) finish cleanly.
         compose.mainClock.advanceTimeBy(2500)
         compose.waitForIdle()
 
@@ -149,7 +118,7 @@ class LoadingTransitionsTest {
             compose.activity.setContent {
                 AgroTheme(false) {
                     if (show) {
-                        AppLaunchLoading(null, target, flight, splashDark = false, isRestoring = { restoring }) {
+                        AppLaunchLoading(null, target, flight, isRestoring = { restoring }) {
                             doneCount++
                             show = false
                         }

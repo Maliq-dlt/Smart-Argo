@@ -152,7 +152,12 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
  * near the bar and he settles back onto it; anywhere else he stays. One tap: a line about the pot; two taps: ask him.
  */
 @Composable internal fun FloatingNagi(model: AgroViewModel, state: AppState, subject: String?, scrolled: () -> Float, visible: Boolean) {
-    val unit = (if (state.screen == Screen.Products) state.units.firstOrNull { it.id == subject } else null)
+    val unit = (when (state.screen) {
+        Screen.Products -> state.units.firstOrNull { it.id == subject }
+        // In Aktivitas he speaks about the pot chosen there.
+        Screen.History -> state.units.firstOrNull { it.id == state.activityPot } ?: state.selectedUnit ?: state.units.firstOrNull()
+        else -> null
+    })
         ?: state.selectedUnit ?: state.units.firstOrNull { it.id == subject } ?: state.units.firstOrNull()
     val now = rememberNow()
     val still = LocalReducedMotion.current
@@ -204,16 +209,33 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
             var busy by remember { mutableStateOf(false) }
             // 38f: in full view he covers the words above the bar, so he rests behind it with only his caping showing. He
             // comes out when there is something to show (this pot was watered or its state changed) or when he is touched.
-            var rest by rememberSaveable { mutableStateOf(false) }
+            var rest by rememberSaveable { mutableStateOf(greeting == null) }
             val facts = remember(state, unit, now) { unit?.let { potFacts(state, it, now) } }
             val watered = unit != null && state.pendingCare?.unitId == unit.id
             val mood = moodFace(facts)
             var known by remember { mutableStateOf(unit?.id to mood) }
+            // Between the big number and the button, so he never stands on Urungkan (Maliq 23 Dec).
+            val gap = (maxX * .4f).coerceIn(margin, maxX)
             LaunchedEffect(unit?.id, mood, watered) {
-                if (watered || known.first == unit?.id && known.second != mood) rest = false
+                val news = state.screen in listOf(Screen.Products, Screen.History) && (watered || known.first == unit?.id && known.second != mood)
                 known = unit?.id to mood
+                if (!news) return@LaunchedEffect
+                if (state.screen == Screen.Products && onBarNow(left) && !held && !talking) {
+                    val to = Offset(gap, perch.y)
+                    if (still) at.snapTo(to) else at.animateTo(to, tween(420, easing = FastOutSlowInEasing))
+                    left = floatArrayOf(gap / maxX, 1f)
+                }
+                rest = false
             }
             LaunchedEffect(talking, held) { if (talking || held) rest = false }
+            // The first visit to Aktivitas: he comes along, looks over the bar, then only his leaves stay up.
+            var cameAlong by rememberSaveable { mutableStateOf(false) }
+            LaunchedEffect(state.screen) {
+                if (state.screen != Screen.History || cameAlong) return@LaunchedEffect
+                delay(450)
+                cameAlong = true
+                rest = false
+            }
             LaunchedEffect(rest, talking, held, onBar, mood, watered) {
                 if (rest || talking || held || !onBar) return@LaunchedEffect
                 delay(NAGI_SEEN_MS)
@@ -236,7 +258,9 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 hide -> Motion.element()
                 else -> Motion.screen()
             }, label = "Nagi mengintip")
-            val depth = h * .92f - with(density) { 22.dp.toPx() }
+            // How much of the caping shows while he rests: on Hari ini its tip, on a page of text nothing, or it would cover words.
+            val tip by animateFloatAsState(if (state.screen != Screen.Account) with(density) { 22.dp.toPx() } else 0f, tween(300, easing = Motion.Emphasized), label = "Ujung caping")
+            val depth = h * .92f
             // Now and then, while he sits on the bar, he gets up and walks along it to another seat: eased start and stop,
             // a step every 16 dp as a smooth up-and-down (one cosine per step, nothing sprung), leaning and looking the way
             // he goes. When the screen reports a pot or chart above the bar, he stops under it and looks up for a moment.
@@ -315,12 +339,12 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 .width(width)
                 .nagiSeat("perch")
                 .graphicsLayer {
-                    translationY = sunk() * depth
+                    translationY = sunk() * (depth - tip)
                     alpha = if (still) abs(2f * sink.value - 1f) else 1f
                 }
                 .drawWithContent {
                     if (sunk() == 0f) drawContent()
-                    else clipRect(bottom = size.height - sunk() * (size.height - 22.dp.toPx())) {
+                    else clipRect(bottom = size.height - sunk() * (size.height - tip)) {
                         this@drawWithContent.drawContent()
                     }
                 }

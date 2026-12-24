@@ -48,6 +48,24 @@ class Arrival(val at: Long = android.os.SystemClock.uptimeMillis()) { val order 
 val LocalArrival = staticCompositionLocalOf<Arrival?> { null }
 
 /**
+ * One visit to a page through the menu. Whatever builds itself up (a number, the soil, the jug) asks here first and does it
+ * once: scrolled off the page and back it is simply there (Maliq 24 Dec). [plays] is false when the page was only returned to.
+ */
+class Visit(private var plays: Boolean = true) {
+    private val seen = HashMap<String, Any>()
+    /** True the first time [part] asks, and again when it asks for another [version] of itself. */
+    fun first(part: String, version: Any = Unit): Boolean { val before = seen.put(part, version); return if (before == null) plays else before != version }
+    /** Another chapter of the same page was chosen: it builds itself too. */
+    fun turn() { seen.clear(); plays = true }
+}
+val LocalVisit = staticCompositionLocalOf<Visit?> { null }
+@Composable internal fun rememberFirst(part: String, version: Any = Unit): Boolean {
+    val visit = LocalVisit.current
+    val still = LocalReducedMotion.current
+    return remember { visit?.first(part, version) ?: true } && !still
+}
+
+/**
  * A card that is on screen when its screen arrives fades in and rises 14 dp, 45 ms after the card above it (at most
  * 270 ms late), so a tab comes in top to bottom. Cards that scroll into view later are simply there.
  */

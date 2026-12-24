@@ -33,7 +33,7 @@ private fun islandItem(state: AppState, unit: PlantUnit, cycle: GardenPlant?, no
     val day = cycle?.let { ChronoUnit.DAYS.between(it.plantedOn, today).toInt().coerceAtLeast(0) }
         ?: (if (state.demo) practiceDay(unit.id) else 30)
     val moisture = h.moisture?.takeIf { it in 0.0..100.0 }
-    val care = potCare(state, unit, h, if (state.demo && species.curated) referenceFor(species.speciesId) else null, now)
+    val care = potCare(state, unit, h, if (state.demo) practiceReferenceFor(species.speciesId) else null, now)
     fun item(kind: IslandKind, words: String, value: String = "–", reading: String = "") =
         IslandNews(unit, care, kind, words, value, listOf(unit.name, words, reading).filter { it.isNotBlank() }.joinToString(", "),
             speciesId = species.speciesId, day = day, moisture = moisture)
@@ -77,13 +77,21 @@ private fun islandItem(state: AppState, unit: PlantUnit, cycle: GardenPlant?, no
         "$percent%", "Kelembapan $percent persen")
 }
 
-/** A watering note (still undoable, or saved in the last three hours) with no reading after it yet. */
+/** How long water takes to reach the probe. A dry reading sooner than this after a watering says nothing yet. */
+private val SOAK_TIME = Duration.ofMinutes(30)
+
+/** A watering note (still undoable, or saved in the last three hours) that no reading has answered yet. */
 internal fun waitsForReading(state: AppState, unitId: String, now: Instant): Boolean {
     val noted = state.pendingCare?.takeIf { it.unitId == unitId && it.kind == "watering" }?.at
         ?: state.careJournal.filter { it.unitId == unitId && it.kind == "watering" }.maxOfOrNull { it.observedAt }
             ?.takeIf { Duration.between(it, now).toHours() < 3 }
         ?: return false
-    return state.overviews.find { it.id == unitId }?.at?.isAfter(noted) != true
+    val read = state.overviews.find { it.id == unitId }?.at ?: return true
+    if (!read.isAfter(noted)) return true
+    if (!read.isBefore(noted.plus(SOAK_TIME))) return false
+    val unit = state.units.find { it.id == unitId } ?: return false
+    val species = state.garden?.plants?.firstOrNull { it.unitId == unitId && it.endedOn == null }?.let { SpeciesCatalog.byCode(it.species) } ?: SpeciesCatalog.ofCrop(unit.crop)
+    return potCare(state, unit, health(state, unit, now), if (state.demo) practiceReferenceFor(species.speciesId) else null, now).attention == Attention.NeedsWater
 }
 
 /** Pots that already asked for water and were answered with a note: their water is not news again when the note is

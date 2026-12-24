@@ -79,7 +79,7 @@ fun parseDeviceIssues(json: JSONObject): List<DeviceIssue> {
 }
 internal fun liveReferenceFor(species: SpeciesSpec?, plant: CarePlant?, demo: Boolean): Reference? {
     val curated = species?.takeIf { it.curated }?.let { referenceFor(it.speciesId) }
-    if (demo) return curated
+    if (demo) return species?.let { practiceReferenceFor(it.speciesId) }
     val lo = plant?.bandLow
     val hi = plant?.bandHigh
     if (lo != null && hi != null && lo < hi) {

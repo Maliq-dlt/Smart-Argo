@@ -203,6 +203,9 @@ object Appearance {
     }
 }
 
+/** From "Terang" on the left to "Gelap" on the right, as a share of the picture's width. */
+private const val CROSSING = .6f
+
 @Composable internal fun AppearancePicker() {
     val p = palette
     val context = LocalContext.current
@@ -244,8 +247,8 @@ object Appearance {
                     origin = position
                     automatic = false
                 }, end = { settle(position >= .5f) }) { _, delta ->
-                    // The sun crosses .59 of the width, so it stays under the finger that carries it.
-                    val x = (origin + delta.x / (size.width * .59f)).coerceIn(0f, 1f)
+                    // The light crosses this much of the width, so it stays under the finger that carries it.
+                    val x = (origin + delta.x / (size.width * CROSSING)).coerceIn(0f, 1f)
                     val night = x >= .5f
                     if (night != selected) haptics.tick()
                     selected = night
@@ -273,6 +276,7 @@ object Appearance {
                 val glow = h * .62f
                 val sunlight = Brush.radialGradient(0f to Sky.Day.light.copy(alpha = .9f), .3f to lerp(Sky.Day.light, LightPalette.sun, .25f).copy(alpha = .34f),
                     1f to Color.Transparent, center = Offset.Zero, radius = glow)
+                val nightfall = Brush.horizontalGradient(.25f to Color.Transparent, 1f to Sky.Night.top.copy(alpha = .7f))
                 val moonlight = Brush.radialGradient(listOf(Sky.Night.light.copy(alpha = .4f), Color.Transparent), Offset.Zero, glow * .8f)
                 val moon = Path.combine(PathOperation.Difference, Path().apply {
                     addOval(Rect(Offset.Zero, h * .115f))
@@ -287,23 +291,28 @@ object Appearance {
                     val shine = (3 * t - 2).coerceIn(0f, 1f)
                     if (shine > 0f) for (i in stars.indices step 2) {
                         drawCircle(Sky.Day.light, (if (i % 4 == 0) 1.2f else .8f) * density,
-                            Offset(w * stars[i], h * stars[i + 1]), alpha = shine)
+                            Offset(w * stars[i], h * stars[i + 1]), alpha = (shine * 2 - (1 - stars[i])).coerceIn(0f, 1f)) // the right ones first
                     }
-                    translate(w * (.22f + .59f * t), h * (.27f + .62f * t * t)) {
-                        drawCircle(sunlight, glow, Offset.Zero, alpha = 1f - .5f * t)
-                        drawCircle(lerp(Sky.Day.light, Sky.Dusk.light, t), body, Offset.Zero)
-                    }
-                    val v = 1f - t
-                    translate(w * (.23f - .11f * v), h * (.27f + .65f * v * v)) {
-                        drawCircle(moonlight, glow * .8f, Offset.Zero, alpha = t)
-                        drawPath(moon, Sky.Day.light)
+                    // Night comes in from its own side, the right.
+                    drawRect(nightfall, alpha = 4 * t * (1 - t))
+                    // One light crosses from left to right under the finger: the sun goes down behind the hills in the middle
+                    // and comes up beyond them as the moon.
+                    val dip = kotlin.math.sin(Math.PI.toFloat() * t).let { it * it }
+                    translate(w * (.2f + CROSSING * t), h * (.27f + .7f * dip)) {
+                        if (t < .5f) {
+                            drawCircle(sunlight, glow, Offset.Zero, alpha = 1f - t)
+                            drawCircle(lerp(Sky.Day.light, Sky.Dusk.light, 2 * t), body, Offset.Zero)
+                        } else {
+                            drawCircle(moonlight, glow * .8f, Offset.Zero, alpha = 2 * t - 1)
+                            drawPath(moon, Sky.Day.light)
+                        }
                     }
                     // Nearer ground is deeper in colour; the farthest ridge is half lost in the haze of the sky.
                     val haze = lerp(LightPalette.canvas, Sky.Night.bottom, t)
-                    val green = lerp(LightPalette.leaf2, lerp(Sky.Moss.top, Sky.Night.bottom, .35f), t)
-                    val ground = lerp(LightPalette.leaf, lerp(Sky.Moss.top, Sky.Night.top, .4f), t)
-                    drawPath(ridge, lerp(green, haze, .62f))
-                    drawPath(far, lerp(green, haze, .3f))
+                    val hill = lerp(LightPalette.pot, lerp(DarkPalette.potRim, Sky.Night.bottom, .35f), t)
+                    val ground = lerp(LightPalette.potRim, lerp(DarkPalette.soilWet, Sky.Night.top, .4f), t)
+                    drawPath(ridge, lerp(hill, haze, .62f))
+                    drawPath(far, lerp(hill, haze, .3f))
                     drawPath(near, ground)
                     for (i in shoots.indices step 3) {
                         val x = w * shoots[i]
