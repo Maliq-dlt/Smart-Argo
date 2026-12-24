@@ -17,7 +17,7 @@ Gemini, working in Google Antigravity, added:
 
 [OpenAI Codex](https://openai.com/codex/) assisted with the Supabase production-origin configuration, Cloudflare Pages deployment workflow, release checks, and deployment documentation in [commit d059896](https://github.com/Maliq-dlt/Smart-Argo/commit/d059896f27ec989678af479a40d78d1f76d32aa2). In Android part 43 (2026-12-21) it built the Baseline Profile module, predictive back, the haptic map, pull to refresh, the water ruler, mascot reactions, empty and error states, recorded interface sounds, the care streak with its celebration and the monthly recap, from briefs written and checked by Claude.
 
-Landing imagery and component credits: [public/landing/CREDITS.md](../public/landing/CREDITS.md). Typography: [Geist](https://vercel.com/font) by Vercel under the SIL Open Font License 1.1 (`OFL-geist.txt`, in `public/fonts/` and `android/licenses/`; replaces Fraunces Soft and General Sans since 2026-12-21). Smooth scrolling on the landing uses [Lenis](https://github.com/darkroomengineering/lenis) 1.3.27 (MIT). Icons: [Phosphor Icons](https://phosphoricons.com/) via `@phosphor-icons/react` 2.1.10 (MIT).
+The landing scenes in `public/beranda/` are modelled and rendered for Tane in Blender and drawn with [three.js](https://threejs.org/) 0.187.0 (MIT). Typography: [Geist](https://vercel.com/font) by Vercel under the SIL Open Font License 1.1 (`OFL-geist.txt`, in `public/fonts/` and `android/licenses/`; replaces Fraunces Soft and General Sans since 2026-12-21). Smooth scrolling on the landing uses [Lenis](https://github.com/darkroomengineering/lenis) 1.3.27 (MIT). Icons: [Phosphor Icons](https://phosphoricons.com/) via `@phosphor-icons/react` 2.1.10 (MIT).
 
 ## Dashboard (2026-11-12)
 
@@ -29,7 +29,7 @@ QR reading uses [barcode-detector](https://github.com/Sec-ant/barcode-detector) 
 
 ## Landing 2D and 3D (2026-11-13)
 
-The landing device is modelled in code with [three.js](https://threejs.org/) 0.187.0 (MIT); its posters in `public/landing/device/` are rendered from that model. The growth animation is "plant5v3" by Ömer Faruk on [LottieFiles](https://lottiefiles.com/animations/plant5v3-DlGito0Myl) under the Lottie Simple License, with its leaf and flower-centre colours changed to the Sage palette, played with [lottie-web](https://github.com/airbnb/lottie-web) 5.13.0 (MIT).
+The landing page of 2026-11-13 (device model, posters and growth animation) was removed on 2026-12-24. Its sources and credits stay in the Git history (`public/landing/CREDITS.md`).
 
 The notes below preserve attribution for earlier component adaptations and retired landing assets. The former flower carousel and its botanical 3D assets are no longer shipped.
 
@@ -65,6 +65,8 @@ The interface sounds in `android/app/src/main/res/raw/sfx_*.ogg` were replaced o
 - `sfx_pull`: ["tapping amphora-10.wav"](https://freesound.org/people/Thalamus_Lab/sounds/205071) by Thalamus_Lab, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 - `sfx_ripple`: ["water drop 1.aif"](https://freesound.org/people/beskhu/sounds/273870) by beskhu, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - `sfx_watered`: ["Watering the plant with cup 01"](https://freesound.org/people/CaKon/sounds/522152) by CaKon, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
+- `sfx_rain`: "Rain, on leaves, close up, popping, brittle, NOTL, 2011.wav" by TRP, CC0 1.0
+- `sfx_thunder`: "Distant Thunder 3" by Fission9, CC0 1.0
 - `sfx_pour`, `sfx_pour_short`: ["Water To Glass"](https://freesound.org/people/Black_River_Phonogram/sounds/414077) by Black_River_Phonogram, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
 - `sfx_confirm`, `sfx_happy`, `sfx_worried`, `sfx_streak`: ["Kalimba note 8 / C (diatonic in C)"](https://freesound.org/people/iainmccurdy/sounds/681790) and ["Kalimba note 9 / D (diatonic in C)"](https://freesound.org/people/iainmccurdy/sounds/681791) by iainmccurdy, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), and ["Kalimba (note G)"](https://freesound.org/people/sergeeo/sounds/175579) by sergeeo, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)
 
@@ -169,13 +171,13 @@ Sources were already retrieved sequentially through 21st_7, 21st_8 and 21st_9, s
 
 The Android tab bar refracts the screen behind it with [Kyant Backdrop](https://github.com/Kyant0/AndroidLiquidGlass) 1.0.6 and its capsule shape from [Kyant Shapes](https://github.com/Kyant0/Shapes) 1.2.0 (both Apache-2.0); the frosted fallback is [Haze](https://github.com/chrisbanes/haze) (Apache-2.0). The island and tab-lens sounds are synthesised in code (`UiSounds`), with no recorded audio.
 
-The glass controls (switch knob, segmented and tab lenses that magnify what they pass, swelling buttons, the clear-button droplet) follow the behaviour of [Liquid Glass UI](https://liquidglass.onemorethink.dev) by Bilal Abdullah Gürşen ([MIT](https://github.com/bilalgursen/liquid-glass/blob/main/LICENSE), Copyright (c) 2026 Bilal Abdullah Gürşen). Its React and WebGL2 code is not copied: Android redraws the ideas natively with Kyant Backdrop and iOS keeps its system controls, with softer, slower springs than the original.
+The glass controls are ported from the source of [Liquid Glass UI](https://liquidglass.onemorethink.dev) by Bilal Abdullah Gürşen ([MIT](https://github.com/bilalgursen/liquid-glass/blob/main/LICENSE), Copyright (c) 2026 Bilal Abdullah Gürşen, commit 38ed8b9): switch, sliding selection, tab bar, press and pull of buttons, slide to confirm, the growing menu and the morphing panel keep its springs, formulas and order of events (`LiquidKit.kt`, `SlideToConfirm.kt`, `TanePopup.kt`, `PracticeGlass.kt`), as does the drop that splits off the watering button (`DropButton.kt`). The licence is in `android/licenses/MIT-liquid-glass.txt`. That kit in turn credits Glass HQ's liquid-glass 0.0.2 (MIT) for the press light, the pull and the growing menu, and [unzoid/liquid-glass](https://github.com/unzoid/liquid-glass) (MIT) for the lifted tab lens. The glass itself is drawn by Kyant Backdrop, not by the kit's WebGL2 renderer. Tane's colours are its own, and sliding to delete an account has no flick shortcut. iOS keeps its system controls.
 
 ## Page ripple under the island (2026-12-13)
 
 `android/.../PageRipple.kt` ports the gather and ripple of Liquid Glass UI's `glass-gather.ts` (MIT, Copyright (c) 2026 Bilal Abdullah Gürşen) to an AGSL shader: the page leans in towards the island, softens in a ring, lets go and carries one crest outwards. That file is itself ported from GlimmScope, the page effect of [glimm](https://glimm.dev) by Noman Ijaz (MIT). The timings and strengths are the kit's own numbers; the code is rewritten for Android, and for iOS 17+ as a Metal layer effect (`ios/App/Sources/PageRipple.metal`).
 
-The ring that crosses the screen when a watering note is saved follows the success sweep of Liquid Glass UI's `glass-sweep.ts` (`from: 'center'`; same licence and author): the lean and snap, a 3.4 s travel on `cubic-bezier(.22, 1, .36, 1)`, the lens, the colour band, the bright line, the edge glow and the specks. Its wave model credits Distortion Waves by Jakub Antalik (MIT). The letters of "Siram dicatat" come in one after another as the kit's label does, without its blur.
+The wave that crosses the screen when a watering note is saved is [Distortion Waves](https://libraries.dev/waves) by Jakub Antalik (MIT, Copyright (c) 2026 Jakub Antalik), read from the copy Liquid Glass UI ships in `glass-wave-model.ts` and `glass-wave-renderer.ts` and rewritten as an AGSL shader (`Flood` in `PageRipple.kt`): its timeline, the breathing ring with its lens and light, the uneven colour on the edges and the way that colour drains outwards. The colours are Tane's, and the bend and blur are weaker. The licence is in `android/licenses/MIT-distortion-waves.txt`. The letters of "Siram dicatat" come in one after another as the kit's label does, without its blur.
 
 ## Landing page (2026-12-23)
 

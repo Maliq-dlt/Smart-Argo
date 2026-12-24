@@ -1,8 +1,10 @@
 # Tane · model perangkat 3D pada landing
 
+> Landing yang dibahas di sini dihapus pada 24 Desember 2026. Landing yang berlaku ada di `src/landing/`.
+
 ## Implementasi yang tersedia
 
-[deviceModel.ts](../../../src/components/device/deviceModel.ts) membuat badan perangkat dengan `SphereGeometry(1, 88, 64)`. Sambungan memakai geometri pita tersendiri melalui `buildSeamRibbon`. Shader memakai `uFrost` untuk mengubah tampilan permukaan tanpa mengganti material. [deviceStage.ts](../../../src/components/device/deviceStage.ts) mengelola render dan pelepasan sumber daya.
+deviceModel.ts membuat badan perangkat dengan `SphereGeometry(1, 88, 64)`. Sambungan memakai geometri pita tersendiri melalui `buildSeamRibbon`. Shader memakai `uFrost` untuk mengubah tampilan permukaan tanpa mengganti material. deviceStage.ts mengelola render dan pelepasan sumber daya.
 
 Angka dan alternatif di bawah berasal dari analisis 6 Desember 2026 sebelum perubahan geometri. Gunakan kode saat ini saat membandingkan performa dan catat perangkat, resolusi serta kondisi pengukuran.
 

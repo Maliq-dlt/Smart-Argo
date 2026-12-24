@@ -16,7 +16,7 @@ so growers can see which pot needs attention and why.
 
 [Live demo](https://smart-agro-demo.pages.dev/) · [Live app](https://live.smart-agro-demo.pages.dev/) · [Android APK](https://github.com/Maliq-dlt/Smart-Argo/releases) · [Documentation](#documentation) · [Changelog](CHANGELOG.md)
 
-<img src="docs/images/landing.webp" alt="Tane landing page with the soil node" width="900">
+<img src="docs/images/landing.webp" alt="Tane landing page: the soil sensor on a wooden planting table" width="900">
 
 </div>
 
@@ -39,7 +39,7 @@ so growers can see which pot needs attention and why.
 
 ## Overview
 
-Open **Hari ini** to find the pot that needs attention. Tap the plant for soil readings and the reason behind the advice. Use **Aktivitas** to log care, compare periods and export the last seven days as CSV. **Akun** holds profile, appearance, security and device settings. The add button is separate from the three tabs.
+Open **Hari ini** to find the pot that needs attention. Tap the plant for soil readings and the reason behind the advice. Use **Aktivitas** to look back on care and compare periods; the web app also exports the last seven days as CSV. **Akun** holds profile, appearance, security and device settings. The add button is separate from the three tabs.
 
 - **A deterministic rule engine decides.** Every recommendation lists the readings, limits and profile it came from. An optional language model may reword the result; it never changes the decision, and its text is checked before it is shown.
 - **Readings are evidence, not decoration.** Device packets are signed (Ed25519), replay-protected and tagged with per-sensor quality. Stale, missing and failed readings are shown as such instead of being smoothed over.
@@ -52,7 +52,7 @@ The **demo** offers **Coba tanpa akun** for practice with sample data. The **liv
 | Area | What it does |
 | --- | --- |
 | **Plant care** | A prioritised list of pots by location, a plant detail view, moisture bands and a journal of care. Nagi guides actions and Ritsu helps explain the readings. |
-| **Garden** | Personal pots, garden zones and plant cycles with retained history. The weather service uses Open-Meteo for outdoor sites with coordinates. [Client support](docs/cuaca.md) varies. |
+| **Garden** | Personal pots, garden zones and plant cycles with retained history. The weather service uses Open-Meteo for outdoor sites with coordinates. On Android the sky over each pot shows the weather and the hour there: rain, drizzle, wind, cloud and lightning. [Client support](docs/cuaca.md) varies. |
 | **Learning mode** | For plants without a curated profile: after 7 days of readings, 3 checks and 2 measured waterings, the app describes the pot's own pattern and labels it as such. |
 | **Alerts** | Dry soil, a silent device, frequent upload gaps and a low battery, with hysteresis. Email alerts run every 30 minutes and can be switched off per account. |
 | **Device and telemetry** | ESP32 node with soil moisture, soil temperature and daily pH. Signed v2 packets, a Wi-Fi setup network without USB, battery voltage, readings that follow the pot a device is moved to, and optional INA228 energy meters. |
@@ -67,9 +67,9 @@ These are Chrome and Android emulator captures of Tane in practice mode. The [pr
 
 ### Android
 
-[![Android screens showing the priority pot, the interactive seven-day chart and the pot detail in dark mode](docs/images/android.webp)](android/README.md)
+[![Tane on Android: a pot in the drizzle with its soil under a lens, the week of water in a jug, the soil by the hour, the sensor taken apart, the Sinar card, and a rainy night](docs/images/android.webp)](android/README.md)
 
-**Hari ini** highlights the pot that needs care. **Aktivitas** lets you inspect each hour. Tap the indicator around the camera to open the monitored pot.
+A lens over the pot shows how wet the soil is. In practice mode one pot follows the real weather in Bandung; the others show sample weather at different hours. Activity pours the week's water into a glass jug and cuts the soil open hour by hour. Account opens with the Sinar balance on a card, and a chosen sensor comes apart into its seven parts.
 
 ### Web
 
@@ -97,9 +97,9 @@ For local work, the same functions run inside a Node gateway in front of Supabas
 
 | Layer | Stack |
 | --- | --- |
-| Web | React 18, TypeScript 5.9, Vite 6, Tailwind CSS 4, Radix UI, Framer Motion, Phosphor Icons; GSAP, Lenis and Three.js on the landing page |
+| Web | React 18, TypeScript 5.9, Vite 6, Tailwind CSS 4, Radix UI, Framer Motion, Phosphor Icons; Three.js and Lenis on the landing page |
 | Backend | PostgreSQL 17, Supabase Auth (GoTrue 2.198), PostgREST 14, Supabase Edge Functions (Deno) |
-| Android | Kotlin 2.2, Jetpack Compose, Haze, WorkManager, Android 8.0 (API 26) and newer |
+| Android | Kotlin 2.2, Jetpack Compose, AGSL shaders, Backdrop, Haze, WorkManager, Android 8.0 (API 26) and newer; the soil lens and the drops on the glass need Android 13 |
 | iOS | Swift 6, SwiftUI, TaneCore, XcodeGen, iOS 16.0+ with an optional iOS 16.2+ widget extension |
 | Firmware | ESP32-WROOM (Arduino): capacitive moisture probe, DS18B20, DS3231, pH with DMS, optional INA228 pair |
 | Delivery | GitHub Actions, Cloudflare Pages, Docker Compose |
@@ -235,7 +235,8 @@ Sinar represents internal program points. Registration and transfer events use a
 
 ```text
 src/                   Web landing, guest practice and connected garden
-  components/          tane/ screens, shell/ navigation, landing/ and device/ scenes, shared UI
+  landing/             Landing page (Three.js, no React)
+  components/          tane/ screens, shell/ navigation, account and garden panels
   lib/                 Rule engine, sessions, garden and species catalog, API clients, validation, proofs
 supabase/
   migrations/          Schema, row-level security and transactional RPCs
@@ -247,7 +248,7 @@ firmware/              ESP32 soil node, provisioning script and bench test
 scripts/               Local gateway and launcher, issuer, backups, email and asset tools
 tests/                 Unit, integration, container and browser checks
 docs/                  API contracts, operations, diagrams, audits and plans
-public/                Fonts, landing media, privacy page, security headers
+public/                Fonts, landing media (beranda/), privacy page, security headers
 ```
 
 ## Documentation

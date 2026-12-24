@@ -4,7 +4,21 @@ Notable changes to Tane. Dates are UTC+7.
 
 ## [Unreleased]
 
+### Added
+- **Android weather over the pot**: each outdoor pot stands under its own sky (cloud, drizzle, rain, downpour, wind, lightning) at its own hour. Rain, clouds, leaves and the plant follow the wind direction; irregular drops on the glass bend what is behind them and the wet floor mirrors the pot. In practice mode one pot uses live Open-Meteo weather, the others sample weather. `weather-forecast` now also asks for the wind direction (not deployed yet).
+
 ### Changed
+- **Android watering effect**: one button instead of two, lit in lapis blue, and a wave of light (Distortion Waves, MIT) that crosses the screen and drains off its edges. Buttons and moving glass use Liquid Glass UI's own springs and press light.
+- **Android glass controls ported from the Liquid Glass UI source (MIT)**: switch, tabs, titles, bottom bar, button press and pull, slide to confirm, + menu and practice panel use its springs and formulas instead of look-alikes (`LiquidKit.kt`). Deleting an account still needs a full slide.
+- **Android Account**: opens with the wallet, a large terracotta card in a leather pocket; in the wallet the same card turns over under the finger. Devices are one quiet row, and a chosen device comes apart into its seven parts in its own sheet, marking only what it measures (late news, weak battery).
+- **Android week of water**: each drop shows its day name and date, today is marked, and the week's dates stand above the row.
+- Android draws rain, clouds, soil and glass with less work at rest, at the same quality.
+
+### Removed
+- The web landing page and simulator screens that nothing opened any more, with their styles, images, scripts and tests, and the packages `gsap`, `lottie-web`, `@radix-ui/react-popover` and `@radix-ui/react-tabs`. Unused Android helpers.
+
+### Changed
+- **Android glass-lens redesign (v0.2.15)**: Today and pot detail are one screen with a refracting lens into the soil; Notes, Charts, Account, Wallet, recap, sign-in and introduction were rebuilt around it.
 - **Android v0.2.14**: pot detail shows the soil inside the pot and an hour marker that travels 24 hours back (replaces the ruler, highlights and chart card); Today shares the same cut-open pot and lists pots that need a look first; the Activity flower speaks in hours and its petals can be tapped.
 - **Full Geist typography (Android v0.2.11 + Web)**: switched all titles, UI copy, widget text, and tabular finance/sensor numerals (`tnum`) across Android and Web to Vercel **Geist** (400/500/600/700, SIL OFL 1.1) for crisp Apple Swiss readability without digit jitter.
 - **100 % Native Event-Driven OS Island (Android v0.2.11)**: removed the fake in-app `ShellIsland.kt` camera overlay and replaced the always-on notification with a native event-driven Android 16 Live Updates + HyperOS HyperIsland notification (`Notification.ProgressStyle` 3-zone moisture bar, 3D plant render `setLargeIcon`, quick `"Sudah disiram"` and `"Tutup"` actions, `enableFloat = true`, and `setTimeoutAfter` auto-dismiss). Silent when calm, pops natively both outside and inside the app on fresh events, and never collides with Hotspot or YouTube Music across Xiaomi, Samsung, OPPO, vivo, and Pixel. Added **"Uji kabar island"** in Akun › Tampilan.

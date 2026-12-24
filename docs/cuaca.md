@@ -7,7 +7,7 @@ Cuaca memberi konteks untuk tanaman di luar ruangan. Gunakan bacaan sensor pot u
 - Layanan `weather-forecast` menyediakan data Open-Meteo untuk lokasi luar ruangan dengan koordinat. Saat menampilkan hasilnya, cantumkan sumber dan waktu data.
 - Web memuat cuaca untuk pot terpilih dan pot utama setelah kebun akun tersedia. [Pemetaan lokasi](../src/lib/potAssistant.ts) mengikuti slot dan lokasi pot. [Pemuat cuaca](../src/lib/usePotWeather.ts) menggabungkan sel yang sama, memperbarui setiap 15 menit, dan mengabaikan hasil lama ketika lokasi berganti.
 - [Detail tanaman](../src/components/tane/PlantDetailScreen.tsx) memakai jam setempat dari Open-Meteo untuk warna langit dan cahaya tanaman. Hujan dan badai tetap terlihat pada malam hari. Suhu udara, sumber dan jam muncul di label cuaca. Aplikasi menghormati preferensi gerakan berkurang. Pertanyaan cuaca tidak memerlukan model AI.
-- Android menghubungkan `AgroViewModel` dengan latar pot. iOS memakai `Garden.Site.weatherLocation` pada panggung dan permintaan cuaca. Untuk data nyata, pilih lokasi luar ruangan atau atap dan isi kedua koordinat. Ketika lokasi tidak tersedia, aplikasi tidak menebak cuaca dari nama tempat.
+- Android menampilkan cuaca sebagai langit di belakang pot, lengkap dengan arah angin (`windFrom`) dan jamnya; lihat [README Android](../android/README.md#cuaca-di-hari-ini). iOS memakai `Garden.Site.weatherLocation` pada panggung dan permintaan cuaca. Untuk data nyata, pilih lokasi luar ruangan atau atap dan isi kedua koordinat. Ketika lokasi tidak tersedia, aplikasi tidak menebak cuaca dari nama tempat.
 - Model di [weather.ts](../src/lib/weather.ts) membedakan contoh dari respons penyedia. Data latihan tetap terpisah dari pengukuran perangkat.
 
 - **Fungsi `weather-forecast`** (`supabase/functions/weather-forecast/`) berjalan di Supabase dan di gateway lokal. Ia hanya melayani sesi yang masih hidup (diperiksa ke Auth); token yang dikenal tetapi tidak sah dijawab 401, Auth yang tidak terjangkau dijawab 503 supaya browser tidak mengeluarkan pengguna. `npm test` tidak pernah memanggil jaringan; gateway lokal memanggil Open-Meteo sungguhan.
@@ -31,6 +31,7 @@ Urutan: **Open-Meteo dulu** (adapter sudah ada), **BMKG** sebagai target setelah
 
 - Koordinat yang dikirim ke penyedia dibulatkan ke dua desimal (sekitar 1 km), dikirim lewat fungsi server (bukan dari browser), dan tidak disimpan bersama identitas akun.
 - Pot dalam ruangan tidak memanggil cuaca sama sekali.
+- Mode latihan Android memanggil Open-Meteo langsung dari HP untuk satu pot, selalu dengan titik tengah kota Bandung. Lokasi dan data pengguna tidak dikirim.
 - Cuaca tidak ikut ke data komunitas (Fase 7).
 
 ## Menambah penyedia
