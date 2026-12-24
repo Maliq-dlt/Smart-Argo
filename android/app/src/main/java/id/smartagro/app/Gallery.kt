@@ -37,6 +37,11 @@ import androidx.compose.ui.unit.dp
         }
         item { SectionTitle("Segmen") }
         item { Box(Modifier.padding(horizontal = 16.dp)) { Segmented(listOf("24 jam", "7 hari", "30 hari"), range, { range = it }) } }
+        item {
+            var busy by remember { mutableStateOf(false) }
+            LaunchedEffect(busy) { if (busy) { kotlinx.coroutines.delay(1800); busy = false } }   // ends as a failure: the thumb goes home
+            Box(Modifier.padding(horizontal = 16.dp)) { SlideToConfirm("Geser untuk mencoba", "Memproses…", { busy = true }, enabled = true, busy = busy) }
+        }
         item { SectionTitle("Daftar") }
         item {
             Group(link.group(true), inset = 60.dp, footer = "Baris dengan simbol berwarna, nilai di kanan, dan chevron untuk membuka detail.") {

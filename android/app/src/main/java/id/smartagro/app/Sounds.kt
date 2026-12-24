@@ -16,7 +16,7 @@ object UiSounds {
         Pour(R.raw.sfx_pour, .6f), PourShort(R.raw.sfx_pour_short, .55f),
         Confirm(R.raw.sfx_confirm), Linked(R.raw.sfx_confirm),
         Happy(R.raw.sfx_happy), Shine(R.raw.sfx_happy), Worried(R.raw.sfx_worried),
-        Streak(R.raw.sfx_streak, .55f),
+        Streak(R.raw.sfx_streak, .55f), Rain(R.raw.sfx_rain, .35f), Thunder(R.raw.sfx_thunder, .35f),
     }
 
     private val ready = ConcurrentHashMap.newKeySet<Int>()

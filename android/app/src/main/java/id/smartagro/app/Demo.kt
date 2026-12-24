@@ -36,8 +36,52 @@ internal fun practiceWeather(unitId: String): String {
     return skies[(unitId.substringAfter("case-").toIntOrNull() ?: 0).mod(skies.size)]
 }
 
-/** Rain on its way to a practice pot, so its advice can be seen without a real place. The terrace pot stands in the open and dries while one watches. */
-internal fun practiceRain(name: String): Int? = if (name == "Cabai teras") 3 else null
+/** The one practice pot under a real sky (Maliq 2026-12-24): Bandung, straight from Open-Meteo, since practice has no account. */
+internal const val REAL_SKY_POT = "Cabai halaman"
+internal const val REAL_SKY_PLACE = "Bandung"
+internal suspend fun fetchPracticeSky(): WeatherSnapshot = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+    // The city's centre, fixed: nothing about the phone or the person goes out.
+    val url = java.net.URL("https://api.open-meteo.com/v1/forecast?latitude=-6.9&longitude=107.6" +
+        "&current=temperature_2m,relative_humidity_2m,precipitation,weather_code,cloud_cover,wind_speed_10m,wind_direction_10m" +
+        "&hourly=temperature_2m,precipitation,weather_code&forecast_days=2&timezone=auto&wind_speed_unit=ms")
+    val connection = url.openConnection() as java.net.HttpURLConnection
+    try {
+        connection.connectTimeout = 8000
+        connection.readTimeout = 8000
+        connection.instanceFollowRedirects = false
+        check(connection.responseCode == 200) { "Cuaca belum tersedia." }
+        fromOpenMeteo(org.json.JSONObject(connection.inputStream.bufferedReader().use { it.readText() }))
+    } finally { connection.disconnect() }
+}
+
+/** The hour a practice pot stands in; null follows the phone. */
+internal fun practiceMinute(name: String): Int? = when (name) {
+    "Cabai teras" -> 415
+    "Cabai pagar" -> 780
+    "Sirih balkon" -> 1040
+    "Melati genteng" -> 1175
+    "Anggrek beranda" -> 1290
+    else -> null
+}
+
+/** The other practice pots each show one kind of sky, so swiping passes through all of them; null for the pots kept indoors. */
+internal fun practiceSky(name: String): WeatherSnapshot? {
+    fun sky(condition: String, temp: Double, wind: Double, rain: Double = 0.0, humidity: Double = 78.0, from: Double, ahead: List<Pair<String, Double>>) = WeatherSnapshot(
+        (practiceMinute(name)?.let { java.time.LocalDate.now().atTime(it / 60, it % 60) } ?: java.time.LocalDateTime.now().withSecond(0).withNano(0)).toString(), condition, temp, humidity, if (condition == "cerah") 10.0 else 85.0, wind, rain,
+        ahead.mapIndexed { i, (kind, mm) -> ForecastHour(i + 1, kind, mm, temp - i * .5) }, from)
+    val dry = List(4) { "cerah" to 0.0 }
+    return when (name) {
+        // This one stands in the open and dries while one watches: it may wait for the rain.
+        "Cabai teras" -> sky("mendung", 26.0, 3.0, from = 300.0, ahead = listOf("mendung" to 0.0, "mendung" to 0.1, "hujan" to 2.6, "hujan" to 3.1))
+        "Sirih balkon" -> sky("hujan", 24.0, 1.8, .5, 90.0, 190.0, listOf("hujan" to .4, "berawan" to 0.0, "berawan" to 0.0, "cerah" to 0.0))
+        "Cabai pagar" -> sky("cerah", 29.0, 9.0, humidity = 60.0, from = 95.0, ahead = dry)
+        "Anggrek beranda" -> sky("hujan", 23.0, 3.2, 5.0, 94.0, 60.0, listOf("hujan" to 4.0, "hujan" to 2.0, "mendung" to 0.0, "berawan" to 0.0))
+        // Until the real sky answers, or without a connection.
+        REAL_SKY_POT -> sky("cerah", 28.0, 1.5, humidity = 62.0, from = 150.0, ahead = dry)
+        "Melati genteng" -> sky("badai", 22.0, 8.5, 9.0, 96.0, 270.0, listOf("badai" to 8.0, "hujan" to 4.0, "hujan" to 1.0, "mendung" to 0.0))
+        else -> null
+    }
+}
 
 /**
  * Natural pot names for the synthetic practice scenarios (section 15), keeping each scenario's diagnostic title separate

@@ -46,6 +46,16 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.CompositingStrategy
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.graphics.drawscope.translate
+import kotlin.math.ceil
 
 /*
  * The pot and the piece of clear glass in front of it (plan 2026-12-23). Through the glass the wall of the pot is gone and
@@ -101,22 +111,27 @@ internal class PotArt(@DrawableRes val closed: Int, @DrawableRes val dry: Int, @
     }
 }
 
-/** One pot on the stage. [level] is read while drawing: the water in the soil, 0..1, or null when nothing measures it. */
-internal class LensPot(val id: String, val art: PotArt, val level: () -> Float?)
+/** The pot whose rain was heard last. */
+private var heardAt: String? = null
 
-internal class PotPictures(val closed: ImageBitmap, val dry: ImageBitmap, val wet: ImageBitmap) {
-    private fun shader(image: ImageBitmap) = BitmapShader(image.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+/** One pot on the stage. [level] is read while drawing: the water in the soil, 0..1, or null when nothing measures it. */
+internal class LensPot(val id: String, val art: PotArt, val air: () -> Air = { Air.None }, val minute: () -> Int = { 720 }, val level: () -> Float?)
+
+/** [wet] is the same picture from [wetTop] down only: wet soil is never shown above the soil's own surface. */
+internal class PotPictures(val closed: ImageBitmap, val dry: ImageBitmap, val wet: ImageBitmap, val wetTop: Int) {
+    private fun shader(image: ImageBitmap, top: Int = 0) = BitmapShader(image.asAndroidBitmap(), Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
         // Inside a runtime shader the paint's own filter flag is not used: without this the bent roots are jagged.
         if (Build.VERSION.SDK_INT >= 33) filterMode = BitmapShader.FILTER_MODE_LINEAR
+        if (top > 0) setLocalMatrix(android.graphics.Matrix().apply { setTranslate(0f, top.toFloat()) })
     }
     val closedShader by lazy { shader(closed) }
     val dryShader by lazy { shader(dry) }
-    val wetShader by lazy { shader(wet) }
+    val wetShader by lazy { shader(wet, wetTop) }
 }
 
 internal val lensShaderSupported: Boolean get() = Build.VERSION.SDK_INT >= 33 && Build.FINGERPRINT != "robolectric"
 
-// The pot in view and its neighbours; about 16 MB each.
+// The pot in view and its neighbours; about 13 MB each.
 private val pictures = LruCache<Int, PotPictures>(4)
 
 private fun load(res: Resources, art: PotArt): PotPictures = pictures[art.closed] ?: run {
@@ -125,7 +140,14 @@ private fun load(res: Resources, art: PotArt): PotPictures = pictures[art.closed
         if (Build.FINGERPRINT != "robolectric") inPreferredConfig = android.graphics.Bitmap.Config.HARDWARE
     }
     fun image(@DrawableRes id: Int) = requireNotNull(BitmapFactory.decodeResource(res, id, options)).asImageBitmap()
-    PotPictures(image(art.closed), image(art.dry), image(art.wet)).also { pictures.put(art.closed, it) }
+    // A little above the soil: rain and the ragged waterline reach .05 past it.
+    val dry = image(art.dry)
+    val top = ((art.hi - .06f) * dry.height).toInt()
+    // openRawResource also reads drawable files; lint only knows res/raw.
+    @Suppress("DEPRECATION", "ResourceType")
+    val wet = res.openRawResource(art.wet).use { requireNotNull(android.graphics.BitmapRegionDecoder.newInstance(it, false)) }
+        .let { decoder -> decoder.decodeRegion(android.graphics.Rect(0, top, dry.width, dry.height), options).also { decoder.recycle() } }
+    PotPictures(image(art.closed), dry, wet.asImageBitmap(), top).also { pictures.put(art.closed, it) }
 }
 
 private val closedPots = LruCache<Int, ImageBitmap>(12)
@@ -190,7 +212,7 @@ internal fun settle(seconds: Float): AnimationSpec<Float> = (6.283f / seconds).l
 
 /** Where things stand for one frame, in pixels. */
 internal class LensFrame(val centre: Offset, val half: Size, val radius: Float, val unit: Float, val apart: Float, private val stage: LensStage, private val size: Size,
-                         private val foot: Float, private val inGlass: Float, private val density: Float, private val open: Float) {
+                         val foot: Float, private val inGlass: Float, private val density: Float, private val open: Float) {
     fun potX(i: Int) = size.width / 2 + (i - stage.page.value) * apart
     fun potY(art: PotArt) = lerp(foot - art.foot * unitHome, inGlass - art.foot * unitOpen, open)
     var unitHome = unit
@@ -222,10 +244,10 @@ internal fun LensStage.frame(size: Size, density: Float, arts: List<PotArt>): Le
 private fun smooth(a: Float, b: Float, v: Float): Float { val u = ((v - a) / (b - a)).coerceIn(0f, 1f); return u * u * (3 - 2 * u) }
 
 /**
- * The page, up to three pots, and the glass. [dark] 0..1 follows the appearance, [night] 0..1 the hour that is being looked
- * at, [sun] is that hour's light: where it falls from (0..1 across and down) and how strong it is.
+ * The page, up to three pots, the weather over each, and the glass. [dark] 0..1 follows the appearance; the
+ * light comes from the hour each pot stands in.
  */
-@Composable internal fun LensCanvas(pots: List<LensPot>, stage: LensStage, dark: () -> Float, night: () -> Float, modifier: Modifier = Modifier) {
+@Composable internal fun LensCanvas(pots: List<LensPot>, stage: LensStage, dark: () -> Float, modifier: Modifier = Modifier) {
     val arts = remember(pots) { pots.map { it.art } }
     val at by remember(stage, pots) { derivedStateOf { floor(stage.page.value).toInt().coerceIn(0, (pots.size - 1).coerceAtLeast(0)) } }
     // The pot in view, the one it may move to, and one on either side, so a swipe never meets an empty place.
@@ -233,28 +255,99 @@ private fun smooth(a: Float, b: Float, v: Float): Float { val u = ((v - a) / (b 
     val ready = loaded[at] != null
     val still = LocalReducedMotion.current
     LaunchedEffect(ready, still) { if (ready) stage.show.animateTo(1f, if (still) snap() else settle(.5f)) }
-    val glass = remember { if (lensShaderSupported) LensGlass() else null }
+    val glassSheet = rememberGraphicsLayer()
+    val glass = remember(glassSheet) { if (lensShaderSupported) LensGlass(glassSheet) else null }
     // Leaves are never quite still: a breath of wind now and then, a nod when water arrives, a trail after a swipe.
     val breeze = remember { Breeze() }
     val leaves = remember { LeafMesh() }
     var wind by remember { mutableLongStateOf(0L) }
-    if (!still) LaunchedEffect(stage) {
+    // The sky passes from one pot's weather to the next as the row moves; Rincian is for reading, so only its light stays.
+    fun air(): Air {
+        if (pots.isEmpty()) return Air.None
+        val page = stage.page.value.coerceIn(0f, (pots.size - 1).toFloat())
+        val a = floor(page).toInt()
+        return lerp(pots[a].air(), pots[min(a + 1, pots.size - 1)].air(), smooth(0f, 1f, page - a))
+    }
+    fun aired() = (1f - stage.opened * 1.6f).coerceIn(0f, 1f) * stage.show.value
+    val cloudSheet = rememberGraphicsLayer()
+    val painter = remember(cloudSheet) { AirPainter(cloudSheet) }
+    val wet = remember { WetGlass() }
+    val host = LocalContext.current
+    val pace = remember(host) { Pace(host.getSystemService(android.os.PowerManager::class.java)) }
+    var clock by remember { mutableFloatStateOf(20f) }
+    // Clouds travel with the wind, so their way is added up: a change of wind turns them, it never makes them jump.
+    var drift by remember { mutableFloatStateOf(0f) }
+    val chance = remember { kotlin.random.Random.nextFloat() * 40f }
+    val live by remember(stage, pots) { derivedStateOf { air().live && stage.opened < .62f } }
+    val falling by remember(stage, pots) { derivedStateOf { air().rain > .01f || air().wind > .35f } }
+    if (!still && live) LaunchedEffect(stage, pots) {
+        var last = withInfiniteAnimationFrameNanos { it }
+        while (true) {
+            // Clouds alone are slow enough for a third of the frames.
+            if (!falling) delay(40)
+            val now = withInfiniteAnimationFrameNanos { it }
+            // Rain at 120 pictures a second looks no better than at 60 and costs twice the battery.
+            if (now - last < pace.gap(now)) continue
+            val dt = ((now - last) / 1e9f).coerceAtMost(.1f)
+            clock += dt
+            drift += dt * air().let { (if (it.way < 0f) -1f else 1f) * (.6f + 2.6f * it.wind) }
+            last = now
+        }
+    }
+    // Rain is heard once on arriving under it, and the first lightning there is followed by its thunder; coming back to the same pot is silent.
+    val context = LocalContext.current
+    if (!still) LaunchedEffect(stage, pots) {
+        snapshotFlow { if (stage.page.isRunning || pots.isEmpty()) null else pots[stage.page.value.roundToInt().coerceIn(pots.indices)] }
+            .filterNotNull().distinctUntilChanged().collectLatest { pot ->
+                snapshotFlow { pot.air().rain > .2f }.first { it }
+                if (heardAt == pot.id) return@collectLatest
+                heardAt = pot.id
+                UiSounds.play(context, UiSounds.Cue.Rain)
+                if (pot.air().storm < .5f) return@collectLatest
+                snapshotFlow { boltAt(clock) != null }.first { it }
+                delay(900)
+                UiSounds.play(context, UiSounds.Cue.Thunder)
+            }
+    }
+    if (!still) LaunchedEffect(stage, pots) {
         val wake = MutableStateFlow(0)
         launch { while (true) { breeze.gust(); wake.value++; delay(7_400) } }
         launch { snapshotFlow { stage.drop.value > .8f }.collect { if (it) { breeze.nudge(.9f); wake.value++ } } }
         launch { snapshotFlow { stage.page.isRunning || abs(stage.page.velocity) > .05f }.collect { if (it) wake.value++ } }
+        launch { snapshotFlow { air().wind > .15f }.collect { if (it) wake.value++ } }
         wake.collectLatest {
             var last = 0L
             do {
-                val now = withInfiniteAnimationFrameNanos { it }
-                breeze.advance(if (last == 0L) .016f else (now - last) / 1e9f, stage.page.velocity)
+                var now = withInfiniteAnimationFrameNanos { it }
+                while (now - last < pace.gap(now)) now = withInfiniteAnimationFrameNanos { it }
+                breeze.advance(if (last == 0L) .016f else (now - last) / 1e9f, stage.page.velocity, air().push, air().wind)
                 last = now
                 wind = now
-            } while (!breeze.asleep || stage.page.isRunning)
+            } while (!breeze.asleep || stage.page.isRunning || air().wind > .15f)
         }
     }
     val outline = remember { Path() }
-    Canvas(modifier) {
+    val keep = remember { Path() }
+    val dry = remember { FloatArray(5) }
+    fun squash() = (abs(stage.page.velocity) * .012f).coerceIn(0f, .075f) * (1f - stage.opened)
+    fun lensInto(frame: LensFrame) {
+        dry[0] = frame.centre.x; dry[1] = frame.centre.y; dry[4] = frame.radius
+        dry[2] = frame.half.width * (1f + squash()); dry[3] = frame.half.height * (1f - .6f * squash())
+    }
+    Canvas(modifier.graphicsLayer {
+        val sky = air()
+        val much = aired()
+        renderEffect = if (sky.rain * much < .01f || stage.rowHeight == 0f) null else {
+            val around = stage.frame(size, density, arts)
+            val foot = around.foot - stage.scroll()
+            lensInto(around)
+            // Each pot has drops of its own: they fade on the way out and other ones stand there on the way in.
+            val page = stage.page.value
+            val nearest = page.roundToInt()
+            val drops = 1f - smooth(.12f, .45f, abs(page - nearest))
+            wet.effect(size, density, sky, chance + nearest * 3.7f, drops, clock, foot, stage.titleBottom, foot + 6f * density, much, !still, dry)
+        }
+    }) {
         if (pots.isEmpty() || stage.rowHeight == 0f) return@Canvas
         wind // Read while drawing: wind redraws the page, it never recomposes it.
         val frame = stage.frame(size, density, arts)
@@ -266,21 +359,37 @@ private fun smooth(a: Float, b: Float, v: Float): Float { val u = ((v - a) / (b 
         val top = lerp(lerp(arts[a].ground.top, arts[a].ground.darkTop, d), lerp(arts[b].ground.top, arts[b].ground.darkTop, d), mix)
         val bottom = lerp(lerp(arts[a].ground.bottom, arts[a].ground.darkBottom, d), lerp(arts[b].ground.bottom, arts[b].ground.darkBottom, d), mix)
         drawGround(top, bottom, d)
-        val dim = night() * stage.opened
         val shown = stage.show.value
+        val sky = air()
+        val much = aired()
+        // Two pots may stand in different hours: the light passes over, and the sun or moon of one is gone before the other's comes.
+        val hours = pots[a].minute() to pots[b].minute()
+        val light = lerp(lightOf(hours.first, sky, d), lightOf(hours.second, sky, d), mix)
+        val sun = if (hours.first == hours.second) 1f else smooth(.05f, .45f, abs(page - a - .5f))
+        if (much > 0f) painter.behind(this, sky, clock, drift, if (page - a < .5f) hours.first else hours.second, sun, d, much, !still)
         for (i in a - 1..a + 2) {
             val images = loaded[i] ?: continue
             val x = frame.potX(i)
             if (abs(x - size.width / 2) > size.width / 2 + frame.unit * PotArt.PIC_W / 2) continue
             drawPlant(images.closed, arts[i], Offset(x, frame.potY(arts[i]) - stage.scroll()), frame.unit, shown, d, breeze, i, leaves)
         }
-        if (dim > 0f) drawRect(Color.Black, alpha = .2f * dim)
-        val first = loaded[a] ?: return@Canvas
+        // Last of all the hour's light, over page, pot and glass alike, then what falls in front of the plant.
+        fun finish() {
+            drawRect(light, blendMode = BlendMode.Modulate)
+            if (much > 0f && !still && (sky.rain > .01f || sky.wind > .35f || sky.storm > .5f)) {
+                // Nothing falls across the lens: it lies on top, and it is there to be read.
+                lensInto(frame)
+                keep.rewind()
+                keep.addRoundRect(RoundRect(dry[0] - dry[2], dry[1] - dry[3], dry[0] + dry[2], dry[1] + dry[3], CornerRadius(dry[4])))
+                clipPath(keep, ClipOp.Difference) { painter.front(this, sky, clock, frame.foot - stage.scroll(), much) }
+            }
+        }
+        val first = loaded[a] ?: return@Canvas finish()
         val second = loaded[b].takeIf { b != a && page > a }
         val low = pots[a].level()
         val next = pots[b].level()
         fun place(i: Int) = Offset(frame.potX(i), frame.potY(arts[i]) - stage.scroll())
-        if (glass != null && Build.VERSION.SDK_INT >= 33) glass.draw(this, frame, stage, first, second, pots[a], pots[b], place(a), place(b), low, next, top, bottom, d, dim)
+        if (glass != null && Build.VERSION.SDK_INT >= 33) glass.draw(this, frame, stage, first, second, pots[a], pots[b], place(a), place(b), low, next, top, bottom, d, (sky.rain * 4f).coerceAtMost(1f))
         else {
             // The clear window: the same soil, a flat waterline, a soft rim.
             val box = Rect(frame.centre.x - frame.half.width, frame.centre.y - frame.half.height, frame.centre.x + frame.half.width, frame.centre.y + frame.half.height)
@@ -294,29 +403,45 @@ private fun smooth(a: Float, b: Float, v: Float): Float { val u = ((v - a) / (b 
                     val c = place(i)
                     val line = c.y + (lerp(art.lo, art.hi, level ?: 0f) - (art.lo + art.hi) / 2) * PotArt.PIC_H * frame.unit
                     drawPicture(images.dry, art, c, frame.unit, shown, d)
-                    if (level != null) clipRectBelow(line) { drawPicture(images.wet, art, c, frame.unit, shown, d) }
+                    if (level != null) clipRectBelow(line) { drawPicture(images.wet, art, c, frame.unit, shown, d, images.wetTop) }
                 }
-                if (dim > 0f) drawRect(Color.Black, alpha = .2f * dim)
             }
             drawPath(outline, Brush.linearGradient(listOf(Color.White.copy(alpha = .85f), Color.White.copy(alpha = .12f), Color.White.copy(alpha = .5f)),
                 box.topLeft, box.bottomRight), alpha = shown, style = Stroke(1.5.dp.toPx()))
         }
+        finish()
     }
 }
 
 private inline fun DrawScope.clipRectBelow(y: Float, block: DrawScope.() -> Unit) =
     withTransform({ clipRect(top = y.coerceIn(0f, size.height)) }) { block() }
 
-private fun DrawScope.drawPicture(image: ImageBitmap, art: PotArt, centre: Offset, unit: Float, alpha: Float, dark: Float) {
-    val k = unit * PotArt.PIC_H / image.height
+private fun DrawScope.drawPicture(image: ImageBitmap, art: PotArt, centre: Offset, unit: Float, alpha: Float, dark: Float, top: Int = 0) {
+    val tall = image.height + top
+    val k = unit * PotArt.PIC_H / tall
     withTransform({
-        translate(centre.x - image.width * k / 2, centre.y - (art.lo + art.hi) / 2 * image.height * k)
+        translate(centre.x - image.width * k / 2, centre.y - ((art.lo + art.hi) / 2 * tall - top) * k)
         scale(k, k, Offset.Zero)
     }) {
         // drawImage(topLeft) has no filter argument that keeps mipmaps, so ask for them by the full form.
         drawImage(image, dstSize = androidx.compose.ui.unit.IntSize(image.width, image.height), alpha = alpha,
             colorFilter = if (dark > 0f) ColorFilter.tint(lerp(Color.White, Color(0xFFEDEDED), dark), BlendMode.Modulate) else null, filterQuality = FilterQuality.Medium)
     }
+}
+
+/** The least time between two pictures of rain and leaves: 60 a second, and 30 only while the phone saves its battery or has grown hot. */
+private class Pace(private val power: android.os.PowerManager?) {
+    private var asked = 0L
+    private var gap = FULL
+    fun gap(now: Long): Long {
+        if (asked == 0L || now - asked > 2_000_000_000L) {
+            asked = now
+            val hot = Build.VERSION.SDK_INT >= 29 && (power?.currentThermalStatus ?: 0) >= android.os.PowerManager.THERMAL_STATUS_MODERATE
+            gap = if (hot || power?.isPowerSaveMode == true) HALF else FULL
+        }
+        return gap
+    }
+    private companion object { const val FULL = 10_000_000L; const val HALF = 27_000_000L }
 }
 
 /** The air around the pots. [lean] is where the tops of the plants stand, in parts of the picture's width. */
@@ -331,18 +456,19 @@ internal class Breeze {
     fun gust() { since = 0f }
     fun nudge(strength: Float) { speed += .10f * strength; flutter = max(flutter, .8f * strength) }
 
-    /** [swipe] is the speed of the row of pots, in pots per second: leaves stay behind and catch up. */
-    fun advance(dt: Float, swipe: Float) {
+    /** [swipe] is the speed of the row of pots, in pots per second: leaves stay behind and catch up. [gale] 0..1 is the wind of the real weather, [push] the same with its direction. */
+    fun advance(dt: Float, swipe: Float, push: Float = 0f, gale: Float = 0f) {
         var left = dt.coerceIn(0f, .05f)
         while (left > 0f) {
             val d = min(left, .008f); left -= d
             clock += d; since += d
             val puff = if (since < GUST) sin(since / GUST * PI.toFloat()).let { it * it } else 0f
-            val goal = (swipe * .018f).coerceIn(-.05f, .05f) + puff * (.017f + .009f * sin(clock * 1.9f))
+            val goal = (swipe * .018f).coerceIn(-.05f, .05f) + puff * (.017f + .009f * sin(clock * 1.9f)) +
+                push * (.018f + .012f * sin(clock * .83f) + .010f * sin(clock * 1.7f + 1.3f)) + gale * .004f * sin(clock * 1.1f)
             // Springy as a stem is, and tired within two sways.
             speed += ((goal - lean) * 42f - speed * 5.2f) * d
             lean += speed * d
-            flutter += (max(puff * .8f, (abs(swipe) * .5f).coerceAtMost(1f)) - flutter) * (1f - exp(-d * 2.6f))
+            flutter += (max(max(puff * .8f, gale), (abs(swipe) * .5f).coerceAtMost(1f)) - flutter) * (1f - exp(-d * 2.6f))
         }
     }
     private companion object { const val GUST = 3.6f }
@@ -395,17 +521,28 @@ internal fun DrawScope.drawGround(top: Color, bottom: Color, dark: Float) {
     }
 }
 
-/** The glass: bends what lies behind it toward its rim, splits the colours a little there, gathers light under it, and swallows the drop. */
-@RequiresApi(33) private class LensGlass {
+/**
+ * The glass: bends what lies behind it toward its rim, splits the colours a little there, gathers light under it, and swallows the
+ * drop. While it stands still its picture is kept in [sheet]: leaves and rain move around it for whole minutes, the glass does not.
+ */
+@RequiresApi(33) private class LensGlass(private val sheet: GraphicsLayer) {
     private val shader = RuntimeShader(LENS)
     private val paint = Paint()
     private var bound: Pair<PotPictures, PotPictures?>? = null
+    private val key = ArrayList<Float>(48)
+    private var last = emptyList<Float>()
+    private var kept = false
+    private fun put(name: String, a: Float) { key += a; shader.setFloatUniform(name, a) }
+    private fun put(name: String, a: Float, b: Float) { key += a; key += b; shader.setFloatUniform(name, a, b) }
+    private fun put(name: String, a: Float, b: Float, c: Float) { key += a; key += b; key += c; shader.setFloatUniform(name, a, b, c) }
+    private fun put(name: String, a: Float, b: Float, c: Float, d: Float) { key += a; key += b; key += c; key += d; shader.setFloatUniform(name, a, b, c, d) }
 
     fun draw(scope: DrawScope, f: LensFrame, stage: LensStage, first: PotPictures, second: PotPictures?, a: LensPot, b: LensPot, at: Offset, next: Offset,
-             level: Float?, nextLevel: Float?, top: Color, bottom: Color, dark: Float, night: Float) = with(scope) {
+             level: Float?, nextLevel: Float?, top: Color, bottom: Color, dark: Float, rain: Float) = with(scope) {
         val dp = density
         if (bound?.first !== first || bound?.second !== second) {
             bound = first to second
+            last = emptyList()
             shader.setInputShader("closed0", first.closedShader); shader.setInputShader("dry0", first.dryShader); shader.setInputShader("wet0", first.wetShader)
             val other = second ?: first
             shader.setInputShader("dry1", other.dryShader); shader.setInputShader("wet1", other.wetShader)
@@ -418,33 +555,50 @@ internal fun DrawScope.drawGround(top: Color, bottom: Color, dark: Float) {
         val into = Offset(f.centre.x + f.half.width * .62f, f.centre.y - f.half.height * .55f)
         val bend = Offset(min(size.width - 26 * dp, into.x + f.half.width * .5f + 34 * dp), lerp(from.y, into.y, .55f))
         val drop = lerp(lerp(from, bend, w), lerp(bend, into, w), w)
-        val size0 = 19f * smooth(0f, .16f, w) * (1f - smooth(.72f, .99f, w))
+        val size0 = 24f * smooth(0f, .16f, w) * (1f - smooth(.72f, .99f, w))
         val swallow = 1f + .03f * smooth(.6f, .9f, w) * (1f - smooth(.9f, 1f, w))
         val squash = (abs(stage.page.velocity) * .012f).coerceIn(0f, .075f) * (1f - r)
-        shader.setFloatUniform("uS", size.width / dp, size.height / dp)
-        shader.setFloatUniform("uD", dp)
-        shader.setFloatUniform("uR", f.radius / dp)
-        shader.setFloatUniform("uDark", dark)
-        shader.setFloatUniform("uShow", stage.show.value)
-        shader.setFloatUniform("uNight", night)
-        shader.setFloatUniform("uPress", stage.press.value)
-        shader.setFloatUniform("uSq", squash)
-        shader.setFloatUniform("uG", if (a.id == stage.soaking) (abs(stage.soak.velocity) * 1.5f).coerceIn(0f, 1f) else 0f)
-        shader.setFloatUniform("uL", f.centre.x / dp, f.centre.y / dp, f.half.width * swallow / dp, f.half.height / dp)
-        shader.setFloatUniform("uT", drop.x / dp, drop.y / dp, size0)
-        shader.setFloatUniform("uB0", at.x / dp, at.y / dp, f.unit / dp, level ?: -1f)
-        shader.setFloatUniform("uB1", next.x / dp, next.y / dp, f.unit / dp, nextLevel ?: -1f)
-        shader.setFloatUniform("uC0", a.art.lo, a.art.hi, stage.soakOf(a), 1f)
-        shader.setFloatUniform("uC1", b.art.lo, b.art.hi, stage.soakOf(b), if (second == null) 0f else 1f)
-        shader.setFloatUniform("uA", top.red, top.green, top.blue)
-        shader.setFloatUniform("uZ", bottom.red, bottom.green, bottom.blue)
+        key.clear()
+        put("uS", size.width / dp, size.height / dp)
+        put("uD", dp)
+        put("uR", f.radius / dp)
+        put("uDark", dark)
+        put("uRain", rain)
+        put("uShow", stage.show.value)
+        put("uPress", stage.press.value)
+        put("uSq", squash)
+        put("uG", if (a.id == stage.soaking) (abs(stage.soak.velocity) * 1.5f).coerceIn(0f, 1f) else 0f)
+        put("uL", f.centre.x / dp, f.centre.y / dp, f.half.width * swallow / dp, f.half.height / dp)
+        put("uT", drop.x / dp, drop.y / dp, size0)
+        put("uB0", at.x / dp, at.y / dp, f.unit / dp, level ?: -1f)
+        put("uB1", next.x / dp, next.y / dp, f.unit / dp, nextLevel ?: -1f)
+        put("uC0", a.art.lo, a.art.hi, stage.soakOf(a), 1f)
+        put("uC1", b.art.lo, b.art.hi, stage.soakOf(b), if (second == null) 0f else 1f)
+        put("uA", top.red, top.green, top.blue)
+        put("uZ", bottom.red, bottom.green, bottom.blue)
         paint.shader = shader
         // Only the glass, its shadow and the drop: the rest of the page is already there.
         val edge = 96 * dp
         var box = Rect(f.centre.x - f.half.width * 1.12f - edge, f.centre.y - f.half.height - edge, f.centre.x + f.half.width * 1.12f + edge, f.centre.y + f.half.height + edge + 20 * dp)
         if (size0 > 0f) box = Rect(min(box.left, drop.x - edge), min(box.top, drop.y - edge), max(box.right, drop.x + edge), max(box.bottom, drop.y + edge))
         box = box.intersect(Rect(Offset.Zero, size))
-        if (!box.isEmpty) drawContext.canvas.nativeCanvas.drawRect(box.left, box.top, box.right, box.bottom, paint)
+        if (box.isEmpty) return@with
+        if (key != last) {
+            // Moving: straight to the page. It is only worth keeping once the same picture is asked for again.
+            last = key.toList(); kept = false
+            drawContext.canvas.nativeCanvas.drawRect(box.left, box.top, box.right, box.bottom, paint)
+            return@with
+        }
+        if (!kept) {
+            kept = true
+            val left = floor(box.left).toInt(); val above = floor(box.top).toInt()
+            sheet.compositingStrategy = CompositingStrategy.Offscreen
+            sheet.topLeft = IntOffset(left, above)
+            sheet.record(IntSize(ceil(box.right).toInt() - left, ceil(box.bottom).toInt() - above)) {
+                translate(-left.toFloat(), -above.toFloat()) { drawContext.canvas.nativeCanvas.drawRect(box.left, box.top, box.right, box.bottom, paint) }
+            }
+        }
+        drawLayer(sheet)
     }
 }
 
@@ -453,7 +607,7 @@ internal fun DrawScope.drawGround(top: Color, bottom: Color, dark: Float) {
  * not measured). uC: floor and top of the soil in the picture, how deep new water sank, whether the pot is there.
  */
 private const val LENS = """
-uniform float2 uS; uniform float uD; uniform float uR; uniform float uDark; uniform float uShow; uniform float uNight; uniform float uPress; uniform float uSq; uniform float uG;
+uniform float2 uS; uniform float uD; uniform float uR; uniform float uDark; uniform float uShow; uniform float uPress; uniform float uSq; uniform float uG; uniform float uRain;
 uniform float4 uL; uniform float3 uT; uniform float4 uB0; uniform float4 uB1; uniform float4 uC0; uniform float4 uC1; uniform float2 uPic; uniform float3 uA; uniform float3 uZ;
 uniform shader closed0; uniform shader dry0; uniform shader wet0; uniform shader dry1; uniform shader wet1;
 float h(float2 p){p=fract(p*float2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
@@ -465,11 +619,18 @@ float2 place(float2 p,float4 b,float4 k){return float2((p.x-b.x)/(b.z*4.4)+.5,(p
 float inside(float2 u){return step(0.,u.x)*step(u.x,1.)*step(0.,u.y)*step(u.y,1.);}
 float wetness(float2 u,float4 b,float4 k){
   if(b.w<0.)return .35;
-  float y=u.y+(n2(u*float2(16.,20.))-.5)*.030+(n2(u*float2(54.,64.))-.5)*.013+(n2(u*float2(150.,170.))-.5)*.004;
   float m=mix(k.x,k.y,b.w);
+  // The ragged edge reaches .035 at most: further away the soil is simply wet or dry, which is so for nearly all of the glass.
+  // Rain wets the skin of the soil only: how deep it went is for the sensor to say, and the waterline follows that alone.
+  float skin=0.;
+  if(uRain>.01&&u.y<k.y+.05)skin=uRain*.8*(1.-smoothstep(.004,.026,u.y-k.y+(n2(u*float2(38.,30.))-.5)*.022));
+  if(k.z<.002&&abs(u.y-m)>.036)return max(step(m,u.y),skin);
+  float y=u.y+(n2(u*float2(16.,20.))-.5)*.030+(n2(u*float2(54.,64.))-.5)*.013+(n2(u*float2(150.,170.))-.5)*.004;
+  if(k.z<.002)return max(smoothstep(-.011,.011,y-m),skin);
   // New water runs ahead in fingers between the roots and evens out as it slows.
-  float f=mix(k.y-.03,k.x,k.z)+(n2(float2(u.x*26.,k.y*9.))-.42)*.13*uG;
-  return max(smoothstep(-.011,.011,y-m),(1.-smoothstep(-.013,.013,y-f))*step(.002,k.z));
+  float f=mix(k.y-.03,k.x,k.z);
+  if(uG>0.)f+=(n2(float2(u.x*26.,k.y*9.))-.42)*.13*uG;
+  return max(max(smoothstep(-.011,.011,y-m),skin),(1.-smoothstep(-.013,.013,y-f))*step(.002,k.z));
 }
 float sheen(float2 u,float4 k){
   float f=mix(k.y-.03,k.x,k.z)+(n2(float2(u.x*26.,k.y*9.))-.42)*.13*uG;
@@ -485,9 +646,9 @@ float3 soil(float2 p){
   if(inside(u)>.5)c=lay(c,mix(dry0.eval(u*uPic),wet0.eval(u*uPic),wetness(u,uB0,uC0)));
   if(uG>.004&&inside(u)>.5)c+=float3(.52,.74,.82)*sheen(u,uC0)*dry0.eval(u*uPic).a*uShow;
   if(uC1.w>.5){float2 v=place(p,uB1,uC1);if(inside(v)>.5)c=lay(c,mix(dry1.eval(v*uPic),wet1.eval(v*uPic),wetness(v,uB1,uC1)));}
-  return c*mix(1.,.80,uNight);
+  return c;
 }
-float3 front(float2 p){float3 c=ground(p);float2 u=place(p,uB0,uC0);if(inside(u)>.5)c=lay(c,closed0.eval(u*uPic));return c*mix(1.,.80,uNight);}
+float3 front(float2 p){float3 c=ground(p);float2 u=place(p,uB0,uC0);if(inside(u)>.5)c=lay(c,closed0.eval(u*uPic));return c;}
 half4 main(float2 xy){
   float2 p=xy/uD;
   float d=field(p);

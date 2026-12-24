@@ -40,10 +40,3 @@ internal fun fitSentence(sensor: Sensor, split: ZoneSplit, week: Boolean): Strin
         else -> "$subject pas sekitar $ok dari $all $unit."
     }
 }
-
-private fun zoneName(sensor: Sensor, zone: Int) = when {
-    zone == 0 -> "pas"
-    sensor == Sensor.Moisture -> if (zone < 0) "kering" else "basah"
-    sensor == Sensor.Temperature -> if (zone < 0) "dingin" else "panas"
-    else -> if (zone < 0) "asam" else "basa"
-}

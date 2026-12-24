@@ -125,8 +125,6 @@ data class Overview(val id: String, val at: Instant?, val alerts: List<String>, 
     val battery: Battery? = null) {
     fun stale(now: Instant) = at == null || !fresh(at, now) || "stale" in alerts
 }
-val alertLabels = mapOf("no_data" to "Belum ada data", "stale" to "Data usang", "sensor_error" to "Sensor galat",
-    "device_revoked" to "Perangkat dicabut", "energy_deficit" to "Beban melebihi panen energi", "battery_low" to "Baterai lemah")
 val stateLabels = mapOf("bingung_menunggu" to "Menunggu data", "tenang_senang" to "Rutin",
     "sedih_perhatian" to "Perlu perhatian", "waspada_marah" to "Prioritas periksa")
 
@@ -136,16 +134,6 @@ fun parseProducts(json: JSONObject): List<Product> = json.array("products").obje
     val serial = it.text("serial_public", 120)
     if (!Regex("[A-Za-z0-9][A-Za-z0-9._-]{0,119}").matches(serial)) invalid()
     Product(it.id("product_id"), serial, variant, if (it.isNull("start_at")) null else it.instant("start_at"))
-}
-fun parseUnits(json: JSONObject): List<PlantUnit> = json.array("units").objects().filter { it.isNull("archived_at") }.map {
-    PlantUnit(
-        it.id("unit_id"),
-        it.id("product_id"),
-        it.text("location_label", 120),
-        it.text("species_variety"),
-        profileVersionId = if (it.has("profile_version_id") && !it.isNull("profile_version_id")) it.id("profile_version_id") else null,
-        profileVersion = if (it.has("profile_version") && !it.isNull("profile_version")) it.whole("profile_version", 1) else null,
-    )
 }
 fun parseOverviews(json: JSONObject): List<Overview> = json.array("units").objects().map {
     val alerts = it.array("alerts")

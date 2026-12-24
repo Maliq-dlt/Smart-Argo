@@ -354,7 +354,7 @@ internal fun detailRelease(distance: Float, velocity: Float) = distance >= 96f |
                         var expanded by remember(unit.id) { mutableStateOf(false) }
                         // The weather is known for now only, so its capsule leaves as the hour moves back.
                         Box(Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 6.dp).graphicsLayer { alpha = 1f - away() }) {
-                            TanePopup("Cuaca luar", expanded, { expanded = false }, Opening.Unfold, trigger = {
+                            TanePopup("Cuaca luar", expanded, { expanded = false }, width = 332.dp, trigger = {
                                 Box(Modifier.heightIn(min = 48.dp).clickable(!moment.past, role = Role.Button, onClickLabel = "Lihat cuaca") {
                                     expanded = true
                                 }, contentAlignment = Alignment.Center) {

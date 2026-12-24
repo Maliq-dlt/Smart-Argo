@@ -5,16 +5,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class SinarLightTest {
-    @Test fun positionsFiniteAndInsideRadius() {
-        val seeds = sinarSeeds()
-        assertEquals(450, seeds.size)
-        for (i in seeds.indices step 3) {
-            val x = seeds[i]
-            val y = seeds[i + 1]
-            assertTrue(x.isFinite() && y.isFinite() && x * x + y * y <= 1.000001f)
-        }
-    }
-
     @Test fun symmetricMonotoneAndClamped() {
         for (i in 0..360) {
             val tilt = i * .1f

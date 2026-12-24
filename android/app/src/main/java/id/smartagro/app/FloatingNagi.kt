@@ -5,10 +5,6 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.animateFloatAsState
@@ -31,6 +27,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -70,6 +67,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import kotlin.random.Random
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import androidx.compose.animation.core.withInfiniteAnimationFrameNanos
 
 /** The pot Hari ini puts first, reported by that screen so Nagi talks about the pot the owner is looking at. */
 internal val LocalGardenReaction = staticCompositionLocalOf<MutableState<GardenReaction?>?> { null }
@@ -198,8 +196,11 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
             // Alive at rest, never a sticker: a slow breath from the bar's edge up, and now and then a look across the
             // screen. Both ease in and out (no spring, nothing to overshoot) and both stop while he is carried or under
             // reduced motion. The breath is read in the layer, so it redraws one layer and never recomposes.
-            val breath = rememberInfiniteTransition(label = "Nagi bernapas")
-                .animateFloat(0f, 2f * PI.toFloat(), infiniteRepeatable(tween(3600, easing = LinearEasing)), label = "Napas")
+            // It rises a few points in 3.6 seconds: 30 pictures a second are smooth, and the phone rests in between.
+            val breath = remember { mutableFloatStateOf(0f) }
+            if (!still) LaunchedEffect(Unit) {
+                while (true) { delay(27); withInfiniteAnimationFrameNanos { breath.floatValue = (it / 1e9 / 3.6 % 1.0 * 2 * PI).toFloat() } }
+            }
             val alive by animateFloatAsState(if (still || held) 0f else 1f, tween(400, easing = Motion.Emphasized), label = "Nagi hidup")
             var glance by remember { mutableStateOf<Float?>(null) }
             var homeGaze by remember { mutableStateOf<Offset?>(null) }
@@ -252,7 +253,11 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                     }
                 }
             }
-            val hide = (busy || rest) && onBar && !talking && !held
+            // The newest reading stands at the end of a chart, just where he sits: over a chart he only peeks.
+            val overChart by remember(interest, barTop, h) { derivedStateOf {
+                interest?.targets?.any { (key, box) -> key.startsWith("chart-") && box.top < hostTop + barTop && box.bottom > hostTop + barTop - h } == true
+            } }
+            val hide = (busy || rest || overChart) && onBar && !talking && !held
             val sink = animateFloatAsState(if (hide) 1f else 0f, when {
                 still -> tween(Motion.REDUCED_FADE, easing = Motion.Emphasized)
                 hide -> Motion.element()
@@ -350,7 +355,7 @@ private const val GREETING = "Hai, aku Nagi. Ketuk aku untuk kabar pot, ketuk du
                 }
                 .graphicsLayer { rotationZ = tilt; scaleX = lift; scaleY = lift; transformOrigin = TransformOrigin(.5f, .2f) }
                 .graphicsLayer {
-                    val b = sin(breath.value) * alive
+                    val b = sin(breath.floatValue) * alive
                     scaleX = 1f - .008f * b; scaleY = 1f + .018f * b; transformOrigin = TransformOrigin(.5f, NAGI_PEEK)
                     val walked = when {
                         !walkFrom.isNaN() -> abs(at.value.x - walkFrom)

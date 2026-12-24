@@ -39,8 +39,6 @@ val Geist = FontFamily(
     Font(R.font.geist_semibold, FontWeight.SemiBold),
     Font(R.font.geist_bold, FontWeight.Bold),
 )
-// Aliases kept so existing callers stay binary-compatible.
-val General = Geist
 val Fraunces = Geist
 // Still read by the old illustrations; they leave with A4b.
 val Moss = Color(0xFF2F5A3C)
@@ -182,5 +180,16 @@ fun icon(path: String): ImageVector = iconCache.getOrPut(path) {
 }
 
 /** Light through water: what the Siram button gives off when it is pressed, and the wave it sends over the page. */
-internal val WaterLight = Color(0xFF9FE0F5)
-internal val WaterDeep = Color(0xFF12303D)
+/** Water at work: lapis, deep enough to stand on a pale page, and the light in it. */
+internal val Lapis = Color(0xFF1B4A9C)
+internal val LapisLight = Color(0xFF2E7DD8)
+/** Lapis on a dark page, where the deep one would sink. */
+internal val LapisNight = Color(0xFF3672D6)
+
+/** The Sinar card and its pocket: terracotta, cream print, the shadow they throw. The same by day and by night, as a real card is. */
+internal object CardTone {
+    val lit = Color(0xFFD96A37)
+    val deep = Color(0xFFB24A1D)
+    val ink = Color(0xFFFFF6EA)
+    val shade = Color(0xFF1E0E07)
+}

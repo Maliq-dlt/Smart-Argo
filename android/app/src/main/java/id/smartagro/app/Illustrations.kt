@@ -43,39 +43,6 @@ import kotlin.math.sin
 internal const val SMART_AGRO_LEAF_PATH =
     "M24 67C15 36 39 24 77 23c1 14-1 24-5 32-9-8-19-14-31-18 10 6 20 14 28 23-3 5-6 9-11 12-7-11-16-20-26-27 8 9 15 20 20 30-8 3-16 3-23 1 0-7-1-13-4-20 1 5 1 8-1 11Z"
 
-/** Brand mark matching ikon.svg: emerald squircle with single terraced leaf. */
-@Composable
-fun SmartAgroMark(modifier: Modifier = Modifier, showTile: Boolean = true) {
-    Canvas(modifier.semantics { contentDescription = "Ikon Tane" }) {
-        val side = min(size.width, size.height)
-        val s = side / 100f
-        withTransform({
-            translate((size.width - side) / 2f, (size.height - side) / 2f)
-            scale(s, s, Offset.Zero)
-        }) {
-            if (showTile) {
-                drawRoundRect(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFF2D7257), Color(0xFF0B3D32)),
-                        start = Offset.Zero,
-                        end = Offset(90f, 100f),
-                    ),
-                    size = Size(100f, 100f),
-                    cornerRadius = CornerRadius(23f, 23f),
-                )
-            }
-            drawPath(
-                path = illustrationPaths.get(SMART_AGRO_LEAF_PATH),
-                brush = Brush.linearGradient(
-                    colors = listOf(Color(0xFFA0D099), Color(0xFFF2F8CF)),
-                    start = Offset(20f, 78f),
-                    end = Offset(78f, 22f),
-                ),
-            )
-        }
-    }
-}
-
 private val illustrationPaths = object : LruCache<String, Path>(192) {
     override fun create(key: String): Path = PathParser().parsePathString(key).toPath()
 }

@@ -480,11 +480,12 @@ private val None = mutableFloatStateOf(0f)
         val all = pictures ?: return@Canvas
         val w = all.closed.width * size.height / all.closed.height
         val left = ((size.width - w) / 2).roundToInt()
-        fun draw(image: ImageBitmap) = drawImage(image, dstOffset = IntOffset(left, 0), dstSize = IntSize(w.roundToInt(), size.height.roundToInt()),
+        val k = size.height / all.closed.height
+        fun draw(image: ImageBitmap, top: Int = 0) = drawImage(image, dstOffset = IntOffset(left, (top * k).roundToInt()), dstSize = IntSize(w.roundToInt(), (image.height * k).roundToInt()),
             filterQuality = FilterQuality.Medium)
         if (level == null) draw(all.closed) else {
             draw(all.dry)
-            clipRect(top = size.height * (art.lo + (art.hi - art.lo) * level().coerceIn(0f, 1f))) { draw(all.wet) }
+            clipRect(top = size.height * (art.lo + (art.hi - art.lo) * level().coerceIn(0f, 1f))) { draw(all.wet, all.wetTop) }
         }
         val t = grains()
         if (t > 0f && t < 1f) for (i in 0 until 14) {

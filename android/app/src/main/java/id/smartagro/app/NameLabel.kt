@@ -35,7 +35,7 @@ internal fun labelSun(now: Instant, zone: ZoneId = ZoneId.systemDefault()): Floa
  * Whose garden this is: a porcelain plant label with the name pressed into it, standing in soil under the light of the
  * hour (`design-previews/ikon-2026-12-23/benda.py`). A finger moves the light across it; Nagi looks over the edge.
  */
-@Composable internal fun NameLabel(name: String, line: String, action: String, onClick: () -> Unit, now: Instant, modifier: Modifier = Modifier) {
+@Composable internal fun NameLabel(name: String, line: String, action: String, onClick: (() -> Unit)?, now: Instant, modifier: Modifier = Modifier) {
     val dark = palette.dark
     val still = LocalReducedMotion.current
     val scope = rememberCoroutineScope()
@@ -59,7 +59,7 @@ internal fun labelSun(now: Instant, zone: ZoneId = ZoneId.systemDefault()): Floa
                     scope.launch { push.snapTo((moved.x / size.width * 2.6f).coerceIn(-2f, 2f)) }
                 }
             }
-            .clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = action, onClick = onClick)
+            .then(if (onClick == null) Modifier else Modifier.clickable(interactionSource = null, indication = null, role = Role.Button, onClickLabel = action, onClick = onClick))
             .semantics(mergeDescendants = true) { }
             .drawWithContent {
                 val whole = IntSize(size.width.roundToInt(), size.height.roundToInt())

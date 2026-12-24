@@ -300,14 +300,13 @@ class AppFlowTest {
         compose.onNodeWithText("Dompet Sinar").assertIsDisplayed()
         // Tampilan: picking Gelap switches the app's appearance; Ikuti HP puts it back (Appearance is app-wide state).
         account.performScrollToNode(hasText("Tampilan dan suara"))
-        compose.onNodeWithText("Tampilan dan suara").performSemanticsAction(SemanticsActions.OnClick)
+        account.performScrollToNode(hasText("Ikuti HP"))
         compose.onNodeWithContentDescription("Gelap").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(2, Appearance.choice)
         compose.onNode(hasText("Ikuti HP") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         assertEquals(0, Appearance.choice)
-        compose.onNodeWithContentDescription("Tutup").performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForIdle()
         account.performScrollToNode(hasText("Akhiri latihan"))
         compose.onNodeWithText("Akhiri latihan").assertIsDisplayed()
@@ -345,6 +344,9 @@ class AppFlowTest {
         set { it.copy(screen=Screen.Profile) }
         compose.onNodeWithText("Tambah foto").assertIsDisplayed()
         screenshot("13-profil")
+        set { it.copy(screen=Screen.Security) }
+        compose.onNodeWithText("Dua kunci terpasang").assertExists()
+        screenshot("18-keamanan")
         set { it.copy(screen=Screen.DeleteAccount) }
         compose.onNodeWithText("Sebelum menghapus akun").assertIsDisplayed()
         screenshot("14-hapus-1")
@@ -435,7 +437,7 @@ class AppFlowTest {
         }
         slide(.84f)
         compose.runOnIdle { assertEquals(0, calls) }
-        slide(.86f)
+        slide(.96f)
         compose.runOnIdle { assertEquals(1, calls) }
         track.assertIsNotEnabled()
     }

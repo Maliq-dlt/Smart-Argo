@@ -253,7 +253,10 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
             onLinkHandled()
         }
     }
-    val dark = Appearance.dark(isSystemInDarkTheme())
+    // Night over the pot in view darkens its page and the bar with it, whatever the appearance; the pages that are read keep theirs.
+    val withPots = state.screen == Screen.Products || state.screen == Screen.Dashboard
+    var potNight by remember { mutableStateOf(false) }
+    val dark = Appearance.dark(isSystemInDarkTheme()) || withPots && potNight
     var settledDark by remember { mutableStateOf(dark) }
     if (Appearance.before == null) settledDark = dark
     val visualDark = if (Appearance.overlayAlpha > 0.45f) settledDark else dark
@@ -299,8 +302,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
     // The pot last looked at lends its colour to every other screen. Read only when the shell enters or leaves the pots,
     // so swiping between pots does not repaint the whole app.
     val potPage = remember { arrayOf(Ground.Terakota) }
-    val keepPage = remember { { ground: Ground -> potPage[0] = ground } }
-    val withPots = state.screen == Screen.Products || state.screen == Screen.Dashboard
+    val keepPage = remember { { ground: Ground, night: Boolean -> potPage[0] = ground; potNight = night } }
     val page = remember(withPots) { if (withPots) potPage[0] else potPage[0].reading }
     AgroTheme(dark, page) {
         val shellHaze = remember { HazeState() }
@@ -458,7 +460,8 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                 }) {
                     // A watering note saved sends one ring across the screen from the button that saved it (the last tap),
                     // once per note: a note already answered keeps quiet after the screen rotates or the theme changes.
-                    val sweepTint = WaterLight
+                    val night = palette.dark
+                    val sweepTint = if (night) LapisNight else Lapis
                     val note = state.pendingCare?.takeIf { it.kind == "watering" }?.at?.toEpochMilli()
                     var answered by rememberSaveable { mutableStateOf<Long?>(null) }
                     LaunchedEffect(note) {
@@ -468,7 +471,7 @@ private fun SmartAgroApp(model: AgroViewModel, incomingSerial: String?, incoming
                         val origin = taps.value.second
                         delay(WATER_BEAT_MS)
                         UiSounds.play(context, UiSounds.Cue.Watered)
-                        if (sweeps) pageRipple.sweep(origin, sweepTint)
+                        if (sweeps) pageRipple.sweep(origin, sweepTint, night)
                     }
                     val words = animateFloatAsState(if (showTabs && !(lens && state.screen == Screen.Products)) 1f else 0f, tween(300, easing = Motion.Emphasized), label = "Tulisan meredup")
                     // Both sources: Haze for glass inside screens (nested in this box), the backdrop for glass above it.

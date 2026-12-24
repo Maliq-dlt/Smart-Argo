@@ -1,11 +1,13 @@
 package id.smartagro.app
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.animation.animateColorAsState
@@ -59,7 +61,7 @@ import kotlin.math.roundToInt
 internal val LocalLensBack = staticCompositionLocalOf<MutableFloatState> { mutableFloatStateOf(0f) }
 
 /** Tells the shell which pot's colour the other tabs should sit on. */
-internal val LocalPageHolder = staticCompositionLocalOf<(Ground) -> Unit> { {} }
+internal val LocalPageHolder = staticCompositionLocalOf<(Ground, Boolean) -> Unit> { { _, _ -> } }
 
 /** Fully there when the pot stands in the middle, gone halfway to the next: two pots' words never lie on each other. */
 private fun LensStage.words() = (1f - abs(page.value - page.value.roundToInt()) * 2.6f).coerceIn(0f, 1f)
@@ -111,23 +113,52 @@ private fun LensStage.words() = (1f - abs(page.value - page.value.roundToInt()) 
     val day = remember(pot.id, state.history, latest, mine) { SoilDay(if (mine) state.history else emptyList(), latest) }
     val moment = rememberSoilTime(pot.unitId ?: pot.id, day, pot.moisture)
     LaunchedEffect(open) { if (!open && moment.past) moment.glide(scope, 0f, still) }
-    val endMinute = remember(day, now) { (day.end ?: now).atZone(ZoneId.systemDefault()).toLocalTime().toSecondOfDay() / 60 }
+    // The phone's hour, except that most practice pots stand in an hour of their own, so a rainy night can be seen at noon.
+    val clockMinute by rememberUpdatedState(now.atZone(ZoneId.systemDefault()).toLocalTime().toSecondOfDay() / 60)
+    fun minuteOf(p: Pot) = practiceMinute(p.name).takeIf { state.demo } ?: clockMinute
+    val sceneMinute = minuteOf(pot)
     val species = SpeciesCatalog.byCode(pot.species)
     val ref = unit?.let { PotView(state, it).ref } ?: referenceFor(pot.species)
     val again = remember(day, ref, now) { ref?.let { day.dryAt(it.low) }?.let { nextWatering(it, now) } }
-    LaunchedEffect(pot.siteId, state.garden) { model.loadSky(pot.siteId) }
-    val rain = if (state.demo) practiceRain(pot.name) else rainIn(state.skies[pot.siteId], state.garden?.sites?.find { it.id == pot.siteId }?.placement)
-    val wait = rainAdvice(rain, pot.care).takeIf { !pot.awaitingReading }
+    // The weather of the pot in view and of its neighbours, so a swipe already finds the next sky there.
+    LaunchedEffect(pot.id, state.garden, state.demo) {
+        if (state.demo) model.loadPracticeSky()
+        else listOf(index, index + 1, index - 1).mapNotNull { pots.getOrNull(it)?.siteId }.distinct().forEach(model::loadSky)
+    }
+    fun placeOf(p: Pot) = if (state.demo) "outdoor" else state.garden?.sites?.find { it.id == p.siteId }?.placement
+    fun skyOf(p: Pot) = if (state.demo) state.skies[p.name] ?: practiceSky(p.name) else state.skies[p.siteId]?.takeIf { placeOf(p) != "indoor" }
+    val weather = skyOf(pot)
+    val rain = rainIn(weather, placeOf(pot))
+    val wait = rainAdvice(rain, pot.care, isDrizzle(weather, placeOf(pot))).takeIf { !pot.awaitingReading }
     fun said(sentence: String) = if (wait != null) wait else if (again == null || pot.awaitingReading || pot.attention != Attention.Fine) sentence else "$sentence $again"
 
     val levels = pots.map { p ->
         val target = p.moisture?.let { (it / 100).toFloat().coerceIn(0f, 1f) }
         key(p.id) { rememberUpdatedState(target).let { t -> t to animateFloatAsState(target ?: 0f, if (still) snap() else settle(.9f), label = "Air tanah") } }
     }
+    val airs = pots.map { p ->
+        val sky = skyOf(p)
+        key(p.id) {
+            // Weather that arrives or changes passes over from the last one; indoors there is none.
+            val from = remember { mutableStateOf(Air.None) }
+            val to = remember { mutableStateOf(sky?.let(::airOf) ?: Air.None) }
+            val t = remember { Animatable(1f) }
+            LaunchedEffect(sky) {
+                val next = sky?.let(::airOf) ?: Air.None
+                if (next == to.value) return@LaunchedEffect
+                from.value = lerp(from.value, to.value, t.value)
+                t.snapTo(0f)
+                to.value = next
+                t.animateTo(1f, if (still) snap() else settle(1.6f))
+            }
+            remember { { lerp(from.value, to.value, t.value) } }
+        }
+    }
     // Water stands up from the bottom of the pot each time Hari ini is opened.
     val rising = rememberBuildUp("Air tanah", 1.15f)
+    val own = pots.map { p -> practiceMinute(p.name).takeIf { state.demo } }
     val lens = remember(pots.map { it.id to it.species }, levels.size) {
-        pots.mapIndexed { i, p -> LensPot(p.id, PotArt.of(p.species)) {
+        pots.mapIndexed { i, p -> LensPot(p.id, PotArt.of(p.species), airs[i], { Math.floorMod((own[i] ?: clockMinute) - (if (p.id == potId) moment.back.toInt() else 0), 1440) }) {
             val (known, level) = levels[i]
             if (known.value == null) null else if (p.id == potId && (moment.back > 0f || moment.moving)) moment.level.value else level.value * rising.value
         } }
@@ -140,16 +171,16 @@ private fun LensStage.words() = (1f - abs(page.value - page.value.roundToInt()) 
     LaunchedEffect(waiting, pot.id) { if (!waiting && stage.soaking == pot.id && stage.soak.value > 0f && !stage.soak.isRunning) stage.soak.animateTo(0f, if (still) snap() else settle(.9f)) }
 
     val darkness = animateFloatAsState(if (base.dark) 1f else 0f, if (still) snap() else settle(.5f), label = "Gelap")
-    val night = { 1f - plotSky(Math.floorMod(endMinute - moment.back.toInt(), 1440)).daylight }
     val p = remember(base.dark, pot.species) { base.on(PotArt.of(pot.species).ground) }
     val keepPage = LocalPageHolder.current
-    SideEffect { keepPage(p.page) }
+    SideEffect { keepPage(p.page, plotSky(sceneMinute).daylight < .5f) }
     val scroll = rememberScrollState()
     LaunchedEffect(open) { if (!open) scroll.animateScrollTo(0, if (still) snap() else Motion.screen()) }
     stage.scroll = { scroll.value }
 
     var listing by rememberSaveable { mutableStateOf(false) }
     var tools by rememberSaveable { mutableStateOf(false) }
+    var forecast by rememberSaveable { mutableStateOf(false) }
     var chart by rememberSaveable { mutableStateOf<Sensor?>(null) }
 
     val layerA = if (liquidGlassSupported) rememberLayerBackdrop() else null
@@ -239,7 +270,7 @@ private fun LensStage.words() = (1f - abs(page.value - page.value.roundToInt()) 
                     scope.launch { stage.press.animateTo(0f, if (still) snap() else settle(.3f)) }
                 }
             }) {
-                LensCanvas(lens, stage, { darkness.value }, night, Modifier.fillMaxSize().backdropSource(layerA))
+                LensCanvas(lens, stage, { darkness.value }, Modifier.fillMaxSize().backdropSource(layerA))
 
                 // Rincian: one screen of glass and hours, then everything else on paper.
                 if (opened || open) Column(Modifier.fillMaxSize().backdropSource(layerB).underStatusBar(top).nestedScroll(pull).verticalScroll(scroll, enabled = open)
@@ -282,7 +313,10 @@ private fun LensStage.words() = (1f - abs(page.value - page.value.roundToInt()) 
                             maxLines = 2, overflow = TextOverflow.Ellipsis)
                         Text(if (state.cachedAt != null) "Sedang offline. Bacaan terakhir ${time(state.cachedAt)}." else care?.sentence ?: said(pot.sentence(pots.all { it.attention == Attention.Fine && !it.wet })),
                             Modifier.padding(top = 6.dp, end = 12.dp), style = T.body, color = p.ink)
-                        if (state.demo) PracticeCapsule(model::logout, Modifier.padding(top = 10.dp))
+                        if (state.demo || weather != null) FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+                            weather?.let { SkyLine(it, sceneMinute, partOfDay(sceneMinute).takeIf { own[index] != null }) { forecast = true } }
+                            if (state.demo) PracticeCapsule(model::logout, Modifier.padding(vertical = if (weather == null) 8.dp else 0.dp))
+                        }
                     }
                     if (!open) CompositionLocalProvider(LocalFloatingBackdrop provides layerA) {
                         BarButton(PhosphorPaths.SquaresFour, "Semua pot", { listing = true }, floating = true)
@@ -301,8 +335,31 @@ private fun LensStage.words() = (1f - abs(page.value - page.value.roundToInt()) 
 
     CompositionLocalProvider(LocalPalette provides p) {
         if (listing) PotList(state, model, pots, pot.id, { listing = false }) { id -> turnTo(pots.indexOfFirst { it.id == id }) }
+        if (forecast && weather != null) SkySheet(pot, weather, placeOf(pot) ?: "outdoor", example = state.demo && pot.name !in state.skies) { forecast = false }
         if (tools && unit != null && h != null) ToolSheet(state, model, unit, h) { tools = false }
         chart?.let { s -> ChartSheet(state, model, s, ref) { chart = null } }
+    }
+}
+
+/** What the page already shows, in a word and a number; the hours ahead are one tap away. */
+@Composable private fun SkyLine(weather: WeatherSnapshot, minute: Int, part: String?, onOpen: () -> Unit) {
+    val p = palette
+    val words = listOfNotNull(weather.label, part).joinToString(" ")
+    val night = plotSky(minute).daylight < .5f
+    Row(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).clickable(role = Role.Button, onClickLabel = "Lihat cuaca beberapa jam ke depan", onClick = onOpen)
+        .semantics(mergeDescendants = true) { contentDescription = "Cuaca" }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Icon(icon(if (weather.label == "Berangin") PhosphorPaths.Wind else if (night && weather.condition == "cerah") PhosphorPaths.Moon else conditionIcon(weather.condition)), null, Modifier.size(22.dp), tint = p.ink)
+        Text("$words, ${weather.tempC.roundToInt()}°", style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
+    }
+}
+
+@Composable private fun SkySheet(pot: Pot, weather: WeatherSnapshot, placement: String, example: Boolean, onDismiss: () -> Unit) = AgroSheet("Cuaca di ${pot.name}", onDismiss) {
+    WeatherValues(weather)
+    weatherNote(weather, placement)?.let { Banner(it, Modifier.padding(top = 14.dp)) }
+    if (example) Text("Cuaca dan jam contoh untuk latihan.", Modifier.padding(vertical = 12.dp), style = T.footnote, color = palette.secondary)
+    else {
+        if (pot.name == REAL_SKY_POT) Text("Cuaca asli $REAL_SKY_PLACE saat ini.", Modifier.padding(top = 12.dp), style = T.footnote, color = palette.secondary)
+        WeatherSource()
     }
 }
 
@@ -370,7 +427,7 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
 
 /**
  * The page's one solid button. A tap records 250 mL; held, it pours for as long as the finger stays and says how much. The
- * drop leaves from here. Its drop melts into it at the press, it says Disiram, then offers Urungkan for the rest of five
+ * drop leaves from here: the press pushes it out of the button and the button closes. It says Disiram, then offers Urungkan for the rest of five
  * seconds; it stays one piece until the pot has a new reading.
  */
 @Composable private fun PourButton(pot: Pot, pending: PendingCare?, state: AppState, model: AgroViewModel, stage: LensStage, still: Boolean, due: Boolean, before: () -> Unit) {
@@ -385,6 +442,11 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
     // For a moment after the press the button only says that it is done.
     var told by remember(pot.id) { mutableStateOf(false) }
     val telling = remember(pot.id) { Animatable(0f) }
+    val ripple = LocalPageRipple.current
+    // The drop is let go at the press, and the button closes behind it.
+    var letting by remember(pot.id) { mutableIntStateOf(0) }
+    val big = largeText()
+    LaunchedEffect(letting) { if (letting > 0) { delay(850); letting = 0 } }
     val undo = pending != null
     val enabled = if (undo) !state.pendingCareSending else !state.busy && state.pendingCare == null
     val thirsty = if (pot.unitId == null) due else pot.attention == Attention.NeedsWater && !pot.awaitingReading
@@ -396,10 +458,18 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
     fun save(ml: Int) {
         if (!still) {
             told = true
-            scope.launch { try { telling.snapTo(0f); telling.animateTo(1f, tween(1500, easing = LinearEasing)) } finally { told = false } }
+            scope.launch { telling.snapTo(0f); telling.animateTo(1f, tween(1500, easing = LinearEasing)) }
         }
         model.recordCareWithUndo(pot.id, "watering", ml.toDouble())
-        scope.launch { lit.animateTo(1f, tween(260, easing = LinearOutSlowInEasing)); delay(420); lit.animateTo(0f, tween(1100, easing = FastOutSlowInEasing)) }
+        // The button stays lit until the wave leaves it, and the two fade together; without a wave, for as long as one would take.
+        scope.launch {
+            try {
+                lit.animateTo(1f, tween(260, easing = LinearOutSlowInEasing))
+                if (still || ripple?.supported != true) delay(480) else withTimeoutOrNull(2500) { snapshotFlow { ripple.leaving }.first { it } }
+                delay(200)
+                lit.animateTo(0f, spring(1f, 30f, .001f))
+            } finally { told = false }
+        }
         haptics.success()
     }
     fun drop() {
@@ -407,18 +477,20 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
         stage.soaking = pot.id
         UiSounds.play(context, UiSounds.Cue.Press)
         if (still) return
-        scope.launch { stage.soak.snapTo(0f); stage.drop.snapTo(0f); stage.drop.animateTo(1f, settle(1.05f)); stage.drop.snapTo(0f) }
+        letting++
+        scope.launch { stage.soak.snapTo(0f); stage.drop.snapTo(0f); delay(if (big) 120 else 620); stage.drop.animateTo(1f, settle(1.05f)); stage.drop.snapTo(0f) }
     }
-    fun sink(ml: Int) { scope.launch { if (!still) delay(420); if (stage.soaking == pot.id) stage.soak.animateTo((ml / 520f).coerceIn(.12f, .9f), if (still) snap() else settle(.9f)) } }
+    fun sink(ml: Int) { scope.launch { if (!still) delay(if (big) 420 else 920); if (stage.soaking == pot.id) stage.soak.animateTo((ml / 520f).coerceIn(.12f, .9f), if (still) snap() else settle(.9f)) } }
 
     val backdrop = LocalFloatingBackdrop.current
+    val glow = if (p.dark) LapisNight else Lapis
     Row(Modifier.padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Box(Modifier.onPlaced { stage.button = Offset(it.positionInParent().x + it.size.width / 2f, stage.rowHeight - it.positionInParent().y - it.size.height / 2f) + (it.parentLayoutCoordinates?.positionInParent()?.let { at -> Offset(at.x, -at.y) } ?: Offset.Zero) }
         .graphicsLayer { val s = pressed * (1f + if (still) 0f else .07f * lit.value); scaleX = s; scaleY = s }
         .drawBehind {
             // What it throws on the scene around it.
             if (lit.value > 0f) scale(1f, size.height * 1.7f / size.width) {
-                drawCircle(Brush.radialGradient(0f to WaterLight.copy(alpha = .75f * lit.value), .55f to WaterLight.copy(alpha = .3f * lit.value), 1f to WaterLight.copy(alpha = 0f), center = center, radius = size.width * .82f), size.width * .82f)
+                drawCircle(Brush.radialGradient(0f to glow.copy(alpha = .85f * lit.value), .42f to glow.copy(alpha = .52f * lit.value), .72f to glow.copy(alpha = .16f * lit.value), 1f to glow.copy(alpha = 0f), center = center, radius = size.width * 1.2f), size.width * 1.2f)
             }
         }
         .semantics(mergeDescendants = true) {
@@ -468,13 +540,15 @@ internal fun pouredMl(heldMs: Long): Int = if (heldMs < 420) 250 else ((60 + (he
             pot.awaitingReading -> "Siram lagi"
             else -> "Siram"
         }
-        val mark = when { pouring > 0 -> DropMark.Pouring; undo && told -> DropMark.Done; undo -> DropMark.Undo; else -> DropMark.Water }
+        val mark = when { letting > 0 -> DropMark.Water; pouring > 0 -> DropMark.Pouring; undo && told -> DropMark.Done; undo -> DropMark.Undo; else -> DropMark.Water }
         val roomy = LocalConfiguration.current.screenWidthDp >= 400
-        val free = mark == DropMark.Water && !pot.awaitingReading && !largeText()
-        val apart = animateFloatAsState(if (free) 1f else 0f, if (still) snap() else settle(.5f), label = "Tetes tombol")
+        val parting = remember(pot.id) { DropMotion() }
+        val goal = if (letting > 0 && !big) 1f else 0f
+        val clock = rememberLiquidClock { parting.step(goal, it) }
+        LaunchedEffect(goal, still) { if (still) parting.snap(goal) else clock.wake() }
         DropButton(label, mark, T.headline.copy(fontSize = capped(18), fontFeatureSettings = "tnum"),
-            lerp(if (enabled || pouring > 0) ink else p.tertiary, WaterDeep, (lit.value * 2.6f).coerceAtMost(1f)),
-            { apart.value }, { solid }, { lit.value }, { pouring / 500f }, backdrop, if (roomy) 58.dp else 52.dp, still)
+            lerp(eased(if (enabled || pouring > 0) ink else p.tertiary).value, Color.White, (lit.value * 2.4f).coerceAtMost(1f).let { it * it * (3 - 2 * it) }),
+            { clock.frame; parting.apart }, { clock.frame; parting.bridge(it) }, { solid }, { lit.value }, { pouring / 500f }, backdrop, if (roomy) 58.dp else 52.dp, still)
     }
     }
 }

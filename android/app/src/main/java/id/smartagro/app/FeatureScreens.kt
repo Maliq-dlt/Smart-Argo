@@ -23,7 +23,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun WeatherSection(site: GardenSite?, weather: WeatherSnapshot?, busy: Boolean, message: String?, reload: () -> Unit) {
     val p = palette
-    val uri = rememberSafeUriHandler()
     if (site != null && site.placement != "indoor" && site.latitude != null && site.longitude != null &&
         weather == null && !busy && message != null) {
         EmptyState("Cuaca belum dimuat", "Bacaan pot tetap bisa dilihat.", "Coba lagi", image = R.drawable.art_galat, onAction = reload)
@@ -60,15 +59,17 @@ internal fun WeatherSection(site: GardenSite?, weather: WeatherSnapshot?, busy: 
         }
         message?.let { Text(it, style = T.subhead, color = p.warn, modifier = Modifier.padding(top = 8.dp)) }
         Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Sumber cuaca: Open-Meteo \u00b7 CC BY 4.0",
-                Modifier.weight(1f).clickable(role = Role.Button) { uri.openUri("https://open-meteo.com/") }.padding(vertical = 12.dp),
-                style = T.footnote,
-                color = p.tint,
-            )
+            WeatherSource(Modifier.weight(1f))
             if (site != null) PlainButton("Muat ulang", reload, enabled = !busy)
         }
     }
+}
+
+/** The licence asks for this line wherever the forecast is shown. */
+@Composable internal fun WeatherSource(modifier: Modifier = Modifier) {
+    val uri = rememberSafeUriHandler()
+    Text("Sumber cuaca: Open-Meteo \u00b7 CC BY 4.0", modifier.clickable(role = Role.Button) { uri.openUri("https://open-meteo.com/") }.padding(vertical = 12.dp),
+        style = T.footnote, color = palette.tint)
 }
 
 internal fun conditionIcon(condition: String) = when (condition) {
@@ -89,7 +90,7 @@ internal fun WeatherValues(weather: WeatherSnapshot) {
             Text(weather.label, style = T.subhead, color = p.secondary)
         }
     }
-    Text("Kelembapan udara ${number(weather.humidity)}% \u00b7 Angin ${number(weather.windMs)} m/s", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp))
+    Text("Kelembapan udara ${number(weather.humidity)}% \u00b7 Angin ${number(weather.windMs)} m/s${weather.windFrom?.let { " " + windName(it) }.orEmpty()}", style = T.footnote, color = p.secondary, modifier = Modifier.padding(top = 10.dp))
     if (weather.forecast.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(top = 14.dp)) {
         weather.forecast.forEach { hour ->
             Column(Modifier.weight(1f).semantics(mergeDescendants = true) { }, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -180,7 +181,7 @@ internal fun RewardsScreen(
             // An example, said so on the balance and below; practice earns nothing.
             val (balance, example) = sampleWallet(LocalDate.now(ZoneOffset.UTC))
             val history = sampleLedger(LocalDate.now(ZoneOffset.UTC))
-            item(key = "wallet-hero") { WalletHero(balance, example, sample = true, ledger = history) }
+            item(key = "wallet-hero") { WalletHero("Contoh", balance, example, sample = true, ledger = history) }
             item(key = "wallet-history") { LedgerDays(history) }
             item(key = "wallet-week") { EnergyWeek(example) }
             example.policy?.let { policy -> item(key = "wallet-halving") { HalvingSteps(policy) } }
@@ -191,7 +192,7 @@ internal fun RewardsScreen(
         } else {
             // The hero's round buttons are the wallet's sections (Tukar, Riwayat, Energi, Banding), as in a crypto wallet.
             item(key = "wallet-hero") {
-                WalletHero(data?.balance ?: state.rewardBalance, summary, sample = false, ledger = data?.ledger.orEmpty(),
+                WalletHero(state.owner, data?.balance ?: state.rewardBalance, summary, sample = false, ledger = data?.ledger.orEmpty(),
                     section = section, onSection = { section = it })
             }
             when (section) {

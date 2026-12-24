@@ -120,7 +120,7 @@ private fun DrawScope.soilSlice(pictures: PotPictures, art: PotArt, number: Int,
     val at = IntOffset((w * (.36f + .011f * (number * 5 % 11))).roundToInt(), (h * art.hi).roundToInt() + h / 60 + room * (number * 7 % 13) / 13)
     val to = IntSize(size.width.roundToInt(), size.height.roundToInt())
     drawImage(pictures.dry, at, from, dstSize = to, filterQuality = FilterQuality.Medium)
-    clipRect(top = size.height * (1f - level.coerceIn(0f, 1f))) { drawImage(pictures.wet, at, from, dstSize = to, filterQuality = FilterQuality.Medium) }
+    clipRect(top = size.height * (1f - level.coerceIn(0f, 1f))) { drawImage(pictures.wet, at.copy(y = at.y - pictures.wetTop), from, dstSize = to, filterQuality = FilterQuality.Medium) }
 }
 
 private fun DrawScope.drop(centre: Offset, r: Float, color: Color) {

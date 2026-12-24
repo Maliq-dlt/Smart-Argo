@@ -2,22 +2,30 @@
 
 Aplikasi native Kotlin dan Jetpack Compose untuk Android 8.0 (API 26) ke atas. Tane memakai akun dan backend yang sama dengan [web](../README.md) dan [iOS](../ios/README.md). Pilih **Coba tanpa akun** untuk mempelajari aplikasi dengan data latihan.
 
-[![Hari ini, grafik mingguan dan Detail dalam mode gelap di emulator Android API 35](../docs/images/android.webp)](../docs/android-v0.2.14.md)
+![Enam layar latihan di emulator Android API 35: Hari ini saat gerimis, Catatan, Grafik, Akun dengan alat terbuka, Dompet Sinar, dan malam hujan](../docs/images/android.webp)
 
-Di **Detail**, pilih **Sematkan pot ini** untuk memprioritaskan pot saat kabar island muncul. Kabar island memakai notifikasi native OS (Android 16 Live Updates / HyperOS HyperIsland / Samsung Now Bar / OPPO Live Alerts / vivo Origin Island) yang muncul otomatis hanya saat ada kejadian baru lalu menutup sendiri. Lihat [catatan rilis dan hasil pengujian](../docs/android-v0.2.13.md).
+Di **Detail**, pilih **Sematkan pot ini** untuk memprioritaskan pot saat kabar island muncul. Kabar island memakai notifikasi native OS (Android 16 Live Updates / HyperOS HyperIsland / Samsung Now Bar / OPPO Live Alerts / vivo Origin Island) yang muncul otomatis hanya saat ada kejadian baru lalu menutup sendiri. Rilis terakhir: [v0.2.15](../docs/android-v0.2.15.md). Tampilan lensa kaca dan cuaca di bawah ini belum dirilis.
 
 ## Navigasi dan data
 
 | Layar | Fungsi |
 | --- | --- |
-| Hari ini | Pot per lokasi, kondisi yang perlu diperiksa, pintasan ke detail dan Dompet Sinar. Tombol tambah berada di luar tiga tab. |
+| Hari ini | Satu pot per layar, geser untuk pindah. Lensa di depan pot menunjukkan basahnya tanah, langit di belakangnya menunjukkan cuaca dan jam di tempat pot. Tombol tambah berada di luar tiga tab. |
 | Detail pot | Bacaan kelembapan, suhu tanah, pH, kesegaran data, acuan perawatan dan pencatatan siram. Gunakan takaran yang dikonfirmasi pengguna. |
-| Aktivitas | Grafik sensor, riwayat dan jurnal perawatan. Celah pengukuran perlu dibedakan dari nilai nol. |
-| Akun | Profil, tampilan, keamanan, produk dan kepemilikan, notifikasi, peringatan email serta penghapusan akun. |
+| Aktivitas | Catatan perawatan dan Grafik kelembapan, suhu tanah serta pH per jam. Celah pengukuran perlu dibedakan dari nilai nol. |
+| Akun | Alat yang bisa dibuka menjadi tujuh bagian (ketuk atau geser ke samping), kartu Dompet Sinar, profil, tampilan, keamanan, produk dan kepemilikan, notifikasi, peringatan email serta penghapusan akun. |
 
 Nagi memandu tindakan, Ritsu membantu membaca data. Pengaturan **Kabar di sekitar kamera** mengendalikan ringkasan pot di bagian atas aplikasi. Widget layar utama dan notifikasi berkala memakai mekanisme Android terpisah. Uji tampilan di sekitar kamera pada perangkat yang dituju.
 
-[Dompet Sinar](../docs/energy-rewards.md) menampilkan saldo dan ringkasan energi. Saldo latihan terpisah dari saldo akun. Saat perangkat luring, periksa umur bacaan yang tersimpan sebelum mengambil keputusan. Data yang belum diterima tetap ditandai tidak tersedia.
+[Dompet Sinar](../docs/energy-rewards.md) menampilkan saldo di sebuah kartu (ketuk atau geser untuk membaliknya) dan ringkasan energi. Saldo latihan terpisah dari saldo akun. Saat perangkat luring, periksa umur bacaan yang tersimpan sebelum mengambil keputusan. Data yang belum diterima tetap ditandai tidak tersedia.
+
+## Cuaca di Hari ini
+
+- Pot akun memakai cuaca dari server untuk lokasi luar ruangan yang punya koordinat. Tanpa koordinat atau di dalam ruangan, tidak ada cuaca yang ditampilkan.
+- Di mode latihan hanya **Cabai halaman** yang memakai cuaca sungguhan (Open-Meteo, titik tengah kota Bandung). Pot lain memakai contoh cuaca dan jam supaya semua keadaan bisa dilihat, misalnya hujan pada malam hari.
+- Arah angin menentukan miring hujan serta arah awan, daun, dan goyang tanaman. Butiran air di kaca berbeda di setiap pot dan setiap kali dibuka.
+- Butiran air dan lensa butuh Android 13. Di versi lebih lama hujan dan awan tetap tampil tanpa pembiasan. Dengan animasi HP dimatikan, langit diam.
+- Kode: `Air.kt` (langit, hujan, butiran), `PotLens.kt` (pot dan lensa), `Weather.kt` (data), `Demo.kt` (cuaca latihan). Tes: `AirTest.kt`.
 
 ## Menyiapkan build
 

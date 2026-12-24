@@ -34,7 +34,10 @@ object Motion {
      * place by at most 1.5 % once, about a third of a second in, and is still by half a second. Maliq (12 Des) allows
      * a spring that settles smoothly; only a fast, stiff bounce is out.
      */
-    fun <T> liquid(): SpringSpec<T> = spring(dampingRatio = .8f, stiffness = 260f)
+    fun <T> liquid(): SpringSpec<T> = spring(dampingRatio = .75f, stiffness = 196f) // Liquid Glass UI's SPRINGS.slide: speed 14
+
+    /** A control under the finger: SPRINGS.press, speed 16. */
+    fun <T> press(): SpringSpec<T> = spring(dampingRatio = .6f, stiffness = 256f)
     fun <T> fade(ms: Int = 220, delay: Int = 0): TweenSpec<T> = tween(ms, delay, Emphasized)
     /** Reduced motion: every change of screen is this cross-fade, and the signature moves are skipped. */
     const val REDUCED_FADE = 150

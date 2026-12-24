@@ -23,24 +23,6 @@ class TanePopupTest {
         }
     }
 
-    @Test fun openingDoesNotBounceOrRunPastTheMenuEdge() {
-        val samples = (0..120).map { stretchAt(it / 120f) }
-        assertEquals(0f, samples.first(), .0001f)
-        assertEquals(1f, samples.last(), .0001f)
-        assertTrue(samples.zipWithNext().all { (a, b) -> a <= b && b <= 1f })
-    }
-
-    @Test fun slowFramesCannotSkipOpeningAndEarlyDismissReversesImmediately() {
-        val first = menuStep(0f, 750, true, 1f)
-        assertEquals(34f / 500, first, .0001f)
-        val closing = menuStep(first, 8, false, 1f)
-        assertTrue(closing in 0f..first && closing < first)
-        assertEquals(0f, menuStep(closing, 16, false, 1f), 0f)
-        assertEquals(1f, menuStep(0f, 16, true, 0f), 0f)
-        assertEquals(0f, menuStep(1f, 16, false, 0f), 0f)
-        assertEquals(first / 2f, menuStep(0f, 34, true, 2f), .0001f)
-    }
-
     @Test fun pooledWaterReturnsToMeasuredLevelWithoutInventingMissingValues() {
         for (value in listOf(null, Double.NaN, -1.0, 101.0)) assertNull(poolLevel(value, .5f))
         assertEquals(.31f, poolLevel(31.0, 0f)!!, .0001f)

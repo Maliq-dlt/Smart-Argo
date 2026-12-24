@@ -110,7 +110,7 @@ internal fun introWords(asks: Int) = when (asks) {
     LaunchedEffect(Unit) { if (still) water.snapTo(.5f) else { delay(1_400); water.animateTo(.55f, settle(2.2f)) } }
     Box(Modifier.fillMaxSize()) {
         // The pot stands between the words and the button; both are measured, so large text never runs into it.
-        LensCanvas(pots, stage, { dark }, { 0f }, Modifier.matchParentSize())
+        LensCanvas(pots, stage, { dark }, Modifier.matchParentSize())
         Column(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxWidth().onSizeChanged { stage.titleBottom = it.height.toFloat() }) {
                 Row(Modifier.statusBarsPadding().fillMaxWidth().padding(horizontal = 4.dp)) { PlainButton("Kembali", onBack) }

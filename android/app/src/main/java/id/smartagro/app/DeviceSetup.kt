@@ -120,10 +120,6 @@ internal suspend fun setupReadCalibration(network: Network): CalibrationReading?
     } catch (_: Exception) { null } finally { connection.disconnect() }
 }
 
-/** Whether the probe already holds a dry/wet pair (GET /api/calibration). Unknown counts as not calibrated. */
-internal suspend fun setupHasMoistureCalibration(network: Network): Boolean =
-    setupReadCalibration(network)?.moistureSaved == true
-
 @Composable internal fun DeviceSetupSheet(onClose: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()

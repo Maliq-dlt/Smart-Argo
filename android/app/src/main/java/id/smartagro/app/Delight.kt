@@ -310,42 +310,6 @@ private object WindowOrigin : androidx.compose.ui.window.PopupPositionProvider {
 }
 data class MenuAction(val label: String, val path: String, val destructive: Boolean = false, val run: () -> Unit)
 
-/**
- * The iOS context menu: on long press the item lifts above a blurred, dimmed screen and a short list of actions appears
- * next to it. Tap outside or press back to close (HIG context menus: a preview that clarifies the target).
- */
-@Composable fun ContextMenu(anchor: Rect, onDismiss: () -> Unit, actions: List<MenuAction>, preview: @Composable () -> Unit) {
-    val p = palette
-    val density = LocalDensity.current
-    val shown = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { shown.animateTo(1f, Springs.smooth()) }
-    // Positioned at the window origin so the anchor's window bounds place the lifted preview over the real item.
-    Popup(popupPositionProvider = WindowOrigin, onDismissRequest = onDismiss, properties = PopupProperties(focusable = true)) {
-        Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null, onClick = onDismiss)) {
-            val haze = LocalShellHaze.current
-            Box(Modifier.fillMaxSize().graphicsLayer { alpha = shown.value.coerceIn(0f, 1f) }
-                .then(if (haze != null) Modifier.hazeEffect(haze, HazeStyle(Color.Black.copy(alpha = .25f), listOf(HazeTint(Color.Black.copy(alpha = .18f))), 18.dp, 0f)) { inputScale = HazeInputScale.Fixed(.5f) }
-                    else Modifier.background(Color.Black.copy(alpha = .4f))))
-            val (x, y) = with(density) { anchor.left.toDp() to anchor.top.toDp() }
-            val (w, h) = with(density) { anchor.width.toDp() to anchor.height.toDp() }
-            Box(Modifier.offset { IntOffset(anchor.left.toInt(), anchor.top.toInt()) }.size(w, h)
-                .graphicsLayer { val s = 1f + .04f * shown.value; scaleX = s; scaleY = s }) { preview() }
-            Column(Modifier.offset(x = x.coerceAtMost(with(density) { anchor.right.toDp() } - 250.dp).coerceAtLeast(16.dp), y = y + h + 12.dp)
-                .width(250.dp).graphicsLayer { alpha = shown.value.coerceIn(0f, 1f); val s = .85f + .15f * shown.value; scaleX = s; scaleY = s; transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0f, 0f) }
-                .shadow(24.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp)).background(if (p.dark) p.raised else p.cell.copy(alpha = .97f))) {
-                actions.forEachIndexed { i, action ->
-                    if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(p.separator))
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = Role.Button) { onDismiss(); action.run() }.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically) {
-                        Text(action.label, Modifier.weight(1f), style = T.body, color = if (action.destructive) p.warn else p.ink)
-                        Icon(icon(action.path), null, Modifier.size(20.dp), tint = if (action.destructive) p.warn else p.ink)
-                    }
-                }
-            }
-        }
-    }
-}
-
 // ---------------------------------------------------------------- Reduced motion
 
 internal fun reducedMotionEnabled(context: Context): Boolean = runCatching {

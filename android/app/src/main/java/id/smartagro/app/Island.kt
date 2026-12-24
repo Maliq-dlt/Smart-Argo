@@ -207,6 +207,7 @@ internal object LiveIslandNotifications {
         extraCount: Int = 0,
         hyperOs: Boolean = isHyperOs(),
         timeoutMs: Long = BACKGROUND_TIMEOUT_MS,
+        quiet: Boolean = false,
     ): Notification {
         val summary = buildSummaryLine(news)
         val detail = if (extraCount > 0) "${news.spoken}. Ada $extraCount kabar pot lain." else news.spoken
@@ -273,6 +274,7 @@ internal object LiveIslandNotifications {
                 .setShortCriticalText(shortChipText(news))
                 .setOngoing(true)
                 .setTimeoutAfter(timeoutMs)
+                .apply { if (quiet) setGroup("dibuka").setGroupAlertBehavior(Notification.GROUP_ALERT_SUMMARY) }
                 .setCategory(Notification.CATEGORY_STATUS)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setPublicVersion(locked)
@@ -297,6 +299,7 @@ internal object LiveIslandNotifications {
                 .setContentText(summary)
                 .setAutoCancel(true)
                 .setTimeoutAfter(timeoutMs)
+                .setSilent(quiet)
                 .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setCategory(NotificationCompat.CATEGORY_STATUS)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -345,14 +348,14 @@ internal object LiveIslandNotifications {
         }
     }
 
-    /** Posts a single event-driven native OS Island notification that auto-dismisses after [timeoutMs]. */
-    fun notifyEvent(context: Context, items: List<IslandNews>, timeoutMs: Long = FOREGROUND_TIMEOUT_MS) {
+    /** Posts a single event-driven native OS Island notification that auto-dismisses after [timeoutMs]. [quiet]: no banner drops over the app. */
+    fun notifyEvent(context: Context, items: List<IslandNews>, timeoutMs: Long = FOREGROUND_TIMEOUT_MS, quiet: Boolean = false) {
         if (!Appearance.island || items.isEmpty()) return
         ensureChannel(context)
         if (!hasPermission(context)) return
         val lead = items.first()
         val extraCount = items.drop(1).count { it.announce }
-        val notification = buildNotification(context, lead, extraCount, timeoutMs = timeoutMs)
+        val notification = buildNotification(context, lead, extraCount, timeoutMs = timeoutMs, quiet = quiet)
         try {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         } catch (_: SecurityException) {
@@ -459,7 +462,9 @@ internal fun LiveIslandBridge(state: AppState, active: Boolean) {
         val newlyArrived = currentActive - seen
         if (newlyArrived.isNotEmpty()) {
             val freshItems = items.filter { it.key in newlyArrived } + items.filter { it.announce && it.key !in newlyArrived }
-            LiveIslandNotifications.notifyEvent(context, freshItems, timeoutMs = LiveIslandNotifications.FOREGROUND_TIMEOUT_MS)
+            LiveIslandNotifications.notifyEvent(context, freshItems, timeoutMs = LiveIslandNotifications.FOREGROUND_TIMEOUT_MS,
+                // Hari ini shows the pots themselves: a banner there would only cover the name it speaks of.
+                quiet = state.screen == Screen.Products)
             val nowMs = android.os.SystemClock.elapsedRealtime()
             val prevActive = seen.filterTo(HashSet()) { it !in held }
             if (!still && shouldPlayArrivalRipple(prevActive, currentActive, nowMs - lastRippleMs)) {

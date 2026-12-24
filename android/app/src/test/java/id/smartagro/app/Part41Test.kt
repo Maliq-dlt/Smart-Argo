@@ -32,17 +32,22 @@ class Part41Test {
         assertNull(currentPhase(emptyList(), 0))
     }
 
-    @Test fun throwPassesOnceThenStops() {
-        val frames = (0L..600L).map { throwAt(it) }
-        assertEquals(ThrowFrame(0f, 0f, 0f), frames.first())
-        assertTrue(frames[100].reach > frames[100].extent)
-        assertTrue(frames.maxOf { it.reach } in 1.01f..1.03f)
-        assertEquals(1, frames.zipWithNext().count { (a, b) -> a.reach <= 1f && b.reach > 1f })
-        assertTrue(frames.zipWithNext().all { (a, b) -> a.extent <= b.extent && b.extent <= 1f })
-        assertEquals(0f, frames[66].focus, 0f)
-        assertEquals(1f, frames[326].focus, 0f)
-        assertEquals(ThrowFrame(1f, 1f, 1f), frames[543])
-        assertEquals(frames[543], frames.last())
+    @Test fun throwPassesThenRests() {
+        val menu = MenuMotion()
+        var top = 0f
+        var wide = 0f
+        var steps = 0
+        while (menu.step(1f, 1f / 60) && steps < 300) { steps++; top = maxOf(top, menu.reach); wide = maxOf(wide, menu.extent) }
+        assertTrue("rests, took $steps frames", steps in 30..200)
+        assertTrue("edge peak $top", top in 1.08f..1.2f)
+        assertTrue("size peak $wide", wide < 1.01f)
+        assertEquals(1f, menu.reach, .01f)
+        assertEquals(1f, menu.words, 0f)
+        steps = 0
+        while (menu.step(0f, 1f / 60) && steps < 300) steps++
+        assertTrue("closes, took $steps frames", steps < 120)
+        assertEquals(0f, menu.words, 0f)
+        assertEquals(1f, menu.label, 0f)
     }
 }
 

@@ -65,13 +65,13 @@ class Part43bTest {
             "Open Spread Rise Arrive" to R.raw.sfx_open, "Close Fold Settle Dismiss" to R.raw.sfx_close,
             "Pull" to R.raw.sfx_pull, "Watered" to R.raw.sfx_watered, "Ripple" to R.raw.sfx_ripple, "Pour" to R.raw.sfx_pour, "PourShort" to R.raw.sfx_pour_short,
             "Confirm Linked" to R.raw.sfx_confirm, "Happy Shine" to R.raw.sfx_happy,
-            "Worried" to R.raw.sfx_worried, "Streak" to R.raw.sfx_streak,
+            "Worried" to R.raw.sfx_worried, "Streak" to R.raw.sfx_streak, "Rain" to R.raw.sfx_rain, "Thunder" to R.raw.sfx_thunder,
         )
         for (cue in UiSounds.Cue.entries) {
             assertEquals(sounds.entries.single { cue.name in it.key.split(" ") }.value, cue.sound)
             val volume = when (cue.name) {
                 "Press", "Step" -> .25f
-                "Open", "Close", "Pull" -> .35f
+                "Open", "Close", "Pull", "Rain", "Thunder" -> .35f
                 "Streak", "PourShort" -> .55f
                 "Pour" -> .6f
                 else -> .45f

@@ -37,6 +37,8 @@ class GardenNotesTest {
         val week = weekOfWater(listOf(note(0, 250.0), note(1, 1000.0)), today, zone)
         assertEquals("Minggu ini 2 kali menyiram, 1,25 liter.", waterSentence(week, today))
         assertEquals("Rabu disiram 1 kali, 250 mL.", waterSentence(week, today, today))
+        assertEquals("21 sampai 27 Desember", weekSpan(LocalDate.of(2026, 12, 21), LocalDate.of(2026, 12, 27)))
+        assertEquals("28 Desember sampai 3 Januari", weekSpan(LocalDate.of(2026, 12, 28), LocalDate.of(2027, 1, 3)))
         assertEquals("Senin tidak disiram.", waterSentence(week, today, today.minusDays(2)))
     }
 

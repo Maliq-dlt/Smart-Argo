@@ -740,6 +740,19 @@ class AgroViewModel @JvmOverloads internal constructor(
     }
     private val skyAsked = mutableMapOf<String, Long>()
     /** Asks for the sky over [siteId] at most every half hour. Without an answer Hari ini simply gives no rain advice. */
+    fun loadPracticeSky() {
+        if (!state.demo || android.os.Build.FINGERPRINT == "robolectric") return
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (skyAsked[REAL_SKY_POT]?.let { now - it < 1_800_000 } == true && REAL_SKY_POT in state.skies) return
+        skyAsked[REAL_SKY_POT] = now
+        viewModelScope.launch {
+            try {
+                val sky = fetchPracticeSky()
+                if (state.demo) state = state.copy(skies = state.skies + (REAL_SKY_POT to sky))
+            } catch (error: CancellationException) { throw error }
+            catch (_: Exception) { } // The example sky stays.
+        }
+    }
     fun loadSky(siteId: String?) {
         val site = state.garden?.sites?.find { it.id == siteId } ?: return
         if (state.demo || site.placement == "indoor" || site.latitude == null || site.longitude == null) return

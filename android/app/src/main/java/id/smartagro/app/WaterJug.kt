@@ -77,6 +77,9 @@ private class JugSurface {
     private val count = (rings + 1) * (spokes + 1)
     val verts = FloatArray(count * 2)
     val colors = IntArray(count)
+    private val round = FloatArray((spokes + 1) * 2) { i -> val a = (i / 2) * 2 * PI.toFloat() / spokes; if (i % 2 == 0) cos(a) else sin(a) }
+    /** Every shade the water can have, mixed once: 128 steps from deep to light, each in 33 steps of shine. */
+    private val shades = Array(128 * 33) { i -> lerp(lerp(Color(0xFF3F7D98), Color(0xFFB9DDE8), i / 33 / 127f), Color.White, i % 33 / 32f).toArgb() and 0xFFFFFF }.toIntArray()
     val order = ShortArray(rings * spokes * 6).also { o ->
         var k = 0
         for (r in 0 until rings) for (s in 0 until spokes) {
@@ -89,9 +92,10 @@ private class JugSurface {
 
     fun shape(f: JugFluid, cx: Float, cy: Float, rx: Float, ry: Float, alpha: Float) {
         var i = 0
+        val cover = (255 * .93f * alpha).roundToInt().coerceIn(0, 255) shl 24
         for (r in 0..rings) for (s in 0..spokes) {
-            val q = r / rings.toFloat(); val a = s * 2 * PI.toFloat() / spokes
-            val x = q * cos(a); val z = q * sin(a)
+            val q = r / rings.toFloat()
+            val x = q * round[s * 2]; val z = q * round[s * 2 + 1]
             verts[i * 2] = cx + x * rx
             verts[i * 2 + 1] = cy + z * ry - f.height(x, z) * rx
             // The slope towards the window at the upper left takes its light, the other side shows the depth.
@@ -99,7 +103,7 @@ private class JugSurface {
             val sz = f.height(x, z + .05f) - f.height(x, z - .05f)
             val light = (.56f - x * .20f - z * .24f + (sx * 5.5f + sz * 4f)).coerceIn(0f, 1f)
             val shine = ((sx * 9f + sz * 6f) - .32f).coerceIn(0f, 1f)
-            colors[i++] = lerp(lerp(Color(0xFF3F7D98), Color(0xFFB9DDE8), light), Color.White, shine).copy(alpha = .93f * alpha).toArgb()
+            colors[i++] = shades[(light * 127f).roundToInt() * 33 + (shine * 32f).roundToInt()] or cover
         }
     }
 }

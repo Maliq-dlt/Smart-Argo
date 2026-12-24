@@ -1,5 +1,10 @@
 package id.smartagro.app
 
+import kotlin.math.exp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.delay
+import androidx.compose.ui.geometry.isSpecified
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.activity.compose.PredictiveBackHandler
@@ -67,6 +72,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -151,12 +157,11 @@ internal fun Modifier.floatingGlass(state: HazeState?, p: Palette, shape: androi
  * Detail's sky, plant and list) it is lensed Liquid Glass that bends that scene and swells softly under a finger
  * (Liquid Glass UI's GlassButton, MIT); everywhere else, and before Android 12, the frosted Haze capsule.
  */
-@Composable private fun Modifier.floatingSurface(shape: androidx.compose.ui.graphics.Shape, pressed: Boolean, haze: HazeState?): Modifier {
+@Composable private fun Modifier.floatingSurface(shape: androidx.compose.ui.graphics.Shape, haze: HazeState?, motion: ButtonMotion): Modifier {
     val p = palette
-    val backdrop = LocalFloatingBackdrop.current ?: return clip(shape).floatingGlass(haze, p, shape)
-    val still = LocalReducedMotion.current
-    val swell = animateFloatAsState(if (pressed && !still) 1f else 0f, Motion.liquid(), label = "Kaca tombol")
-    return liquidCapsule(backdrop, p, shadow = 10.dp) { swell.value }
+    val sized = onSizeChanged { motion.width = it.width.toFloat(); motion.height = it.height.toFloat() }
+    val backdrop = LocalFloatingBackdrop.current ?: return sized.graphicsLayer(motion.layer).clip(shape).floatingGlass(haze, p, shape)
+    return sized.liquidCapsule(backdrop, p, shadow = 10.dp, layer = motion.layer)
 }
 
 /** Text that grows with the system size up to [cap]; for bar labels that cannot reflow, like iOS (HIG large content). */
@@ -220,15 +225,16 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val p = palette
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val motion = rememberButtonMotion()
     val haze = LocalShellHaze.current
     val context = LocalContext.current
     val roomy = LocalDensity.current.fontScale <= 1.6f
     val lensed = floating && LocalFloatingBackdrop.current != null
-    Row(Modifier.heightIn(min = 48.dp).clickable(source, null, role = Role.Button) { UiSounds.play(context, UiSounds.Cue.Close); onClick() }
+    Row(Modifier.heightIn(min = 48.dp).follows(motion).clickable(source, null, role = Role.Button) { UiSounds.play(context, UiSounds.Cue.Close); onClick() }
         .graphicsLayer { alpha = if (pressed && !lensed) .45f else 1f }.semantics(mergeDescendants = true) { contentDescription = "Kembali ke $spoken" },
         verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.padding(start = 4.dp).heightIn(min = 36.dp)
-            .then(if (floating) Modifier.floatingSurface(RoundedCornerShape(50), pressed, haze) else Modifier.clip(RoundedCornerShape(50)))
+            .then(if (floating) Modifier.floatingSurface(RoundedCornerShape(50), haze, motion) else Modifier.clip(RoundedCornerShape(50)))
             .padding(start = 4.dp, end = if (roomy) 12.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon(PhosphorPaths.CaretLeftBold), null, Modifier.padding(start = 2.dp).size(22.dp), tint = p.tint)
             if (roomy) Text(label, style = T.body.copy(fontSize = capped(17)), color = p.tint, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -241,11 +247,12 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
     val p = palette
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
+    val motion = rememberButtonMotion(enabled)
     val haze = LocalShellHaze.current
     val lensed = floating && LocalFloatingBackdrop.current != null
-    Box(Modifier.size(48.dp).clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
+    Box(Modifier.size(48.dp).follows(motion).clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(if (floating) 38.dp else 34.dp).then(if (floating) Modifier.floatingSurface(CircleShape, pressed, haze) else Modifier.clip(CircleShape))
+        Box(Modifier.size(if (floating) 38.dp else 34.dp).then(if (floating) Modifier.floatingSurface(CircleShape, haze, motion) else Modifier.clip(CircleShape))
             .background(if (pressed && !lensed) p.separator else if (floating) Color.Transparent else p.fill, CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon(path), null, Modifier.size(19.dp), tint = if (enabled) p.tint else p.tertiary)
         }
@@ -300,11 +307,14 @@ fun <S> AnimatedContentTransitionScope<S>.calm(ms: Int = Motion.REDUCED_FADE): C
 
 data class TabItem(val label: String, val path: String, val selectedPath: String)
 
+/** A colour that passes over instead of switching, for what stays on screen while night falls under it. */
+@Composable internal fun eased(color: Color) = animateColorAsState(color, if (LocalReducedMotion.current) snap() else Motion.fade(320), label = "Warna")
+
 /**
- * Floating Liquid Glass tab bar: a frosted capsule over Haze (the base) with glass accents: a bright rim that is
- * brightest along the top, and a lens that glides to the chosen tab. The lens's leading edge moves first and its
- * trailing edge follows, so it stretches a little on the way and settles exactly on one tab: both edges ride critically
- * damped springs, so neither passes its place. Filled active icons, tick haptics; with reduced motion the lens jumps.
+ * The floating tab bar: a capsule of clear glass and a solid pill under the chosen tab. The motion is Liquid Glass UI's
+ * GlassTabBar, from its source ([TabBarMotion]): a press lifts the pill into a lens, a drag carries it, it lengthens and
+ * gathers with its own speed, and the bar swells under the finger and stretches after one that leaves it. Without a
+ * backdrop the capsule is frosted Haze and the pill stays a pill; with reduced motion it is simply there.
  */
 @Composable fun GlassTabBar(items: List<TabItem>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier,
                             onAdd: ((site: Boolean) -> Unit)? = null) {
@@ -312,93 +322,88 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val haptics = rememberHaptics()
     val shape = RoundedCornerShape(50)
     val still = LocalReducedMotion.current
-    val start = remember { Animatable(selected.toFloat()) }
-    val end = remember { Animatable(selected + 1f) }
-    LaunchedEffect(selected) {
-        val right = selected > start.value
-        if (still) { start.snapTo(selected.toFloat()); end.snapTo(selected + 1f); return@LaunchedEffect }
-        launch { start.animateTo(selected.toFloat(), spring(1f, if (right) 240f else 620f)) }
-        launch { end.animateTo(selected + 1f, spring(1f, if (right) 620f else 240f)) }
-    }
-    val barSheen = if (p.dark) listOf(Color.White.copy(alpha = .11f), Color.Transparent) else listOf(Color.White.copy(alpha = .58f), Color.Transparent)
-    val rim = Brush.verticalGradient(listOf(Color.White.copy(alpha = if (p.dark) .30f else .95f), p.barEdge, p.barEdge))
+    val context = LocalContext.current
+    val unit = LocalDensity.current.density
+    val now by rememberUpdatedState(selected)
+    val choose by rememberUpdatedState(onSelect)
+    val motion = remember { TabBarMotion() }
+    val clock = rememberLiquidClock { dt -> if (still) { motion.rest(now); false } else motion.step(dt) }
+    LaunchedEffect(selected, still) { if (still) motion.rest(selected) else motion.select(selected); clock.wake() }
+    val gloss by eased(Color.White.copy(alpha = if (p.dark) .11f else .58f))
+    val barSheen = listOf(gloss, Color.Transparent)
+    val upper by eased(Color.White.copy(alpha = if (p.dark) .30f else .95f))
+    val edge by eased(p.barEdge)
+    val rim = Brush.verticalGradient(listOf(upper, edge, edge))
     // On clear glass the chosen tab is a solid piece: the one thing on the bar that must be read at a glance.
-    val solid = LocalShellBackdrop.current != null
-    val lensTop = if (solid) (if (p.dark) p.tint.copy(alpha = .26f).compositeOver(p.canvas) else Color.White) else if (p.dark) p.tint.copy(alpha = .24f) else Color.White.copy(alpha = .82f)
-    val lensBottom = if (solid) (if (p.dark) p.tint.copy(alpha = .18f).compositeOver(p.canvas) else lerp(Color.White, p.soft, .35f)) else if (p.dark) p.tint.copy(alpha = .11f) else p.soft.copy(alpha = .62f)
-    val lensRim = if (p.dark) Color.White.copy(alpha = .18f) else Color.White.copy(alpha = .92f)
-    // Liquid Glass (LiquidGlass.kt) where the shell offers a backdrop; the frosted Haze capsule everywhere else.
     val backdrop = LocalShellBackdrop.current
-    val tabsBackdrop = if (backdrop != null) rememberLayerBackdrop() else null
-    // A finger on the bar: the glass swells a little and the selection turns into a lens over the icons.
-    val press = remember { Animatable(0f) }
-    var down by remember { mutableStateOf(false) }
-    val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(down, still) {
-        if (down && backdrop != null) UiSounds.play(context, UiSounds.Cue.Press) // the lens appearing has its own small sound
-        if (still) press.snapTo(0f) else press.animateTo(if (down) 1f else 0f, spring(1f, if (down) 700f else 420f))
-    }
+    val solid = backdrop != null
+    val pillTop by eased(if (solid) (if (p.dark) p.tint.copy(alpha = .26f).compositeOver(p.canvas) else Color.White) else if (p.dark) p.tint.copy(alpha = .24f) else Color.White.copy(alpha = .82f))
+    val pillBottom by eased(if (solid) (if (p.dark) p.tint.copy(alpha = .18f).compositeOver(p.canvas) else lerp(Color.White, p.soft, .35f)) else if (p.dark) p.tint.copy(alpha = .11f) else p.soft.copy(alpha = .62f))
+    val pillRim by eased(if (p.dark) Color.White.copy(alpha = .18f) else Color.White.copy(alpha = .92f))
+    val tabs = if (backdrop != null) rememberLayerBackdrop() else null
     val haze = LocalShellHaze.current
-    fun Modifier.glassChrome(): Modifier =
-        if (backdrop != null) liquidCapsule(backdrop, p) { press.value }.clip(shape)
-        else shadow(22.dp, shape, ambientColor = p.shadow, spotColor = p.shadow).clip(shape).glassOver(haze, p)
+    fun Modifier.glassChrome(layer: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit): Modifier =
+        if (backdrop != null) liquidCapsule(backdrop, p, layer = layer)
+        else graphicsLayer(layer).shadow(22.dp, shape, ambientColor = p.shadow, spotColor = p.shadow).clip(shape).glassOver(haze, p)
             .background(Brush.verticalGradient(barSheen)).border(.75.dp, rim, shape)
-    val last = items.size.toFloat()
+    val up = { clock.frame; if (backdrop == null) 0f else motion.up }
+    val lensBox = { room: Size ->
+        clock.frame
+        val area = Size(motion.lensW * unit, motion.lensH * unit)
+        Rect(Offset(motion.lensX * unit - area.width / 2, (room.height - area.height) / 2), area)
+    }
     // The capsule, and with [onAdd] a round glass + beside it: the one action that belongs to no tab sits apart.
     Row(modifier.navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp).widthIn(max = 440.dp).fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-    val now by rememberUpdatedState(selected)
-    val choose by rememberUpdatedState(onSelect)
-    val hands = rememberCoroutineScope()
     var finger by remember { mutableFloatStateOf(0f) }
-    Box(Modifier.weight(1f).glassChrome()
-        // The light under the finger.
-        .drawBehind {
-            val k = press.value
-            if (k > 0f) drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = (if (p.dark) .28f else .75f) * k), Color.Transparent), Offset(finger, size.height / 2), size.height * 1.15f), size.height * 1.15f, Offset(finger, size.height / 2))
+    Box(Modifier.weight(1f).glassChrome {
+            clock.frame
+            translationX = motion.barX * unit; translationY = motion.barY * unit
+            scaleX = motion.barSx; scaleY = motion.barSy
         }
-        // Watches the finger without taking it, so the tabs below still get the tap; once it slides, the pill goes with it.
-        .pointerInput(items.size) { awaitEachGesture {
+        .onSizeChanged { size ->
+            val w = size.width / unit
+            val each = (w - 8) / items.size
+            motion.layout(w, size.height / unit, List(items.size) { LensSlot(4 + each * (it + .5f), each) }, now)
+            clock.wake()
+        }
+        // Watches the finger without taking it, so the tabs below still get the tap; once it slides, the lens goes with it.
+        .pointerInput(items.size, still) { awaitEachGesture {
             val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-            finger = first.position.x; down = true
+            finger = first.position.x
+            if (!still) { motion.press(first.position / unit); clock.wake(); if (solid) UiSounds.play(context, UiSounds.Cue.Press) }
             var sliding = false
-            var at = 0f
-            fun to(x: Float) { hands.launch { start.animateTo(x, spring(1f, 900f)) }; hands.launch { end.animateTo(x + 1f, spring(1f, 900f)) } }
+            var chosen = false
             try {
                 while (true) {
                     val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
                     finger = c.position.x
-                    if (!sliding && abs(c.position.x - first.position.x) > viewConfiguration.touchSlop * 1.5f) sliding = true
-                    if (sliding) {
-                        at = (c.position.x / size.width * items.size - .5f).coerceIn(0f, items.size - 1f)
-                        c.consume()
-                        if (c.pressed) to(at)
-                    }
-                    if (!c.pressed) {
-                        if (sliding) { val chosen = at.roundToInt(); if (chosen == now) to(chosen.toFloat()) else { haptics.tick(); choose(chosen) } }
-                        break
-                    }
+                    if (!sliding && (c.position - first.position).getDistance() > viewConfiguration.touchSlop) sliding = true
+                    if (sliding) { c.consume(); if (!still) { motion.move(c.position / unit); clock.wake() } }
+                    if (!c.pressed) { chosen = true; break }
                 }
-            } finally { down = false }
-        } }
-        .padding(4.dp)) {
-    Row(Modifier.fillMaxWidth().backdropSource(tabsBackdrop)
-        .drawWithCache {
-            val w = size.width / items.size
-            val cr = CornerRadius(size.height / 2)
-            val lens = Brush.verticalGradient(listOf(lensTop, lensBottom))
-            val rimStroke = Stroke(1.dp.toPx())
-            val edgeStroke = Stroke(.65.dp.toPx())
-            val inset = 2.dp.toPx()
-            onDrawBehind {
-                val left = w * start.value.coerceIn(0f, last - 1f)
-                val width = w * end.value.coerceIn(1f, last) - left
-                drawRoundRect(lens, Offset(left, 0f), Size(width, size.height), cr)
-                drawRoundRect(lensRim, Offset(left + .6f, .6f), Size(width - 1.2f, size.height - 1.2f), cr, style = rimStroke)
-                drawRoundRect(p.tint.copy(alpha = if (p.dark) .28f else .14f), Offset(left + inset, inset),
-                    Size(width - 2 * inset, size.height - 2 * inset), CornerRadius(cr.x - inset), style = edgeStroke)
+            } finally {
+                if (!still) {
+                    motion.release(chosen); clock.wake()
+                    if (sliding && chosen && motion.index != now) { haptics.tick(); choose(motion.index) }
+                }
             }
-        }.selectableGroup()) {
+        } }
+        .drawBehind {
+            // The light under the finger, and the pill as far as the lens has not cleared.
+            val k = up()
+            if (k > 0f) drawRoundRect(Brush.radialGradient(listOf(Color.White.copy(alpha = (if (p.dark) .28f else .75f) * k), Color.Transparent), Offset(finger, size.height / 2), size.height * 1.15f), cornerRadius = CornerRadius(size.height / 2))
+            if (k < 1f) {
+                val at = lensBox(size)
+                val round = CornerRadius(at.height / 2)
+                drawRoundRect(Brush.verticalGradient(listOf(pillTop, pillBottom), at.top, at.bottom), at.topLeft, at.size, round, alpha = 1 - k)
+                val hair = at.deflate(.6f)
+                drawRoundRect(pillRim, hair.topLeft, hair.size, round, Stroke(1.dp.toPx()), alpha = 1 - k)
+                val inner = at.deflate(2.dp.toPx())
+                drawRoundRect(p.tint.copy(alpha = if (p.dark) .28f else .14f), inner.topLeft, inner.size, round, Stroke(.65.dp.toPx()), alpha = 1 - k)
+            }
+        }) {
+    Row(Modifier.fillMaxWidth().openUnder { if (up() > .01f) lensBox(it) else null }.backdropSource(tabs).padding(4.dp).selectableGroup()) {
         items.forEachIndexed { index, item ->
             val on = index == selected
             val tint by animateColorAsState(if (on) p.tint else if (solid) p.ink else p.secondary, Springs.smooth(), label = "Warna tab")
@@ -410,35 +415,21 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
             }
         }
     }
-    // The lens rides the same two edges as the pill, drawn above the tabs so it can bend them; it takes no touches.
-    if (tabsBackdrop != null) Box(Modifier.matchParentSize()) {
-        Box(Modifier.layout { measurable, constraints ->
-            val w = constraints.maxWidth / last
-            val left = w * start.value.coerceIn(0f, last - 1f)
-            val width = (w * end.value.coerceIn(1f, last) - left).roundToInt().coerceAtLeast(1)
-            val placeable = measurable.measure(Constraints.fixed(width, constraints.maxHeight))
-            layout(width, constraints.maxHeight) { placeable.place(left.roundToInt(), 0) }
-        }.tabLens(tabsBackdrop, p) {
-            // Also while gliding to a new tab (Liquid Glass UI's GlassTabs): the lens magnifies each icon it passes.
-            val travel = (abs(start.value - selected) + abs(end.value - (selected + 1))) * 1.5f
-            max(press.value, travel).coerceIn(0f, 1f)
-        })
+    // The lens lies above the tabs so it can bend them, and may stand out past the bar; it takes no touches.
+    if (tabs != null) Box(Modifier.matchParentSize()) {
+        Box(Modifier.lensAt(lensBox).liquidLens(tabs, p, up, { 1 + .16f * max(0f, motion.size) }, words = p.tint))
     }
     }
     if (onAdd != null) {
         var expanded by remember { mutableStateOf(false) }
-        TanePopup("Tambah", expanded, { expanded = false }, Opening.Throw, end = true, trigger = {
-            Box(Modifier.size(62.dp).glassChrome().clickable(role = Role.Button) {
-                expanded = true
-            }, contentAlignment = Alignment.Center) {
-                if (!expanded || still) Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
+        TanePopup("Tambah", expanded, { expanded = false }, end = true, trigger = {
+            val press = rememberButtonMotion()
+            Box(Modifier.size(62.dp).follows(press).onSizeChanged { press.width = it.width.toFloat(); press.height = it.height.toFloat() }
+                .glassChrome(press.layer).clip(shape).clickable(null, null, role = Role.Button) { expanded = true }, contentAlignment = Alignment.Center) {
+                Icon(icon(PhosphorPaths.PlusBold), "Tambah", Modifier.size(22.dp), tint = p.tint)
             }
-        }) { progress ->
-            Column(Modifier.verticalScroll(rememberScrollState()).graphicsLayer {
-                alpha = progress()
-                scaleX = 1.2f - .2f * alpha
-                scaleY = scaleX
-            }) {
+        }) {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
                 Cell("Siapkan pot", subtitle = "Lokasi atau zona baru untuk tanaman", glyph = PhosphorPaths.Plant,
                     onClick = { if (expanded) { expanded = false; onAdd(true) } })
                 Cell("Pasang perangkat", subtitle = "Hubungkan pot Tane dengan kode QR", glyph = PhosphorPaths.QrCode,
@@ -524,151 +515,219 @@ data class TabItem(val label: String, val path: String, val selectedPath: String
     val context = androidx.compose.ui.platform.LocalContext.current
     val source = remember { MutableInteractionSource() }
     val pressed by source.collectIsPressedAsState()
-    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, source, androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Switch) { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onChange(it) }
+    val change = { next: Boolean -> haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onChange(next) }
+    Row(modifier.fillMaxWidth().heightIn(min = 52.dp).toggleable(checked, source, androidx.compose.foundation.LocalIndication.current, enabled = enabled, role = Role.Switch, onValueChange = change)
         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         glyph?.let { Glyph(it, glyphColor) }
         Column(Modifier.weight(1f)) {
             Text(title, style = T.body, color = if (enabled) p.ink else p.tertiary)
             subtitle?.let { Text(it, style = T.subhead, color = p.secondary, modifier = Modifier.padding(top = 2.dp)) }
         }
-        AgroSwitch(checked, pressed = pressed && enabled)
+        AgroSwitch(checked, pressed = pressed && enabled, onChange = change.takeIf { enabled })
     }
 }
 
 /**
- * The iOS 26 switch (51 x 31), after Liquid Glass UI's Switch (MIT): the track fills with the tint; while the row is
- * held or the knob is crossing, the knob swells into a wide capsule of clear glass that bends the track's colour,
- * then settles white. Before Android 13 and in tests the knob makes the same swell in white. Every moving value is
- * read in layout or draw, so a toggle never recomposes. Visual only; the row toggles.
+ * The switch, from Liquid Glass UI's Switch.tsx ([SwitchMotion]): a 28 dp track and a wide frosted knob that swells into
+ * a clear lens, larger than the track, while it is held or crossing. With [onChange] the knob can be dragged and flicked;
+ * a tap stays the row's. Before Android 12 and in tests the knob makes the same swell in white.
  */
-@Composable fun AgroSwitch(checked: Boolean, modifier: Modifier = Modifier, pressed: Boolean = false) {
+@Composable fun AgroSwitch(checked: Boolean, modifier: Modifier = Modifier, pressed: Boolean = false, onChange: ((Boolean) -> Unit)? = null) {
     val p = palette
     val still = LocalReducedMotion.current
-    val at = animateFloatAsState(if (checked) 1f else 0f, if (still) snap() else Motion.liquid(), label = "Sakelar")
-    val hold = animateFloatAsState(if (pressed && !still) 1f else 0f, Motion.liquid(), label = "Sakelar ditahan")
-    // Glass while held or between the ends: sin(pi x) is 0 at either end and 1 halfway.
-    val glass = { max(hold.value, sin(PI.toFloat() * at.value.coerceIn(0f, 1f))).coerceIn(0f, 1f) }
+    val on by rememberUpdatedState(checked)
+    val change by rememberUpdatedState(onChange)
+    val motion = remember { SwitchMotion(checked) }
+    val clock = rememberLiquidClock { dt -> if (still) { motion.still(on); false } else motion.step(on, dt) }
+    var held by remember { mutableStateOf(false) }
+    LaunchedEffect(checked, pressed, held, still) { motion.pressed = pressed || held; clock.wake() }
     val track = if (liquidGlassSupported) rememberLayerBackdrop() else null
-    val knob = RoundedCornerShape(50)
-    Box(modifier.size(51.dp, 31.dp)) {
-        Canvas(Modifier.matchParentSize().backdropSource(track)) {
-            drawRoundRect(lerp(p.separator, if (p.dark) LightPalette.pot else p.tint, at.value.coerceIn(0f, 1f)), cornerRadius = CornerRadius(size.height / 2))
+    val clear = { clock.frame; motion.clear }
+    val knob = { size: Size ->
+        clock.frame
+        val u = size.height / 60
+        val w = 81 * (1 + .55f * motion.swell) * u
+        val h = 51 * (1 + .55f * motion.swell) * u
+        Rect(Offset((45f + motion.x * 47) * u - w / 2, (size.height - h) / 2), Size(w, h))
+    }
+    Box(modifier.size(63.9.dp, 28.dp).then(if (onChange == null) Modifier else Modifier.pointerInput(still) {
+        val travel = 47 * size.height / 60f
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            held = true
+            val from = if (on) 1f else 0f
+            val trail = ArrayDeque(listOf(first.uptimeMillis to first.position.x))
+            var moved = false
+            var next: Boolean? = null
+            try {
+                while (true) {
+                    val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                    val dx = c.position.x - first.position.x
+                    if (!moved && abs(c.position.y - first.position.y) > viewConfiguration.touchSlop) break   // the page scrolls
+                    trail.addLast(c.uptimeMillis to c.position.x)
+                    while (trail.size > 2 && c.uptimeMillis - trail.first().first > 80) trail.removeFirst()
+                    if (moved || abs(dx) >= 3.dp.toPx()) {
+                        moved = true
+                        c.consume()
+                        motion.drag = clamp(from + dx / travel); clock.wake()
+                    }
+                    if (!c.pressed) {
+                        if (moved) {
+                            // A flick goes the way it was flicked, wherever the knob is.
+                            val span = c.uptimeMillis - trail.first().first
+                            val speed = if (span in 1..160) (c.position.x - trail.first().second) / density / span else 0f
+                            next = if (abs(speed) >= .11f) speed > 0 else (motion.drag ?: 0f) > .5f
+                        }
+                        break
+                    }
+                }
+            } finally { motion.drag = null; held = false; clock.wake() }
+            next?.let { if (it != on) change?.invoke(it) }
         }
-        Box(Modifier.layout { measurable, constraints ->
-            val r = 13.5.dp.toPx()
-            val g = glass()
-            val w = (2 * r * (1f + .55f * g)).roundToInt()
-            val h = (2 * r * (1f + .1f * g)).roundToInt()
-            val x = 2.dp.toPx() + r + (constraints.maxWidth - 4.dp.toPx() - 2 * r) * at.value
-            val placeable = measurable.measure(Constraints.fixed(w, h))
-            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place((x - w / 2f).roundToInt(), ((constraints.maxHeight - h) / 2f).roundToInt()) }
-        }.then(if (track != null) Modifier.knobGlass(track, p, glass) else Modifier.shadow(2.dp, knob).background(Color.White, knob)))
+    })) {
+        Canvas(Modifier.matchParentSize().openUnder { if (track != null && clear() > .01f) knob(it) else null }.backdropSource(track)) {
+            clock.frame
+            drawRoundRect(lerp(p.separator, if (p.dark) LightPalette.pot else p.tint, clamp(motion.x)), cornerRadius = CornerRadius(size.height / 2))
+        }
+        Box(Modifier.matchParentSize()) {
+            Box(Modifier.lensAt(knob).then(if (track != null) Modifier.switchKnob(track, clear) else Modifier.background(Color.White, CircleShape)))
+        }
     }
 }
 
 // ---------------------------------------------------------------- Controls
 
 /**
- * The segmented control, after Liquid Glass UI's GlassTabs and button group (MIT): one body of glass whose raised
- * thumb glides to the chosen segment; while it travels, or a finger rests on the control, a clear lens rides the thumb
- * and magnifies the labels it passes. Moving values are read in layout and draw only. Each segment is a radio button.
+ * The segmented control, from Liquid Glass UI's GlassLens ([SlidingLens]): a flat pill on a track. On its way to another
+ * segment, held or dragged it is a clear lens a third taller than the track, and glass buds under a press held on another
+ * segment. Moving values are read in layout and draw only. Each segment is a radio button.
  */
 @Composable fun Segmented(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = palette
     val haptics = rememberHaptics()
     val still = LocalReducedMotion.current
-    val at = animateFloatAsState(selected.toFloat(), if (still || selected < 0) snap() else Motion.liquid(), label = "Segmen")
-    var down by remember { mutableStateOf(false) }
-    val hold = animateFloatAsState(if (down && !still) 1f else 0f, Motion.liquid(), label = "Segmen ditahan")
-    val glass = { max(hold.value, abs(at.value - selected) * 2f).coerceIn(0f, 1f) }
+    val context = LocalContext.current
     val labels = if (liquidGlassSupported) rememberLayerBackdrop() else null
-    val last = (options.size - 1).toFloat()
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Box(modifier.fillMaxWidth().clip(CircleShape).background(p.ink.copy(alpha = if (p.dark) .10f else .06f))
-        // Watches the finger without taking it: the segment below still gets the tap.
-        .pointerInput(Unit) { awaitEachGesture {
-            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial); down = true
-            waitForUpOrCancellation(PointerEventPass.Initial); down = false
-        } }
-        .padding(3.dp)) {
-    Row(Modifier.fillMaxWidth().backdropSource(labels).drawBehind {
-        if (selected < 0) return@drawBehind
-        val w = size.width / options.size
-        val x = w * at.value.coerceIn(0f, last)
-        drawRoundRect(p.shadow.copy(alpha = .18f), Offset(x, 1.5f), Size(w, size.height), CornerRadius(size.height / 2))
-        drawRoundRect(if (p.dark) lerp(p.raised, Color.White, .16f) else p.raised, Offset(x, 0f), Size(w, size.height), CornerRadius(size.height / 2))
-    }.selectableGroup()) {
-        options.forEachIndexed { index, label ->
-            val on = index == selected
-            Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) {
-                if (!on) { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onSelect(index) }
-            }.padding(horizontal = 6.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
-                Text(label, style = T.subhead.copy(fontSize = capped(15, 1.3f), lineHeight = capped(18, 1.3f), fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
-                    color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    val pick by rememberUpdatedState<(Int) -> Unit> { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onSelect(it) }
+    val (lens, clock) = rememberSlidingLens(selected)
+    val inset = with(LocalDensity.current) { 3.dp.toPx() }
+    val clear = { clock.frame; if (lens.selected < 0) 0f else lens.clear }
+    val glass = { size: Size -> clock.frame; lensBox(lens, inset, size.height - 2 * inset, size.height) }
+    Box(modifier.fillMaxWidth().slides(lens, clock, still, inset) { pick(it) }) {
+        Box(Modifier.fillMaxWidth().openUnder { if (labels != null && clear() > .01f) glass(it) else null }.backdropSource(labels)
+            .drawBehind {
+                clock.frame
+                drawRoundRect(p.ink.copy(alpha = if (p.dark) .10f else .06f), cornerRadius = CornerRadius(size.height / 2))
+                if (lens.selected < 0) return@drawBehind
+                val h = size.height - 2 * inset
+                val k = if (labels == null) 1f else lens.pillAlpha
+                val at = Offset(inset + lens.pill.x - lens.pill.w / 2, inset)
+                val area = Size(lens.pill.w, h)
+                drawRoundRect(p.shadow.copy(alpha = .18f), at + Offset(0f, 1.5f), area, CornerRadius(h / 2), alpha = k)
+                drawRoundRect(if (p.dark) lerp(p.raised, Color.White, .16f) else p.raised, at, area, CornerRadius(h / 2), alpha = k)
+            }.padding(3.dp)) {
+            Row(Modifier.fillMaxWidth().onSizeChanged { size ->
+                val w = size.width / options.size.toFloat()
+                lens.layout(List(options.size) { LensSlot(w * (it + .5f), w) }, selected); clock.wake()
+            }.selectableGroup()) {
+                options.forEachIndexed { index, label ->
+                    val on = index == selected
+                    Box(Modifier.weight(1f).heightIn(min = 48.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) { if (!on) pick(index) }
+                        .padding(horizontal = 6.dp, vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Text(label, style = T.subhead.copy(fontSize = capped(15, 1.3f), lineHeight = capped(18, 1.3f), fontWeight = if (on) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Medium),
+                            color = p.ink, textAlign = TextAlign.Center, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
             }
         }
+        // The lens lies above the labels so it can bend them; it takes no touches.
+        if (labels != null && selected >= 0) Box(Modifier.matchParentSize()) {
+            Box(Modifier.lensAt(glass).liquidLens(labels, p, clear, { 1 + .12f * lens.clear }))
+        }
     }
-    // The lens rides the thumb above the labels so it can bend them; it takes no touches.
-    if (labels != null && selected >= 0) Box(Modifier.matchParentSize()) {
-        Box(Modifier.layout { measurable, constraints ->
-            val w = constraints.maxWidth / options.size.toFloat()
-            val placeable = measurable.measure(Constraints.fixed(w.roundToInt(), constraints.maxHeight))
-            layout(placeable.width, constraints.maxHeight) { placeable.place((w * at.value.coerceIn(0f, last)).roundToInt(), 0) }
-        }.controlLens(labels, p, swell = .06f, glass = glass, shape = GlassCapsule))
-    }
+}
+
+@Composable private fun rememberSlidingLens(selected: Int): Pair<SlidingLens, LiquidClock> {
+    val still = LocalReducedMotion.current
+    val now by rememberUpdatedState(selected)
+    val lens = remember { SlidingLens() }
+    val clock = rememberLiquidClock { dt -> if (still) { lens.still(now); false } else lens.step(dt) }
+    LaunchedEffect(selected, still) { if (still) lens.still(selected) else lens.select(selected); clock.wake() }
+    return lens to clock
+}
+
+/** Where a sliding lens stands: 12 % wider and 35 % taller than its pill once it is clear. */
+private fun lensBox(lens: SlidingLens, inset: Float, tall: Float, height: Float): Rect {
+    val w = lens.w.x * (1 + .12f * lens.swell) * lens.size
+    val h = tall * (1 + .35f * lens.swell) * lens.size
+    return Rect(Offset(inset + lens.x.x - w / 2, (height - h) / 2), Size(w, h))
+}
+
+/** The finger of a sliding lens: a tap stays the option's own, a sideways drag carries the glass and chooses where it ends. */
+private fun Modifier.slides(lens: SlidingLens, clock: LiquidClock, still: Boolean, inset: Float, choose: (Int) -> Unit): Modifier = pointerInput(lens, still) {
+    if (still) return@pointerInput
+    awaitEachGesture {
+        val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        lens.press(first.position.x - inset); clock.wake()
+        var sliding = false
+        var ended = false
+        try {
+            while (true) {
+                val c = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == first.id } ?: break
+                val way = c.position - first.position
+                if (!sliding) {
+                    if (abs(way.x) > viewConfiguration.touchSlop && abs(way.x) > abs(way.y)) sliding = true
+                    else if (abs(way.y) > viewConfiguration.touchSlop) break   // the page scrolls
+                }
+                if (sliding) { lens.drag(c.position.x - inset); c.consume(); clock.wake() }
+                if (!c.pressed) { ended = true; break }
+            }
+        } finally {
+            val next = lens.release(ended)
+            clock.wake()
+            if (next >= 0) choose(next)
+        }
     }
 }
 
 /**
  * A page with two faces has two titles instead of a title and a switch: solid words on the page, and one bead of clear
- * glass lying over the chosen one. It glides to the other word on a critically damped spring and bends the letters it
- * passes; its front edge leaves first, so it stretches on the way as a drop does. Each word is a radio button.
+ * glass lying over the chosen one. It moves as every sliding lens here does ([SlidingLens]) and stays glass at rest.
+ * Each word is a radio button.
  */
 @Composable fun GlassTitles(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val p = palette
     val haptics = rememberHaptics()
     val still = LocalReducedMotion.current
     val context = LocalContext.current
-    val edges = remember(options) { mutableStateListOf(*Array(options.size) { 0f to 0f }) }
-    val left = remember { Animatable(selected.toFloat()) }
-    val right = remember { Animatable(selected.toFloat()) }
-    LaunchedEffect(selected) {
-        val to = selected.toFloat()
-        if (still) { left.snapTo(to); right.snapTo(to); return@LaunchedEffect }
-        val forward = to > left.value
-        launch { left.animateTo(to, spring(1f, if (forward) 190f else 420f)) }
-        launch { right.animateTo(to, spring(1f, if (forward) 420f else 190f)) }
-    }
+    val slots = remember(options) { arrayOfNulls<LensSlot>(options.size) }
+    val pick by rememberUpdatedState<(Int) -> Unit> { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onSelect(it) }
+    val (lens, clock) = rememberSlidingLens(selected)
     // The bead carries its own light ground, so the words under it are seen once, through the glass.
     val ground = lerp(p.barGround, Color.White, if (p.dark) .10f else .62f)
-    val words = if (liquidGlassSupported) rememberLayerBackdrop(onDraw = remember<androidx.compose.ui.graphics.drawscope.ContentDrawScope.() -> Unit>(ground) { { drawRect(ground); drawContent() } }) else null
-    fun edge(at: Float, end: Boolean): Float {
-        val i = at.toInt().coerceIn(0, options.lastIndex)
-        val j = (i + 1).coerceAtMost(options.lastIndex)
-        val a = if (end) edges[i].second else edges[i].first
-        return a + ((if (end) edges[j].second else edges[j].first) - a) * (at - i)
-    }
-    val travel = { (abs(left.value - right.value) * 1.6f + abs(right.value - selected) + abs(left.value - selected)).coerceIn(0f, 1f) }
-    Box(modifier) {
-        fun Modifier.bead() = layout { measurable, constraints ->
-            val x = edge(left.value, false)
-            val placeable = measurable.measure(Constraints.fixed((edge(right.value, true) - x).roundToInt().coerceAtLeast(0), constraints.maxHeight))
-            layout(constraints.maxWidth, constraints.maxHeight) { placeable.place(x.roundToInt(), 0) }
-        }
-        if (words == null) Box(Modifier.matchParentSize()) { Box(Modifier.bead().background(ground, CircleShape)) }
-        Row(Modifier.backdropSource(words).selectableGroup()) {
+    val words = if (liquidGlassSupported) rememberLayerBackdrop() else null
+    Box(modifier.slides(lens, clock, still, 0f) { pick(it) }) {
+        Row(Modifier.drawBehind {
+            clock.frame
+            // Glass that buds under a press leaves the chosen word's own bead behind, fading.
+            val k = if (words == null) 1f else if (lens.pill.x == lens.x.x) 0f else lens.pillAlpha
+            if (k > 0f) drawRoundRect(ground, Offset(lens.pill.x - lens.pill.w / 2, 0f), Size(lens.pill.w, size.height), CornerRadius(size.height / 2), alpha = k)
+        }.backdropSource(words).selectableGroup()) {
             options.forEachIndexed { index, label ->
                 val on = index == selected
                 val ink by animateColorAsState(if (on) p.ink else p.secondary, Motion.fade(220), label = "Judul")
-                Box(Modifier.onPlaced { val x = it.positionInParent().x; edges[index] = x to x + it.size.width }
-                    .heightIn(min = 52.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) {
-                        if (!on) { haptics.tick(); UiSounds.play(context, UiSounds.Cue.Press); onSelect(index) }
-                    }.padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
+                Box(Modifier.onPlaced {
+                    slots[index] = LensSlot(it.positionInParent().x + it.size.width / 2f, it.size.width.toFloat())
+                    if (slots.all { slot -> slot != null }) { lens.layout(slots.map { slot -> slot!! }, selected); clock.wake() }
+                }.heightIn(min = 52.dp).selectable(on, interactionSource = null, indication = null, role = Role.RadioButton) { if (!on) pick(index) }
+                    .padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     Text(label, style = T.largeTitle.copy(fontSize = capped(28, 1.3f), lineHeight = capped(34, 1.3f)), color = ink, maxLines = 1)
                 }
             }
         }
-        if (words != null) Box(Modifier.matchParentSize()) { Box(Modifier.bead().beadGlass(words, p, travel)) }
+        if (words != null) Box(Modifier.matchParentSize()) {
+            Box(Modifier.lensAt { clock.frame; lensBox(lens, 0f, it.height, it.height) }.beadGlass(words, p, ground) { clock.frame; lens.clear })
+        }
     }
 }
 
@@ -680,7 +739,16 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
     val pressed by source.collectIsPressedAsState()
     // Liquid Glass UI's GlassButton (MIT): a pressed button swells and catches light instead of shrinking and dimming.
     val still = LocalReducedMotion.current
-    val swell = animateFloatAsState(if (pressed && enabled && !busy && !still) 1f else 0f, Motion.liquid(), label = "Tekan tombol")
+    val motion = rememberButtonMotion(enabled && !busy)
+    // Its GLOW: light enters where the press lands, brightens the colour that is there, and spreads as it fades.
+    val light = remember { Animatable(0f) }
+    var landed by remember { mutableStateOf(Offset.Unspecified) }
+    LaunchedEffect(source, still, enabled) {
+        if (!still && enabled) source.interactions.collectLatest {
+            if (it is PressInteraction.Press) { landed = it.pressPosition; light.animateTo(1f, spring(1f, 3600f)); delay(200); light.animateTo(0f, spring(1f, 30f, .001f)) }
+            else light.animateTo(0f, spring(1f, 30f, .001f))
+        }
+    }
     val sheen = Color.White.copy(alpha = if (p.dark) .10f else .16f)
     val shine = remember(sheen) { Brush.verticalGradient(listOf(sheen, Color.Transparent)) }
     val accent = if (destructive) p.warn else p.tint
@@ -692,12 +760,21 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
         else -> Color.Transparent to accent
     }
     Row(modifier.heightIn(min = if (kind == Kind.Plain) 44.dp else 52.dp)
-        .graphicsLayer { val s = 1f + .03f * swell.value; scaleX = s; scaleY = s; alpha = if (still && pressed) .82f else 1f }
+        .onSizeChanged { motion.width = it.width.toFloat(); motion.height = it.height.toFloat() }.follows(motion)
+        .graphicsLayer { motion.layer(this); alpha = if (still && pressed) .82f else 1f }
         .clip(RoundedCornerShape(50))
         .drawWithContent {
-            drawRect(if (enabled && !destructive && fill != null) fill.value else bg)
+            val base = if (enabled && !destructive && fill != null) fill.value else bg
+            drawRect(base)
+            val glow = light.value
+            if (glow > 0f && kind == Kind.Filled) {
+                val at = if (landed.isSpecified) landed else center
+                val reach = size.height * (1.65f + 3f * (1 - glow))
+                drawRect(Brush.radialGradient(*Array(6) { i -> val r = i / 5f; r to brighten(base, 1.8f * glow * exp(-6.25f * r * r)) }, center = at, radius = reach * 2.5f))
+            }
             drawContent()
-            val k = swell.value
+            motion.clock.frame
+            val k = motion.pressed
             if (k > 0f) drawRect(shine, alpha = k)
         }
         .then(if (kind == Kind.Raised) Modifier.border(1.dp, p.separator, RoundedCornerShape(50)) else Modifier)
@@ -711,75 +788,6 @@ private enum class Kind { Filled, Tinted, Raised, Plain }
             path != null -> Icon(icon(path), null, Modifier.size(20.dp), tint = fg)
         }
         Text(text, style = if (kind == Kind.Plain) T.body else T.headline, color = fg, textAlign = TextAlign.Center)
-    }
-}
-@Composable internal fun SlideToConfirm(label: String, busyLabel: String, onConfirm: () -> Unit, enabled: Boolean, busy: Boolean,
-                                       modifier: Modifier = Modifier) {
-    val p = palette
-    val context = LocalContext.current
-    val haptics = rememberHaptics()
-    val still = LocalReducedMotion.current
-    val scope = rememberCoroutineScope()
-    var progress by remember { mutableFloatStateOf(0f) }
-    var locked by remember(busy) { mutableStateOf(busy) }
-    val active = enabled && !busy && !locked
-    val action by rememberUpdatedState(onConfirm)
-    var returning by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
-    fun confirm(): Boolean {
-        if (!active || locked) return false
-        returning?.cancel()
-        locked = true
-        progress = 1f
-        haptics.tick()
-        UiSounds.play(context, UiSounds.Cue.Confirm)
-        action()
-        return true
-    }
-    LaunchedEffect(busy, enabled) {
-        returning?.cancel()
-        progress = if (busy) 1f else 0f
-    }
-    BoxWithConstraints(modifier.fillMaxWidth().heightIn(min = 56.dp).clip(CircleShape).background(p.fill)
-        .semantics(mergeDescendants = true) {
-            if (active) customActions = listOf(CustomAccessibilityAction("Hapus akun", ::confirm)) else disabled()
-            stateDescription = when { busy -> busyLabel; locked -> "Dikonfirmasi"; !enabled -> "Belum tersedia"
-                else -> "${(progress * 100).roundToInt()} persen" }
-        }.padding(4.dp), contentAlignment = Alignment.CenterStart) {
-        val travel = constraints.maxWidth - with(LocalDensity.current) { 48.dp.roundToPx() }
-        Text(if (busy) busyLabel else label,
-            Modifier.fillMaxWidth().graphicsLayer { alpha = if (busy) 1f else 1f - progress }
-                .padding(start = if (busy) 12.dp else 56.dp, end = if (busy) 56.dp else 12.dp, top = 4.dp, bottom = 4.dp),
-            style = T.subhead, color = p.warn, textAlign = TextAlign.Center)
-        Box(Modifier.size(48.dp).graphicsLayer { translationX = progress * travel.coerceAtLeast(0) }
-            .floatingSurface(CircleShape, false, null)
-            .pointerInput(active, still, travel) {
-                if (!active || travel <= 0) return@pointerInput
-                awaitEachGesture {
-                    val down = awaitFirstDown()
-                    val start = progress
-                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, _ -> change.consume() }
-                        ?: return@awaitEachGesture
-                    returning?.cancel()
-                    fun move(position: Float) {
-                        if (locked) return
-                        progress = position.coerceIn(0f, 1f)
-                        if (progress >= .85f) confirm()
-                    }
-                    move(start + (drag.position.x - down.position.x) / travel)
-                    horizontalDrag(drag.id) { change ->
-                        move(progress + (change.position.x - change.previousPosition.x) / travel)
-                        change.consume()
-                    }
-                    if (!locked) {
-                        if (still) progress = 0f
-                        else returning = scope.launch {
-                            animate(progress, 0f, animationSpec = Motion.element()) { value, _ -> progress = value }
-                        }
-                    }
-                }
-            }, contentAlignment = Alignment.Center) {
-            Icon(icon(PhosphorPaths.ArrowUpRight), null, Modifier.size(22.dp).graphicsLayer { rotationZ = 45f }, tint = p.warn)
-        }
     }
 }
 

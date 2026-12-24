@@ -106,38 +106,6 @@ internal fun formatValue(sensor: Sensor, value: Double): String =
 internal fun tapeFraction(v: Double, s: Scale) = ((v - s.min) / (s.max - s.min)).toFloat().coerceIn(0f, 1f)
 private fun onMajor(v: Double, major: Double) = abs(v / major - (v / major).roundToInt()) < 1e-6
 
-/**
- * A measuring tape: ticks, the shaded reference range and a needle. [description] is what TalkBack reads, since the
- * drawing itself carries no text. Compact tapes (tiles) draw fewer ticks and no labels.
- */
-@Composable internal fun MeasureTape(value: Double?, scale: Scale, band: ClosedFloatingPointRange<Double>?, description: String,
-                                     modifier: Modifier = Modifier, compact: Boolean = false) {
-    val p = palette
-    val needle by animateFloatAsState(value?.let { tapeFraction(it, scale) } ?: 0f, tween(450, easing = EaseOut), label = "Jarum pita ukur")
-    Column(modifier.fillMaxWidth().semantics { contentDescription = description }) {
-        Canvas(Modifier.fillMaxWidth().height(if (compact) 16.dp else 26.dp)) {
-            val pad = 2.dp.toPx()
-            val w = size.width - pad * 2
-            fun x(v: Double) = pad + tapeFraction(v, scale) * w
-            band?.let { drawRoundRect(p.band, Offset(x(it.start), 0f), Size(x(it.endInclusive) - x(it.start), size.height), CornerRadius(3.dp.toPx())) }
-            val step = if (compact) scale.compactStep else scale.step
-            var i = 0
-            while (true) {
-                val v = scale.min + i++ * step
-                if (v > scale.max + 1e-6) break
-                val major = onMajor(v, scale.major)
-                val h = size.height * if (major) .62f else .36f
-                drawLine(if (major) p.secondary else p.tertiary, Offset(x(v), size.height - h), Offset(x(v), size.height), 1.dp.toPx())
-            }
-            if (value != null) {
-                val nx = pad + needle * w
-                drawLine(p.ink, Offset(nx, -3.dp.toPx()), Offset(nx, size.height + 1.dp.toPx()), 2.5.dp.toPx(), StrokeCap.Round)
-            }
-        }
-        if (!compact) AxisLabels(scale.labels.map { tapeFraction(it, scale) to it.roundToInt().toString() })
-    }
-}
-
 /** Reserve both endpoints first, then keep the intermediate ticks that fit at the user's font size. */
 internal fun axisLabelOffsets(width: Int, ticks: List<Float>, widths: List<Int>, gap: Int): List<Int?> {
     if (ticks.isEmpty()) return emptyList()
@@ -262,19 +230,6 @@ private val fruits = arrayOf("M27 27q-1 5 1 7", "M37 25q1 5-1 7")
 private const val POT = "M13 32h38l-4.2 26.4a3 3 0 0 1-3 2.6H20.2a3 3 0 0 1-3-2.6z"
 private const val SOIL = "M17 35h30l-3.6 22.6a1.6 1.6 0 0 1-1.6 1.4H22.2a1.6 1.6 0 0 1-1.6-1.4z"
 
-/**
- * A small cut-away pot for the tiles: the height of the dark, wet soil is the moisture index, and the plant follows its
- * species and age and leans when the index is low. Without a reading the soil stays one color.
- */
-@Composable internal fun MiniPot(speciesId: Int, day: Int?, moisture: Double?, modifier: Modifier = Modifier, size: Dp = 72.dp) {
-    val p = palette
-    val blade = remember { Path() }
-    Canvas(modifier.size(size).clearAndSetSemantics { }) {
-        val s = this.size.width / 64f
-        withTransform({ scale(s, s, Offset.Zero) }) { miniPot(blade, p, speciesId, day ?: 35, moisture) }
-    }
-}
-
 private fun DrawScope.miniPot(blade: Path, p: Palette, speciesId: Int, day: Int, m: Double?) {
     val droop = if (m == null) 0f else ((42f - m.toFloat()) / 40f).coerceIn(0f, 1f) * 24f
     when (speciesId) {
@@ -320,9 +275,4 @@ private fun DrawScope.miniPot(blade: Path, p: Palette, speciesId: Int, day: Int,
         }
     }
     drawRoundRect(p.potRim, Offset(11.5f, 30f), Size(41f, 5f), CornerRadius(2f))
-}
-
-/** A filled dot with the status word, used in tiles and rows; the word carries the meaning, the color repeats it. */
-@Composable internal fun StatusWord(word: Word, modifier: Modifier = Modifier) {
-    Text(word.text, modifier, style = T.subhead.copy(fontWeight = FontWeight.Medium), color = toneColor(word.tone))
 }

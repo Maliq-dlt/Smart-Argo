@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -41,20 +42,24 @@ import androidx.compose.ui.util.lerp
 import com.kyant.backdrop.Backdrop
 import kotlin.math.pow
 import kotlin.math.roundToInt
-import kotlin.math.sqrt
+import kotlin.math.sin
+import kotlin.math.PI
+import kotlin.math.exp
+import kotlin.math.hypot
 
 /** What the drop beside the label carries. */
 internal enum class DropMark { Water, Pouring, Done, Undo }
 
 /**
- * A button whose mark floats beside it as a drop of its own ([apart] 1). Pressed, the drop is drawn back over a bridge of
- * liquid and melts into the body ([apart] 0), where the mark then sits beside the label. Mechanism after the Action Button of
- * Liquid Glass UI. [solid] 0..1 is paint over the clear glass, [lit] 0..1 the light that opens from its middle.
+ * One button with its mark beside the label ([apart] 0). Pressed, the mark is pushed out as a drop of its own ([apart] 1),
+ * tears off a bridge of liquid and flies to the pot, and the body closes again. The droplet is the one of Liquid Glass UI's
+ * Action Button ([DropMotion]); there it rests apart, here it only leaves when the pot is watered. [soft] is its bridge. [solid] 0..1 is paint over the clear glass, [lit] 0..1 the light that opens from its middle.
  */
-@Composable internal fun DropButton(label: String, mark: DropMark, style: TextStyle, color: Color, apart: () -> Float, solid: () -> Float, lit: () -> Float,
+@Composable internal fun DropButton(label: String, mark: DropMark, style: TextStyle, color: Color, apart: () -> Float, soft: (Float) -> Float, solid: () -> Float, lit: () -> Float,
                                     fill: () -> Float, backdrop: Backdrop?, height: Dp, still: Boolean, modifier: Modifier = Modifier) {
     val p = palette
-    val gap = height * .19f
+    val body by eased(p.tint)
+    val gap = height * DROPLET_GAP
     val pad = height * .38f
     val glass = backdrop != null && solid() < 1f
     val path = remember { Path() }
@@ -63,15 +68,17 @@ internal enum class DropMark { Water, Pouring, Done, Undo }
         Box(if (glass && apart() > .02f) Modifier.liquidCapsule(backdrop!!, p, shadow = 10.dp) else Modifier)
         Canvas(Modifier) {
             val a = apart()
-            meltedPath(path, size, a * (gap.toPx() + size.height))
-            drawPath(path, if (backdrop != null) p.tint.copy(alpha = solid()) else lerp(p.cell.copy(alpha = .62f), p.tint, solid()))
+            meltedPath(path, size, a * (gap.toPx() + size.height), soft(size.height))
+            drawPath(path, if (backdrop != null) body.copy(alpha = solid()) else lerp(p.cell.copy(alpha = .62f), body, solid()))
             val k = lit()
             if (k > 0f) {
-                // Full light in the middle at once, reaching the rim a moment later.
-                val core = (k * 2.6f).coerceAtMost(1f)
-                val rim = ((k - .3f) / .7f).coerceIn(0f, 1f)
-                drawPath(path, Brush.radialGradient(0f to lerp(WaterLight, Color.White, .6f).copy(alpha = core), .55f to WaterLight.copy(alpha = core), 1f to WaterLight.copy(alpha = rim),
-                    center = center, radius = size.width * (.3f + .5f * k)))
+                // The kit's GLOW: the light paints nothing, it brightens the blue that is there, and spreads as it fades.
+                val reach = size.height * (1.65f + 3f * (1 - k))
+                val far = hypot(size.width, size.height) / 2
+                val stops = Array(6) { i -> val r = i / 5f; val g = r * far / reach; r to brighten(Lapis, 3.2f * k * exp(-g * g)) }
+                drawPath(path, Brush.radialGradient(*stops, center = center, radius = far), alpha = (k * 2.4f).coerceAtMost(1f).let { it * it * (3 - 2 * it) })
+                // Light caught by the upper rim, gone before the lower one.
+                drawPath(path, Brush.verticalGradient(0f to Color.White.copy(alpha = .75f * k), .5f to Color.White.copy(alpha = .10f * k), 1f to Color.White.copy(alpha = .28f * k)), style = Stroke(1.5.dp.toPx()))
             }
         }
         LetterText(label, style, color, still)
@@ -111,11 +118,19 @@ internal enum class DropMark { Water, Pouring, Done, Undo }
     }
 }
 
+/** [c] with [amount] of light in it, after the kit's GLOW: luminance L becomes L^(1 / (1 + amount)) and the colour stays its own. */
+internal fun brighten(c: Color, amount: Float): Color {
+    val l = (.2126f * c.red + .7152f * c.green + .0722f * c.blue).coerceAtLeast(.02f)
+    val by = l.pow(1 / (1 + amount)) / l
+    return Color((c.red * by).coerceAtMost(1f), (c.green * by).coerceAtMost(1f), (c.blue * by).coerceAtMost(1f))
+}
+
 /**
- * The outline of the body with the drop [away] from it (centre of the body's round end to centre of the drop): one capsule at
- * 0, then two shapes held by a neck that thins until it lets go.
+ * The outline of the body with its droplet [away] from it (centre of the body's round end to centre of the drop), joined by a
+ * bridge of softness [k]: where the kit's distance (`bodyShape`) is zero. The shape is the same above and below its middle, and
+ * at any x the distance only grows away from the middle, so one height per column says it all.
  */
-internal fun meltedPath(path: Path, size: Size, away: Float) {
+internal fun meltedPath(path: Path, size: Size, away: Float, k: Float) {
     val r = size.height / 2f
     val end = size.width - away
     path.rewind()
@@ -123,24 +138,49 @@ internal fun meltedPath(path: Path, size: Size, away: Float) {
     if (away < .5f) return
     val a = end - r
     val b = size.width - r
-    path.op(path, Path().apply { addOval(Rect(Offset(b, r), r)) }, PathOperation.Union)
-    val k = away / (r * LET_GO)
-    if (k >= 1f) return
-    val neck = r * (1f - k * k).pow(.7f)
-    val sin = .95f * k
-    val cos = sqrt(1f - sin * sin)
-    val bend = 2f * neck - r * cos
-    path.op(path, Path().apply {
-        moveTo(a + r * sin, r - r * cos)
-        quadraticTo((a + b) / 2f, r - bend, b - r * sin, r - r * cos)
-        lineTo(b - r * sin, r + r * cos)
-        quadraticTo((a + b) / 2f, r + bend, a + r * sin, r + r * cos)
-        close()
-    }, PathOperation.Union)
+    if (k < .5f) { path.op(path, Path().apply { addOval(Rect(Offset(b, r), r)) }, PathOperation.Union); return }
+    fun distance(x: Float, y: Float) = melt(hypot(x - b, y) - r, hypot((x - a).coerceAtLeast(0f), y) - r, k)
+    fun edge(from: Float, to: Float, at: (Float) -> Float): Float {
+        var low = from
+        var high = to
+        repeat(12) { val m = (low + high) / 2; if (at(m) < 0f) low = m else high = m }
+        return (low + high) / 2
+    }
+    val tip = edge(b, b + 1.5f * r) { distance(it, 0f) } - b
+    val from = minOf(a, b - 1.5f * r).coerceAtLeast(r)
+    // Closer together where the outline is steep: at the body's end, at the drop's near side and at its tip.
+    val columns = ArrayList<Float>(ARC * 4 + 1)
+    for (i in 0..ARC) {
+        val s = sin(i * PI.toFloat() / 2 / ARC)
+        columns += from + (b - from) * i / ARC
+        columns += a + r * s
+        columns += b - r * s
+        columns += b + tip * s
+    }
+    columns.retainAll { it >= from }
+    columns.sort()
+    // The straight part of the body, then each piece of the rest; the neck breaks where a column is empty.
+    path.rewind()
+    path.moveTo(from, 2 * r); path.lineTo(r, 2 * r)
+    path.arcTo(Rect(0f, 0f, 2 * r, 2 * r), 90f, 180f, false)
+    val back = ArrayList<Offset>(columns.size)
+    var open = true
+    for (x in columns) {
+        val y = if (distance(x, 0f) >= 0f) 0f else edge(0f, 2 * r) { distance(x, it) }
+        if (y > 0f) {
+            if (open) path.lineTo(x, r - y) else { path.moveTo(x, r - y); open = true }
+            back += Offset(x, r + y)
+        } else if (open) {
+            path.lineTo(x, r)
+            for (i in back.indices.reversed()) path.lineTo(back[i].x, back[i].y)
+            path.close(); back.clear(); open = false
+        }
+    }
+    if (open) { for (i in back.indices.reversed()) path.lineTo(back[i].x, back[i].y); path.close() }
 }
 
-/** How many radii the drop travels before the neck breaks; at rest it stands a little farther. */
-private const val LET_GO = 2.28f
+/** Columns per quarter turn: at a button's size the corners between them are under a tenth of a pixel. */
+private const val ARC = 16
 
 /** The label changes letter by letter, each a hundredth of a second after the one before; its width follows without a bounce. */
 @Composable private fun LetterText(label: String, style: TextStyle, color: Color, still: Boolean) {

@@ -72,6 +72,10 @@ internal fun weeksOfWater(notes: List<CareEntry>, today: LocalDate, zone: ZoneId
     return (ChronoUnit.WEEKS.between(mondayOf(oldest), mondayOf(today)).toInt() + if (complete) 1 else 0).coerceIn(1, 53)
 }
 
+/** "21 sampai 27 Desember", or both months when the week crosses one. */
+internal fun weekSpan(from: LocalDate, to: LocalDate): String =
+    "${if (from.month == to.month) from.dayOfMonth.toString() else dayMonth.format(from)} sampai ${dayMonth.format(to)}"
+
 internal fun waterSentence(week: List<DayWater>, today: LocalDate, picked: LocalDate? = null): String {
     val days = if (picked == null) week else week.filter { it.day == picked }
     val times = days.sumOf { it.times }
@@ -137,12 +141,12 @@ internal fun wateringWords(week: List<DayWater>, today: LocalDate, picked: Local
                 // The number grows with the water: it counts up once, then rolls from week to week.
                 CountingText("Liter", ml, T.figure.copy(fontSize = capped(60, 1.1f), lineHeight = capped(64, 1.1f)), palette.ink, Modifier.clearAndSetSemantics { }, along = poured) { v -> if (v == ml) number else if (unit == "mL") v.roundToInt().toString() else String.format(ID_LOCALE, "%.1f", v / 1000) }
                 Text(unit, Modifier.clearAndSetSemantics { }, style = T.title2, color = palette.ink)
-                Text(wateringWords(shown, today, one), Modifier.padding(top = 10.dp).widthIn(max = 124.dp).clearAndSetSemantics { }, style = T.subhead, color = palette.secondary)
+                Text(wateringWords(shown, today, one), Modifier.padding(top = 10.dp).widthIn(max = 124.dp).clearAndSetSemantics { }, style = T.subhead.copy(fontSize = capped(15, 1.8f), lineHeight = capped(20, 1.8f)), color = palette.secondary)
             }
             WaterJug(onPour = { if (it > poured.floatValue) poured.floatValue = it }, days = remember(shown, one) { shown.map { if (one == null || it.day == one) it.ml else 0.0 } }, mostMl = maxOf(recent, shown.sumOf { it.ml }), modifier = Modifier.align(Alignment.TopEnd).padding(end = 6.dp).height(256.dp).aspectRatio(JUG_RATIO)) { fallen[it] = true }
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 10.dp).padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Spacer(Modifier.weight(1f))
+            Text(weekSpan(shown.first().day, shown.last().day), Modifier.weight(1f), style = T.subhead, color = palette.secondary)
             if (weeks > 1) {
                 WeekArrow(PhosphorPaths.CaretLeftBold, "Minggu sebelumnya", pager.currentPage < weeks - 1) { turn(1) }
                 WeekArrow(PhosphorPaths.CaretRightBold, "Minggu berikutnya", pager.currentPage > 0) { turn(-1) }
@@ -180,7 +184,7 @@ internal fun wateringWords(week: List<DayWater>, today: LocalDate, picked: Local
             val wave = remember { Path() }
             Column(Modifier.weight(1f).clip(RoundedCornerShape(16.dp)).selectable(on, enabled = !ahead, interactionSource = null, indication = null, role = Role.Tab) {
                 haptics.tick(); onPick(if (on) null else d.day)
-            }.semantics(mergeDescendants = true) { contentDescription = if (ahead) "${d.day.dayOfWeek.getDisplayName(TextStyle.FULL, ID_LOCALE)} belum tiba." else waterSentence(week, today, d.day) }.padding(vertical = 6.dp),
+            }.semantics(mergeDescendants = true) { contentDescription = if (ahead) "${d.day.dayOfWeek.getDisplayName(TextStyle.FULL, ID_LOCALE)} belum tiba." else (if (d.day == today) "Hari ini. " else "") + waterSentence(week, today, d.day) }.padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
                 Canvas(Modifier.size(36.dp, 44.dp).graphicsLayer { alpha = strength.value }) {
                     if (ahead) { drawCircle(p.tertiary, 2.dp.toPx(), Offset(this.size.width / 2, this.size.height - 8.dp.toPx())); return@Canvas }
@@ -198,8 +202,15 @@ internal fun wateringWords(week: List<DayWater>, today: LocalDate, picked: Local
                         drawCircle(Color.White, 2.2.dp.toPx() * size.value, Offset(this.size.width / 2 - 5.dp.toPx() * size.value, this.size.height - 3.dp.toPx() - 17.dp.toPx() * size.value), alpha = .55f * f)
                     }
                 }
-                Text("SSRKJSM"[d.day.dayOfWeek.value - 1].toString(), Modifier.padding(top = 6.dp).clearAndSetSemantics { },
-                    style = T.subhead.copy(fontWeight = if (on || d.day == today && picked == null) FontWeight.SemiBold else FontWeight.Normal), color = if (ahead) p.secondary else p.ink)
+                // The day by name and date; today is the filled one, a picked day has a ring.
+                val now = d.day == today
+                Text(d.day.dayOfWeek.getDisplayName(TextStyle.SHORT, ID_LOCALE), Modifier.padding(top = 6.dp).clearAndSetSemantics { }, maxLines = 1, softWrap = false,
+                    style = T.footnote.copy(fontSize = capped(13, 1.15f), lineHeight = capped(17, 1.15f), fontWeight = if (on || now) FontWeight.SemiBold else FontWeight.Normal), color = if (ahead) p.secondary else p.ink)
+                Box(Modifier.padding(top = 4.dp).size(32.dp).background(if (now) p.ink else Color.Transparent, CircleShape)
+                    .border(1.5.dp, if (on && !now) p.ink else Color.Transparent, CircleShape).clearAndSetSemantics { }, contentAlignment = Alignment.Center) {
+                    Text(d.day.dayOfMonth.toString(), style = T.subhead.copy(fontSize = capped(15, 1.15f), lineHeight = capped(18, 1.15f), fontWeight = if (on || now) FontWeight.SemiBold else FontWeight.Normal),
+                        color = if (now) p.canvas else if (ahead) p.secondary else p.ink, maxLines = 1, softWrap = false)
+                }
             }
         }
     }

@@ -75,7 +75,6 @@ internal fun parseGardenCycleHistory(json: JSONObject,slotId: String? = null): L
     require(cycles.all { it.slotId in slots } && cycles.groupBy { it.slotId }.all { (_,v) -> v.size<=100 && v.count { it.endedOn==null }<=1 })
     return cycles.filter { slotId==null || it.slotId==slotId }.sortedWith(compareByDescending<GardenCycle> { it.plantedOn }.thenByDescending { it.id })
 }
-suspend fun AgroApi.gardenCycleHistory(slotId: String? = null) = parseGardenCycleHistory(rpc("my_garden"),slotId)
 internal fun gardenPlantBody(requestId: String,slotId: String,speciesId: Int,on: LocalDate,nickname: String?,outcome: String? = null): JSONObject {
     checkedId(requestId);checkedId(slotId)
     require(speciesId in 1..2146)

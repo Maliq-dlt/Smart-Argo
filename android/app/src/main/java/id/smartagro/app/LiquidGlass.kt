@@ -1,6 +1,21 @@
 package id.smartagro.app
 
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ClipOp
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.GraphicsLayerScope
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.drawWithContent
 import android.os.Build
@@ -68,10 +83,9 @@ fun Modifier.backdropSource(backdrop: LayerBackdrop?): Modifier = if (backdrop =
 /**
  * A floating capsule of clear glass (Maliq 24 Dec: glass, not ice): what passes under it stays recognisable, bends hard at
  * the rim and catches the light there. The blur only takes the edge off words, so the labels on the glass stay readable;
- * whatever must be read or pressed first is solid and lies on top. [swell] (0..1, a finger on it) grows the glass 3.5 % and is the only motion the material
- * makes; it rides the caller's critically damped spring, so it settles without passing its size.
+ * whatever must be read or pressed first is solid and lies on top. [layer] moves and swells it; the glass keeps bending what is really behind.
  */
-fun Modifier.liquidCapsule(backdrop: Backdrop, p: Palette, shadow: Dp = 22.dp, swell: () -> Float = { 0f }): Modifier = drawBackdrop(
+fun Modifier.liquidCapsule(backdrop: Backdrop, p: Palette, shadow: Dp = 22.dp, layer: GraphicsLayerScope.() -> Unit = {}): Modifier = drawBackdrop(
     backdrop = backdrop,
     shape = { GlassCapsule },
     effects = {
@@ -80,7 +94,7 @@ fun Modifier.liquidCapsule(backdrop: Backdrop, p: Palette, shadow: Dp = 22.dp, s
     },
     highlight = { Highlight.Default.copy(width = 1.dp, alpha = if (p.dark) .8f else 1f) },
     shadow = { Shadow(radius = shadow, color = p.shadow) },
-    layerBlock = { val s = 1f + .035f * swell(); scaleX = s; scaleY = s },
+    layerBlock = layer,
     onDrawSurface = {
         drawRect(p.bar.copy(alpha = if (p.dark) .26f else .2f))
         // What the glass mirrors: a soft window of light along its upper half and a little coming back up from below.
@@ -89,42 +103,89 @@ fun Modifier.liquidCapsule(backdrop: Backdrop, p: Palette, shadow: Dp = 22.dp, s
     },
 )
 
-/**
- * The tab bar's selection while a finger is down: clear glass over the tabs that bends the icon under it, as on iOS 26.
- * [press] 0..1 fades it in and swells it 5 %; at rest a quiet rim remains over the soft pill.
- */
-fun Modifier.tabLens(tabs: LayerBackdrop, p: Palette, press: () -> Float): Modifier = controlLens(tabs, p, swell = .05f, press)
+/** Cuts what [lens] covers out of the content, so the lens above shows it once, bent, over whatever lies further back. */
+internal fun Modifier.openUnder(lens: (Size) -> Rect?): Modifier = drawWithCache {
+    val hole = Path()
+    onDrawWithContent {
+        val at = lens(size)
+        if (at == null || at.width < 1f || at.height < 1f) drawContent() else {
+            hole.rewind()
+            hole.addRoundRect(RoundRect(at, CornerRadius(minOf(at.width, at.height) / 2)))
+            clipPath(hole, ClipOp.Difference) { this@onDrawWithContent.drawContent() }
+        }
+    }
+}
+
+/** Lays a piece of glass out at [at] in its parent, without asking the parent for room. Read in layout, never in composition. */
+internal fun Modifier.lensAt(at: (Size) -> Rect): Modifier = layout { measurable, room ->
+    val box = at(Size(room.maxWidth.toFloat(), room.maxHeight.toFloat()))
+    val piece = measurable.measure(Constraints.fixed(box.width.roundToInt().coerceAtLeast(0), box.height.roundToInt().coerceAtLeast(0)))
+    layout(room.maxWidth, room.maxHeight) { piece.placeWithLayer(0, 0) { translationX = box.left; translationY = box.top } }
+}
+
+internal fun between(a: Float, b: Float, t: Float) = a + (b - a) * t
 
 /**
- * The glass of a control in motion, after Liquid Glass UI (MIT, Bilal Abdullah Gürşen; GlassTabs, Switch, button
- * group): a clear lens over the control's own track that refracts it toward the rim and magnifies the middle up to
- * 12 %, so a label or icon swells as the lens passes. [glass] 0..1 (pressed or travelling) brings it in; at 0 the
- * lens retains a faint highlight over the selection. GPU only: shape, lens and scale are read in the draw phase.
+ * The clear lens of a sliding selection, from `pressedLens` and glass-lens.tsx of Liquid Glass UI (MIT, Bilal Abdullah
+ * Gürşen): bevel, bend, dispersion and shadow in its own units, an 80-unit pill. [clear] 0..1; at 0 nothing is drawn.
+ * [words] colours the labels under the glass as the selected one; [rest] is how much taller the lens is than its pill.
  */
-fun Modifier.controlLens(track: LayerBackdrop, p: Palette, swell: Float, glass: () -> Float,
-                         shape: androidx.compose.ui.graphics.Shape = GlassCapsule): Modifier = drawBackdrop(
+internal fun Modifier.liquidLens(track: LayerBackdrop, p: Palette, clear: () -> Float, zoom: () -> Float, words: Color? = null,
+                                 rest: Float = .35f, frost: (() -> Color)? = null): Modifier = drawBackdrop(
     backdrop = track,
-    shape = { shape },
-    effects = { val k = glass(); lens(10.dp.toPx() * k, 16.dp.toPx() * k, true, false) },
-    highlight = { Highlight(alpha = .22f + .78f * glass()) },
-    shadow = null,
-    layerBlock = { val k = glass(); alpha = .22f + .78f * k; val s = 1f + swell * k; scaleX = s; scaleY = s },
-    onDrawBackdrop = { draw -> val m = 1f + .12f * glass(); scale(m, m) { draw() } },
-    onDrawSurface = { drawRect(p.tint.copy(alpha = .06f * glass())) },
+    shape = { GlassCapsule },
+    effects = {
+        val k = clear()
+        if (k > .01f) {
+            val unit = size.height / (80 * (1 + rest * k))
+            lens(minOf(between(33.6f, 55.8f, k) * unit, size.minDimension / 2), between(6f, 37f, k) * .9f * between(.06f, 1f, k) * unit, true, true)
+        }
+    },
+    highlight = { Highlight.Default.copy(alpha = clear()) },
+    shadow = { Shadow(radius = 18.dp, color = p.shadow.copy(alpha = p.shadow.alpha * clear())) },
+    layerBlock = { alpha = if (frost != null || clear() > .01f) 1f else 0f },
+    onDrawBackdrop = { draw ->
+        val m = zoom()
+        if (words == null) scale(m, m) { draw() } else {
+            drawContext.canvas.saveLayer(size.toRect(), Paint().apply { colorFilter = ColorFilter.tint(words) })
+            scale(m, m) { draw() }
+            drawContext.canvas.restore()
+        }
+    },
+    onDrawSurface = { frost?.let { drawRect(it()) } },
 )
 
-/** The bead over a page's titles (GlassTitles): a clear rim at rest, a stronger lens while it travels over the letters. */
-fun Modifier.beadGlass(words: LayerBackdrop, p: Palette, travel: () -> Float): Modifier = drawBackdrop(
+/** The switch's knob: a frosted white pill at rest, the clear lens (refraction 26, bevel 40.8 of its 60 units) while it moves. */
+internal fun Modifier.switchKnob(track: LayerBackdrop, clear: () -> Float): Modifier = drawBackdrop(
+    backdrop = track,
+    shape = { GlassCapsule },
+    effects = {
+        val k = clear()
+        if (k > .01f) {
+            val unit = size.height / (51 * (1 + .55f * k))
+            lens(minOf(between(21.4f, 40.8f, k) * unit, size.minDimension / 2), between(4f, 26f, k) * between(.06f, 1f, k) * unit, true, true)
+        }
+    },
+    highlight = { Highlight.Default.copy(alpha = clear()) },
+    shadow = { Shadow(radius = 8.dp, color = Color.Black.copy(alpha = .12f * clear())) },
+    onDrawSurface = { drawRect(Brush.radialGradient(listOf(Color.White, FrostEdge), radius = size.maxDimension / 2), alpha = 1 - clear()) },
+)
+
+/** The original's frostEdge: a frosted knob is a hair darker at its rim. */
+private val FrostEdge = Color(0xFFE9EBEF)
+
+/** The bead over a page's titles (GlassTitles): a clear rim at rest, the full lens while it is held or travels over the letters. */
+internal fun Modifier.beadGlass(words: LayerBackdrop, p: Palette, ground: Color, clear: () -> Float): Modifier = drawBackdrop(
     backdrop = words,
     shape = { GlassCapsule },
-    effects = { val k = travel(); lens((9f + 9f * k).dp.toPx(), (14f + 26f * k).dp.toPx(), depthEffect = true) },
+    effects = { val k = clear(); lens(minOf(between(9f, 30f, k).dp.toPx(), size.minDimension / 2), between(14f, 21.6f, k).dp.toPx(), true, true) },
     highlight = { Highlight.Default.copy(width = 1.dp, alpha = if (p.dark) .8f else 1f) },
     shadow = { Shadow(radius = 12.dp, color = p.shadow.copy(alpha = p.shadow.alpha * .7f)) },
-    layerBlock = { scaleY = 1f + .05f * travel() },
+    onDrawBackdrop = { draw -> drawRect(ground); val m = 1 + .12f * clear(); scale(m, m) { draw() } },
 )
 
 /**
- * The switch knob (Liquid Glass UI "Switch"; iOS 26): milky at rest, clear glass while it is held or crossing, so
+ * The marker of the hour ruler (SoilTime.kt): milky at rest, clear glass while it is held or crossing, so
  * the track's colour bends through it. [glass] 0..1; the knob's white fades out as the lens fades in.
  */
 fun Modifier.knobGlass(track: LayerBackdrop, p: Palette, glass: () -> Float): Modifier = drawBackdrop(

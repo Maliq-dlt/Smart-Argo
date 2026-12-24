@@ -77,10 +77,11 @@ private fun PhoneAlerts() {
 }
 
 /** Everything about news in one sheet: where it appears, by email or not, which kinds, and a check on demand. */
-@Composable private fun NewsSheet(state: AppState, model: AgroViewModel, onDismiss: () -> Unit) {
+@Composable private fun NewsSheet(state: AppState, model: AgroViewModel, pot: Pot?, onDismiss: () -> Unit) {
     val context = LocalContext.current
     val checked = remember { CareNotifications.lastCheck(context) }
     AgroSheet("Kabar", onDismiss, expanded = !state.demo) {
+        IslandPicture(pot, Appearance.island && rememberIslandAllowed().value, Modifier.padding(horizontal = 56.dp).fillMaxWidth())
         val alerts = state.alertPreferences
         Group {
             if (!state.demo) PhoneAlerts()
@@ -118,15 +119,16 @@ private fun PhoneAlerts() {
     }
 }
 
-private enum class AccountPart { Tools, News, Looks, About, Credits, Share }
+private enum class AccountPart { Tools, News, About, Credits, Share }
 
-/** Akun, on the same ground as the pots: whose garden this is, then one short list. What a row holds opens over it. */
+/** Akun, on the same ground as the pots: the card with its owner's name ([SinarPocket]), then each part as the thing it is ([ToolStrip] and on), and a short list of the rest. */
 @Composable
 internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     val now = rememberNow()
     val context = LocalContext.current
     var confirmingLogout by rememberSaveable { mutableStateOf(false) }
     var part by rememberSaveable { mutableStateOf<AccountPart?>(null) }
+    var tool by rememberSaveable { mutableStateOf<String?>(null) }
     var alertsRequested by remember(state.email) { mutableStateOf(false) }
     LaunchedEffect(state.screen, state.demo, state.email, state.busy) {
         if (state.screen == Screen.Account && !state.demo && !state.busy && state.email.isNotBlank() && !alertsRequested && state.alertPreferences == null && !state.alertsUnavailable) {
@@ -140,20 +142,28 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     fun show(next: AccountPart) { UiSounds.play(context, UiSounds.Cue.Open); part = next }
     TitledScreen("Akun", actions = { RefreshAction(state, model) }) {
         notices(state)
+        item(key = "wallet") {
+            val sample = remember(state.demo) { if (state.demo) sampleWallet(java.time.LocalDate.now()).first.available else null }
+            SinarPocket(sample ?: state.rewardBalance?.available ?: if (state.rewardLoaded) 0L else null, if (state.demo) "Contoh" else state.owner,
+                if (state.demo) "Contoh isi dompet" else if (state.rewardBalance == null && !state.rewardLoaded) "Memuat saldo" else "Dari matahari yang ditangkap alat Anda") { model.navigate(Screen.Rewards) }
+        }
         item(key = "who") {
-            val name = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
-            NameLabel(if (state.demo) "Masuk ke Tane" else name,
-                if (state.demo) "untuk merawat pot Anda sendiri" else if (pots.isEmpty()) state.email else "merawat ${pots.size} pot",
-                if (state.demo) "Masuk" else "Buka profil", { if (state.demo) model.logout() else model.navigate(Screen.Profile) }, now)
+            Group {
+                if (state.demo) Cell("Masuk ke Tane", subtitle = "Untuk merawat pot Anda sendiri", onClick = model::logout)
+                else Cell("Profil", subtitle = if (pots.isEmpty()) state.email else "Merawat ${pots.size} pot", onClick = { model.navigate(Screen.Profile) })
+            }
         }
         if (!state.demo) item(key = "apk-update") { UpdateAvailableRow() }
-        item(key = "parts") {
+        if (tools.isNotEmpty() || !state.demo) item(key = "tools") { ToolStrip(toolSentence(tools, now)) { show(AccountPart.Tools) } }
+        item(key = "news") { NewsStrip(pots.firstOrNull { it.attention == Attention.NeedsWater } ?: pots.firstOrNull(), Appearance.island && rememberIslandAllowed().value) { show(AccountPart.News) } }
+        item(key = "looks") {
+            SectionTitle("Tampilan dan suara")
+            AppearancePicker()
+            Group { SoundToggle() }
+        }
+        item(key = "rest") {
+            Spacer(Modifier.height(12.dp))
             Group {
-                if (tools.isNotEmpty() || !state.demo) Cell("Alat", value = "${tools.size}", subtitle = toolSentence(tools, now), onClick = { show(AccountPart.Tools) })
-                Cell("Dompet ${Sinar.NAME}", onClick = { model.navigate(Screen.Rewards) },
-                    value = when { state.demo -> "Contoh"; state.rewardBalance != null -> grouped(state.rewardBalance.available); state.rewardLoaded -> "0"; else -> "Memuat…" })
-                Cell("Kabar", onClick = { show(AccountPart.News) })
-                Cell("Tampilan dan suara", value = listOf("Ikuti HP", "Terang", "Gelap")[Appearance.choice.coerceIn(0, 2)], onClick = { show(AccountPart.Looks) })
                 if (!state.demo) Cell("Keamanan akun", onClick = { model.navigate(Screen.Security) },
                     subtitle = state.security?.let { if (it.mfaEnabled) "Verifikasi dua langkah aktif" else "Verifikasi dua langkah belum aktif" })
                 if (!state.demo && state.careShares?.mayShare == true) Cell("Bagikan cara merawat", subtitle = "Untuk pemilik tanaman yang sama", onClick = { show(AccountPart.Share) })
@@ -173,9 +183,11 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
     val close = { UiSounds.play(context, UiSounds.Cue.Close); part = null }
     when (part) {
-        AccountPart.Tools -> AgroSheet("Alat", close) {
+        AccountPart.Tools -> tools.firstOrNull { it.id == tool }.let { one -> AgroSheet(one?.name ?: "Alat", { tool = null; close() },
+            action = if (one != null) "Semua" else null, onAction = { tool = null }, expanded = true) {
+            if (one != null) { ToolSheet(one, now); return@AgroSheet }
             Footnote(toolSentence(tools, now))
-            if (tools.isNotEmpty()) Group { tools.sortedByDescending { needsLook(it, now) }.forEach { pot -> key(pot.id) { ToolRow(pot, now) } } }
+            if (tools.isNotEmpty()) Group { tools.sortedByDescending { needsLook(it, now) }.forEach { pot -> key(pot.id) { ToolRow(pot, now) { UiSounds.play(context, UiSounds.Cue.Press); tool = pot.id } } } }
             if (!state.demo) {
                 Spacer(Modifier.height(12.dp))
                 Group {
@@ -184,12 +196,8 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
                 }
             }
             Spacer(Modifier.height(20.dp))
-        }
-        AccountPart.News -> NewsSheet(state, model, close)
-        AccountPart.Looks -> AgroSheet("Tampilan dan suara", close) {
-            Group { AppearancePicker(); SoundToggle() }
-            Spacer(Modifier.height(20.dp))
-        }
+        } }
+        AccountPart.News -> NewsSheet(state, model, pots.firstOrNull { it.attention == Attention.NeedsWater } ?: pots.firstOrNull(), close)
         AccountPart.About -> AboutSheet(close) { part = AccountPart.Credits }
         AccountPart.Credits -> CreditsSheet(close)
         AccountPart.Share -> ShareCareSheet(state, model, close)
@@ -210,6 +218,9 @@ internal fun AccountScreen(state: AppState, model: AgroViewModel) {
     }
 }
 
+/** Whose garden it is, as printed on the name label and the card. */
+internal val AppState.owner get() = displayName.ifBlank { email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
+
 /** Silent for over six hours, never heard from, or running low. */
 private fun needsLook(pot: Pot, now: Instant): Boolean {
     val at = pot.health?.at ?: return true
@@ -223,14 +234,13 @@ private fun toolSentence(tools: List<Pot>, now: Instant): String = when (val ask
     else -> "$ask perlu dilihat, sisanya mengirim kabar."
 }
 
-/** A device is shown as the pot it stands in: when it last sent, and whether its battery needs looking at. */
-@Composable private fun ToolRow(pot: Pot, now: Instant) {
+/** A device by the name of its pot: when it last sent, and whether its battery needs looking at. */
+@Composable private fun ToolRow(pot: Pot, now: Instant, onClick: () -> Unit) {
     val p = palette
     val stack = largeText()
     val battery = pot.health?.battery?.volts?.let { if (it < 3.4) "Baterai lemah" else "Baterai cukup" }
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Buka pot") { pot.open() }.semantics(mergeDescendants = true) { }.padding(horizontal = 16.dp, vertical = 9.dp),
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Lihat alat", onClick = onClick).semantics(mergeDescendants = true) { }.padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        SmallPot(pot.species, Modifier.size(52.dp, 58.dp))
         Column(Modifier.weight(1f)) {
             Text(pot.name, style = T.body.copy(fontWeight = FontWeight.Medium), color = p.ink)
             Text(ago(pot.health?.at, now), Modifier.padding(top = 2.dp), style = T.subhead, color = p.secondary)
@@ -240,10 +250,12 @@ private fun toolSentence(tools: List<Pot>, now: Instant): String = when (val ask
     }
 }
 
-@Composable internal fun IslandToggle(state: AppState) {
+/** Whether Android lets the news through; asked again whenever the app comes back from the phone's settings. */
+@Composable private fun rememberIslandAllowed(): MutableState<Boolean> {
     val context = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
-    var allowed by remember { mutableStateOf(LiveIslandNotifications.hasPermission(context)) }
+    val state = remember { mutableStateOf(LiveIslandNotifications.hasPermission(context)) }
+    var allowed by state
     DisposableEffect(context, owner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) allowed = LiveIslandNotifications.hasPermission(context)
@@ -251,6 +263,12 @@ private fun toolSentence(tools: List<Pot>, now: Instant): String = when (val ask
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
     }
+    return state
+}
+
+@Composable internal fun IslandToggle(state: AppState) {
+    val context = LocalContext.current
+    var allowed by rememberIslandAllowed()
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         Appearance.markIslandPromptAnswered(context, true)
         Appearance.setIsland(context, granted)
@@ -300,11 +318,14 @@ private fun toolSentence(tools: List<Pot>, now: Instant): String = when (val ask
 @Composable private fun AboutSheet(onDismiss: () -> Unit, onCredits: () -> Unit) {
     val uri = rememberSafeUriHandler()
     AgroSheet("Tentang Tane", onDismiss) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(R.drawable.porcelain_sprout), null, Modifier.height(132.dp))
+            Text("Versi ${BuildConfig.VERSION_NAME}", Modifier.padding(top = 8.dp), style = T.subhead, color = palette.secondary)
+        }
         Group {
             Cell("Kebijakan privasi", onClick = { uri.openUri("https://live.smart-agro-demo.pages.dev/privasi.html") })
             Cell("Tane di website", onClick = { uri.openUri(WEB) })
             Cell("Kredit suara dan gambar", onClick = onCredits)
-            Cell("Versi", value = BuildConfig.VERSION_NAME, chevron = false)
         }
         Spacer(Modifier.height(20.dp))
     }
@@ -314,6 +335,7 @@ private fun toolSentence(tools: List<Pot>, now: Instant): String = when (val ask
     Footnote("Suara dari Freesound lewat Openverse, dipotong dan diratakan volumenya.")
     Footnote("Kalimba: \"Kalimba note 8 / C\" dan \"Kalimba note 9 / D\" oleh iainmccurdy (CC BY 4.0) · \"Kalimba (note G)\" oleh sergeeo (CC BY 3.0)")
     Footnote("Air: \"Watering the plant with cup 01\" oleh CaKon (CC BY 4.0) · \"Water To Glass\" oleh Black_River_Phonogram · \"Single Water Drop\" oleh paespedro · \"water drop 1\" oleh beskhu (CC0)")
+    Footnote("Hujan dan guruh: \"Rain, on leaves, close up\" oleh TRP · \"Distant Thunder 3\" oleh Fission9 (CC0)")
     Footnote("Sentuhan: \"tapping amphora-10\" oleh Thalamus_Lab (CC BY 3.0) · \"Wood Knock Clean Close\" oleh Geoff-Bremner-Audio · \"cup_02\" oleh Nightflame (CC0)")
     Footnote("Gambar tanaman, lencana dan ilustrasi dibuat khusus untuk Tane.")
 }
@@ -351,6 +373,7 @@ internal fun SecurityScreen(state: AppState, model: AgroViewModel) {
                 Banner("Penahanan keamanan aktif hingga ${time(until)}. Tindakan sensitif sementara dibatasi.", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             }
         }
+        if (sec != null) item(key = "seals") { LockSeals(sec.mfaEnabled) }
         item(key = "mfa") {
             SectionTitle("Verifikasi dua langkah")
             Group(inset = 60.dp, footer = "Gunakan aplikasi autentikator (TOTP) untuk melindungi penukaran hadiah dan akses akun.") {

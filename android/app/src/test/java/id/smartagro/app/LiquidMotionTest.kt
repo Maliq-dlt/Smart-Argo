@@ -16,7 +16,7 @@ class LiquidMotionTest {
         val samples = (0..1000).map { ms -> spec.getValueFromNanos(ms * 1_000_000L, from, to, v0).value }
         val peak = samples.max()
         val peakAt = samples.indexOf(peak)
-        assertTrue("passes its place by at most 2 % (was ${(peak - 1) * 100} %)", peak <= 1.02f)
+        assertTrue("passes its place by at most 3 %, as the source's own spring does (was ${(peak - 1) * 100} %)", peak <= 1.03f)
         assertTrue("no fast bounce: the peak comes after 200 ms (was $peakAt ms)", peakAt >= 200)
         // After the one soft pass it never dips back below its place by more than a hair: no wobble.
         assertTrue("no second swing", samples.drop(peakAt).min() >= .997f)

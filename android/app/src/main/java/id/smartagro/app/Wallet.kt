@@ -30,7 +30,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
@@ -42,7 +41,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -52,9 +50,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.onVisibilityChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -64,8 +60,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import java.time.Duration
 import java.time.Instant
@@ -188,12 +182,12 @@ private val Travel = CubicBezierEasing(.45f, 0f, .2f, 1f)
 private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
 
 @OptIn(ExperimentalLayoutApi::class)
-@Composable internal fun WalletHero(balance: RewardBalance?, summary: EnergySummary?, sample: Boolean,
+@Composable internal fun WalletHero(name: String, balance: RewardBalance?, summary: EnergySummary?, sample: Boolean,
                                     ledger: List<LedgerEntry> = emptyList(), section: Int? = null, onSection: ((Int) -> Unit)? = null) {
     val p = palette
     val still = LocalReducedMotion.current
     val context = LocalContext.current
-    val big = T.figure.copy(fontSize = capped(64), lineHeight = capped(70), fontWeight = FontWeight.SemiBold)
+    val big = T.figure.copy(fontSize = capped(46), lineHeight = capped(52), fontWeight = FontWeight.SemiBold)
     val footnote = T.footnote.copy(fontFeatureSettings = "tnum")
     val subhead = T.subhead.copy(fontFeatureSettings = "tnum")
     val target = balance?.available
@@ -208,8 +202,6 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(false) }
     val tilt = rememberTilt(visible, rest = -.18f, damped = true)
-    val titleWidth = remember { mutableIntStateOf(0) }
-    val balanceSize = remember { mutableStateOf(IntSize.Zero) }
     var drops by remember { mutableIntStateOf(0) }
     LaunchedEffect(target, still) {
         if (target == null) return@LaunchedEffect
@@ -230,7 +222,8 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
         }
         flow.animateTo(1f, tween(FLOW_MS, easing = LinearEasing))
     }
-    val display = if (still) target else shown.value ?: start
+    // The pocket in Akun already showed the full balance, so the number only waits for light that arrives while this is open.
+    val display = if (still) target else shown.value ?: target
     val anchors = remember { arrayOfNulls<LayoutCoordinates>(3) } // hero, where the light starts, where it lands
 
     var range by rememberSaveable { mutableIntStateOf(0) }
@@ -242,33 +235,25 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
 
     Box(Modifier.fillMaxWidth().onGloballyPositioned { anchors[0] = it }) {
         Column(Modifier.fillMaxWidth().padding(horizontal = p.walletInset, vertical = 8.dp)) {
-            Row(Modifier.fillMaxWidth().clipToBounds().onVisibilityChanged(minFractionVisible = 0f) { visible = it }
-                .sinarLight(titleWidth, balanceSize, tilt) { wave.value }, verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).padding(end = 8.dp).wrapContentWidth(Alignment.Start)
-                    .onSizeChanged { titleWidth.intValue = it.width }) {
-                    if (display == null) Text("—", style = big, color = p.ink)
-                    else RollingText(grouped(display), big, p.ink, Modifier.onGloballyPositioned {
-                        anchors[2] = it
-                        balanceSize.value = it.size
-                    }.clearAndSetSemantics {
-                        contentDescription = "${grouped(target ?: display)} ${Sinar.NAME} tersedia${if (sample) ", contoh" else ""}"
-                    }.layout { measurable, constraints ->
-                        // Measure all rolling digits before fitting unusually long balances.
-                        val digits = measurable.measure(constraints.copy(maxWidth = Constraints.Infinity))
-                        val fit = minOf(1f, constraints.maxWidth.toFloat() / digits.width.coerceAtLeast(1))
-                        layout((digits.width * fit).roundToInt(), (digits.height * fit).roundToInt()) {
-                            digits.placeWithLayer(0, 0) {
-                                transformOrigin = TransformOrigin(0f, 0f)
-                                scaleX = fit
-                                scaleY = fit
-                            }
+            SinarCard(name, tilt, Modifier.zoom("sinar-card").onVisibilityChanged(minFractionVisible = 0f) { visible = it }, { wave.value }, back = {
+                val line = subhead.copy(fontSize = capped(15), lineHeight = capped(21))
+                if (balance == null) Text("Memuat saldo", style = line, color = CardTone.ink)
+                else {
+                    listOf("Siap dipakai" to balance.available, "Ditahan untuk penukaran" to balance.reserved).forEach { (label, amount) ->
+                        Row(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
+                            Text(label, Modifier.weight(1f), style = line, color = CardTone.ink)
+                            Text(grouped(amount), style = line.copy(fontWeight = FontWeight.SemiBold), color = CardTone.ink)
                         }
-                    })
-                    Text(Sinar.NAME, style = T.body, color = p.ink)
-                    if (sample) Text("Contoh", style = T.caption, color = p.secondary)
+                    }
+                    summary?.policy?.let { policy ->
+                        Text("${wh(policy.effectiveWh - policy.remainderWh)} lagi menuju 1 ${Sinar.NAME} berikutnya", Modifier.padding(top = 10.dp), style = line, color = CardTone.ink)
+                    }
                 }
-                SinarCoin(tilt, Modifier.size(if (largeText()) 80.dp else 104.dp).zoom("sinar-coin")
-                    .onGloballyPositioned { if (today == null) anchors[1] = it })
+            }) {
+                if (display == null) Text("…", style = big, color = CardTone.ink)
+                else RollingText(grouped(display), big, CardTone.ink, Modifier.onGloballyPositioned { anchors[2] = it }.clearAndSetSemantics {
+                    contentDescription = "${grouped(target ?: display)} ${Sinar.NAME} tersedia${if (sample) ", contoh" else ""}"
+                }.fitWidth())
             }
             series?.let { s ->
                 val change = s.last().second - s.first().second
@@ -276,12 +261,11 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
                     change > 0 -> "+${grouped(change)} ${Sinar.NAME} dalam $days hari"
                     change < 0 -> "−${grouped(-change)} ${Sinar.NAME} dalam $days hari"
                     else -> "Tetap dalam $days hari"
-                }, Modifier.padding(top = 6.dp), style = subhead, color = p.secondary)
+                }, Modifier.padding(top = 18.dp), style = subhead, color = p.secondary)
             }
             when {
                 balance == null -> Unit
                 !balance.active -> Text("Program belum aktif di akun ini.", style = T.footnote, color = p.secondary)
-                balance.reserved > 0 -> Text("${grouped(balance.reserved)} ditahan untuk penukaran", style = footnote, color = p.secondary)
             }
             series?.let { s ->
                 CoinStacks(s, ledger, zone, summary?.policy)
@@ -311,10 +295,6 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
                     Text(if (d.windows == 0L) "Panel belum terbaca hari ini" else "Panel hari ini ${wh(d.solarWh)} · +${grouped(d.creditedPoints)} ${Sinar.NAME}",
                         Modifier.padding(start = 8.dp), style = subhead, color = p.ink)
                 }
-            }
-            summary?.policy?.let { policy ->
-                Text("${wh(policy.effectiveWh - policy.remainderWh)} lagi menuju 1 ${Sinar.NAME} berikutnya",
-                    Modifier.padding(top = 6.dp), style = footnote, color = p.secondary)
             }
             if (onSection != null) FlowRow(Modifier.padding(top = 18.dp).fillMaxWidth(),
                 maxItemsInEachRow = if (LocalDensity.current.fontScale > 1.25f) 2 else 4) {
@@ -362,6 +342,32 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
         }
         Text(action.label, Modifier.padding(top = 6.dp), style = T.caption, textAlign = TextAlign.Center,
             color = if (selected) p.ink else p.secondary)
+    }
+}
+
+/** One Sinar coin seen from a little above, its upper face around y = 0. */
+internal class SinarCoin(p: Palette, private val width: Float, val radius: Float, val spacing: Float, line: Float, private val small: Boolean = false) {
+    private val shade = lerp(p.sun, p.pot, if (p.dark) .3f else .5f)
+    private val pale = lerp(p.sun, Color.White, .58f)
+    private val glint = lerp(p.sun, Color.White, .86f)
+    private val side = Brush.horizontalGradient(listOf(shade, pale, p.sun, shade), 0f, width)
+    private val bevel = Brush.verticalGradient(listOf(shade.copy(alpha = 0f), shade), spacing * .55f, spacing + radius)
+    private val top = Brush.linearGradient(listOf(pale, p.sun), Offset(0f, -radius), Offset(width, radius))
+    val edge = Stroke(line)
+    val face = Size(width, radius * 2)
+    val body = Path().apply {
+        arcTo(Rect(0f, -radius, width, radius), 180f, 180f, true)
+        arcTo(Rect(0f, spacing - radius, width, spacing + radius), 0f, 180f, false)
+        close()
+    }
+    fun DrawScope.coin(alpha: Float) {
+        drawPath(body, side, alpha = alpha)
+        drawPath(body, bevel, alpha = alpha * .72f)
+        drawOval(top, Offset(0f, -radius), face, alpha = alpha)
+        if (!small) {
+            drawOval(pale, Offset(0f, -radius), face, alpha = alpha, style = edge)
+            drawOval(glint, Offset(width * .19f, -radius * .6f), Size(width * .22f, radius * .52f), alpha = alpha)
+        }
     }
 }
 
@@ -449,31 +455,8 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
                     // ponytail: merge subpixel layers, keeping the exact height and spoken amount.
                     val layers = minOf(total, room).roundToInt()
                     val spacing = step * total / layers.coerceAtLeast(1)
-                    val shade = if (p.dark) p.sun else lerp(p.sun, p.ink, .38f)
-                    val pale = lerp(p.sun, Color.White, .58f)
-                    val glint = lerp(p.sun, Color.White, .86f)
-                    val side = Brush.horizontalGradient(listOf(shade, pale, p.sun, shade), 0f, width)
-                    val bevel = Brush.verticalGradient(listOf(shade.copy(alpha = 0f), shade),
-                        spacing * .55f, spacing + radius)
-                    val top = Brush.linearGradient(listOf(pale, p.sun), Offset(0f, -radius), Offset(width, radius))
+                    val coin = SinarCoin(p, width, radius, spacing, .75.dp.toPx(), small)
                     val shadow = Brush.radialGradient(listOf(p.ink, p.ink.copy(alpha = 0f)), Offset.Zero, width * .64f)
-                    val edge = Stroke(.75.dp.toPx())
-                    val face = Size(width, radius * 2)
-                    val body = Path().apply {
-                        arcTo(Rect(0f, -radius, width, radius), 180f, 180f, true)
-                        arcTo(Rect(0f, spacing - radius, width, spacing + radius), 0f, 180f, false)
-                        close()
-                    }
-                    fun DrawScope.coin(alpha: Float) {
-                        drawPath(body, side, alpha = alpha)
-                        drawPath(body, bevel, alpha = alpha * .72f)
-                        drawOval(top, Offset(0f, -radius), face, alpha = alpha)
-                        if (!small) {
-                            drawOval(pale, Offset(0f, -radius), face, alpha = alpha, style = edge)
-                            drawOval(glint, Offset(width * .19f, -radius * .6f),
-                                Size(width * .22f, radius * .52f), alpha = alpha)
-                        }
-                    }
                     val fall = 26.dp.toPx()
                     onDrawBehind {
                         translate(center.x, floor) {
@@ -489,10 +472,10 @@ private val Palette.walletInset get() = if (sheet) 32.dp else 20.dp
                             val y = floor - radius - (k + 1) * spacing
                             translate(center.x - width / 2, y - (1f - landed) * minOf(fall, y - radius)) {
                                 if (today && k == layers - 1) {
-                                    clipRect(top = -radius, right = width * share.value) { coin(landed) }
-                                    drawPath(body, p.secondary, alpha = landed * .8f, style = edge)
-                                    if (!small) drawOval(p.secondary, Offset(0f, -radius), face, alpha = landed * .6f, style = edge)
-                                } else coin(landed)
+                                    clipRect(top = -radius, right = width * share.value) { with(coin) { coin(landed) } }
+                                    drawPath(coin.body, p.secondary, alpha = landed * .8f, style = coin.edge)
+                                    if (!small) drawOval(p.secondary, Offset(0f, -radius), coin.face, alpha = landed * .6f, style = coin.edge)
+                                } else with(coin) { coin(landed) }
                             }
                         }
                     }

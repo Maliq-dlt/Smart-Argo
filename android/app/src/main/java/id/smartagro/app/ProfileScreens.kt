@@ -114,8 +114,9 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var photoActions by rememberSaveable { mutableStateOf(false) }
-    var editingName by rememberSaveable { mutableStateOf(false) }
     val name = state.displayName.ifBlank { state.email.substringBefore('@') }.ifBlank { "Pemilik kebun" }
+    var draft by rememberSaveable(name) { mutableStateOf(name) }
+    val focus = androidx.compose.ui.platform.LocalFocusManager.current
     val upload = { uri: Uri -> scope.launch {
         try { model.setAvatar(withContext(Dispatchers.IO) { avatarBytes(context, uri) }, "image/webp") }
         catch (error: Exception) { model.reportDocumentError(error.message ?: "Foto tidak bisa disiapkan.") }
@@ -129,16 +130,19 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
     }
     TitledScreen("Profil", back = "Akun", onBack = model::back) {
         notices(state)
-        item(key = "photo") {
-            Column(Modifier.fillMaxWidth().padding(vertical = 12.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                AvatarImage(state.avatar, name, 104.dp, Modifier.clip(CircleShape).clickable(role = Role.Button, onClickLabel = "Ubah foto profil") { photoActions = true })
-                PlainButton(if (state.avatar == null) "Tambah foto" else "Ubah foto", { photoActions = true }, Modifier.padding(top = 6.dp), enabled = !state.busy)
-            }
-        }
+        // The label is written on while the name is typed: what is seen here is what Akun will show.
+        item(key = "label") { NameLabel(draft.trim().ifEmpty { "Nama Anda" }, state.email, "", null, rememberNow()) }
         item(key = "name") {
             Group(footer = "Nama tampil di aplikasi dan website. Email tidak berubah.") {
-                Cell("Nama", value = name, onClick = { editingName = true }, enabled = !state.busy)
-                Cell("Email", value = state.email, chevron = false)
+                FieldRow("Nama", draft, { draft = it.take(40) }, "Nama panggilan Anda", ime = ImeAction.Done, enabled = !state.busy)
+                Cell(if (state.avatar == null) "Tambah foto" else "Ubah foto", enabled = !state.busy, onClick = { photoActions = true }, leading = { AvatarImage(state.avatar, name, 44.dp, Modifier.clip(CircleShape)) })
+            }
+        }
+        item(key = "save") {
+            val changed = draft.trim().isNotEmpty() && draft.trim() != name
+            androidx.compose.animation.AnimatedVisibility(changed || state.busy && draft.trim() != name) {
+                PrimaryButton(if (state.busy) "Menyimpan…" else "Simpan nama", { focus.clearFocus(); model.updateName(draft) },
+                    Modifier.padding(16.dp).fillMaxWidth(), enabled = !state.busy && changed, busy = state.busy)
             }
         }
     }
@@ -156,14 +160,6 @@ internal fun dateOf(at: Instant): String = longDate.format(at.atZone(ZoneId.syst
         }
         Footnote("Foto dipotong persegi di tengah dan hanya terlihat oleh Anda di aplikasi dan website.")
         Spacer(Modifier.height(16.dp))
-    }
-    if (editingName) {
-        var draft by rememberSaveable(state.displayName) { mutableStateOf(state.displayName) }
-        AgroSheet("Nama profil", { editingName = false }) {
-            Group { FieldRow("Nama", draft, { draft = it.take(40) }, "Nama panggilan Anda", ime = ImeAction.Done, enabled = !state.busy) }
-            PrimaryButton(if (state.busy) "Menyimpan…" else "Simpan nama", { model.updateName(draft); editingName = false },
-                Modifier.padding(16.dp).fillMaxWidth(), enabled = !state.busy && draft.trim().isNotEmpty(), busy = state.busy)
-        }
     }
 }
 
