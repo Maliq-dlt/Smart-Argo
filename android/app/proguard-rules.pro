@@ -13,3 +13,7 @@
 -keepclassmembers class id.smartagro.app.TurnstileBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
+
+# ML Kit (QR scanner) creates its registrars by reflection. Without their no-argument constructors the release app logged
+# NoSuchMethodException at start and the scanner had nothing to run on (seen in v0.2.14, 2026-12-24).
+-keep class * implements com.google.firebase.components.ComponentRegistrar { <init>(); }

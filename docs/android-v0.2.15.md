@@ -15,6 +15,7 @@ Tampilan baru dari awal sampai akhir. Pot jadi pusat layar, tanahnya terlihat le
 ### Perbaikan
 
 - Tombol, sakelar, dan bilah bawah memakai kaca bening yang membiaskan isi di belakangnya. Isi halaman tetap padat supaya mudah dibaca.
+- Komponen pemindai kode QR yang hilang di versi rilis sebelumnya sudah kembali.
 - Tombol siram kini satu, dengan gelombang cahaya saat siraman tercatat.
 - Gambar hujan, tanah, dan kaca lebih ringan saat layar diam, dengan kualitas yang sama.
 - Terang dan Gelap berganti lewat matahari yang terbenam lalu terbit sebagai bulan.
