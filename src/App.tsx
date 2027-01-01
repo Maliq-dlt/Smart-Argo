@@ -1,3 +1,5 @@
+import { parseOverview, type UnitOverview } from './lib/deviceTelemetryClient'
+import { gardenJournal } from './components/tane/week'
 import { exampleYear } from './lib/yearCare'
 import { lazy, Suspense, startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { MotionConfig } from 'framer-motion'
@@ -17,6 +19,8 @@ import { browserStorage, keepDeviceCopy, readGarden, saveGarden } from './lib/ga
 import './components/dashboard/dashboard.css'
 import './components/garden/garden.css'
 import './components/tane/tane.css'
+import './components/tane/studio.css'
+import './components/tane/book.css'
 import DeleteAccount, { AFTER_SIGN_IN, DeletionPending } from './components/DeleteAccount'
 import AccountProvider from './components/AccountProvider'
 import { useAccount } from './components/accountContext'
@@ -356,6 +360,16 @@ function TaneWorkspace() {
 
   const historyLoads = useRef(new Map<string, { at: number; tick: number }>())
   const [deviceReadings, setDeviceReadings] = useState<Record<string, TaneReading[]>>({})
+  const [devices,setDevices]=useState<UnitOverview[]>([])
+  const [deviceError,setDeviceError]=useState(false)
+  useEffect(()=>{
+    if(!server || (page!=='profile' && page!=='plant'))return
+    let live=true
+    server.rpc('my_unit_overview').then(parseOverview).then(rows=>{
+      if(live){setDevices(rows);setDeviceError(false)}
+    }).catch(()=>{if(live)setDeviceError(true)})
+    return ()=>{live=false}
+  },[server,page,liveRefreshTick])
   const [journal, setJournal] = useState<TaneCareEntry[]>([])
   const [journalTick, setJournalTick] = useState(0)
   const [compareUnit, setCompareUnit] = useState<string | null>(null)
@@ -364,13 +378,17 @@ function TaneWorkspace() {
   const [confirmedWater, setConfirmedWater] = useState<Record<string, number>>({})
   const careEntries = realCare ? journal : practiceCare
   const shownJournal = useMemo(() => {
-    if (realCare) return journal
+    const units = basePots.map(p => p.unitId ?? p.id)
+    if (realCare) return gardenJournal(journal, units)
     const now = Date.now()
     const today = new Date(now).toDateString()
-    if (practiceCare.some(e => new Date(e.observedAt).toDateString() !== today)) return practiceCare
-    return [...basePots.filter(p => p.demo && p.id.startsWith('case-')).flatMap(p => exampleYear(p.id, now)), ...practiceCare]
+    const examples = practiceCare.some(e => new Date(e.observedAt).toDateString() !== today)
+      ? [] : basePots.filter(p => p.demo && p.id.startsWith('case-')).flatMap(p => exampleYear(p.id, now))
+    return gardenJournal(practiceCare, units, examples)
   }, [realCare, journal, practiceCare, basePots])
   const measuredPots = useMemo(() => basePots.map(pot => {
+    const device=devices.find(d=>d.unit_id===pot.unitId)
+    if(device?.battery)pot={...pot,batteryVolts:device.battery.voltage}
     const rows = !pot.demo && pot.unitId ? deviceReadings[pot.unitId] : null
     if (!rows) return pot
     const valid = rows.filter(r => r.synced && r.quality === 'ok').reverse()
@@ -378,7 +396,7 @@ function TaneWorkspace() {
     return { ...pot, temperature: valid.find(r => r.sensor === 'temperature')?.value ?? null,
       ph: valid.find(r => r.sensor === 'ph')?.value ?? null,
       measuredAt: latest && latest.value === pot.moisture ? latest.at : null }
-  }), [basePots, deviceReadings])
+  }), [basePots, deviceReadings, devices])
 
   const focus = pickFocusPot(measuredPots)
   const selected = measuredPots.find(p => p.id === selectedPotId) ?? focus ?? measuredPots[0] ?? null
@@ -391,14 +409,41 @@ function TaneWorkspace() {
   const activePot = activePots.find(p => p.id === selected?.id) ?? null
 
   const unit = realCare ? activePot?.unitId : null
+  const otherUnits = page==='activity' && realCare
+    ? JSON.stringify([...new Set(basePots.flatMap(p=>p.unitId && p.unitId!==unit?[p.unitId]:[]))]) : '[]'
+  const [journalCoverage,setJournalCoverage]=useState<string[]>([])
+  useEffect(()=>{
+    if(!server || otherUnits==='[]')return
+    let live=true
+    const ids:string[]=JSON.parse(otherUnits)
+    // Limit parallel journal requests on larger gardens.
+    async function collect(){
+      while(live && ids.length){
+        const id=ids.shift()!
+        try{
+          const entries=await readJournal(server!,id)
+          if(!live)return
+          setJournal(prev=>[...prev.filter(e=>e.unitId!==id),...entries])
+          setJournalCoverage(prev=>prev.includes(id)?prev:[...prev,id])
+        }catch{if(live)setJournalCoverage(prev=>prev.filter(v=>v!==id))}
+      }
+    }
+    void Promise.all([collect(),collect()])
+    return ()=>{live=false}
+  },[server,otherUnits,liveRefreshTick])
   const focusUnit = realCare ? pickFocusPot(basePots)?.unitId : null
   useEffect(() => {
     if (!server || !unit) return
     let live = true
     readJournal(server, unit).then(entries => {
       if (!live) return
+      setJournalCoverage(prev=>prev.includes(unit)?prev:[...prev,unit])
       setJournal(prev => [...prev.filter(e => e.unitId !== unit), ...entries])
-    }).catch(() => { if (live) setNotice('Jurnal belum dapat dimuat. Coba segarkan Hari ini.') })
+    }).catch(() => {
+      if (!live) return
+      setJournalCoverage(prev => prev.filter(id => id !== unit))
+      setNotice('Jurnal belum dapat dimuat. Coba segarkan Hari ini.')
+    })
     return () => { live = false }
   }, [server, unit, liveRefreshTick, journalTick])
 
@@ -787,8 +832,10 @@ function TaneWorkspace() {
                   historyOf={historyOf}
                   careEntries={careEntries}
                   onLogCare={handleLogCare}
-                  recapEntries={shownJournal}
-                  recapIsExample={shownJournal !== journal && shownJournal !== practiceCare}
+                  waitingIds={waitingIds}
+                  partialRecap={realCare && basePots.some(p=>p.unitId && !journalCoverage.includes(p.unitId))}
+                  recapEntries={shownJournal.entries}
+                  recapIsExample={shownJournal.isExample}
                   onCompareUnit={setCompareUnit}
                   onAskRitsu={() => setAskSheet({ open: true, speaker: 'ritsu', question: null })}
                 />
@@ -806,7 +853,7 @@ function TaneWorkspace() {
               {/* 5. Akun (#profil) */}
               {page === 'profile' && (
                 <AccountSettingsScreen
-                  onOpenWallet={() => { location.hash = '#dompet' }}
+                  pots={activePots} devices={devices} deviceError={deviceError}
                   onOpenIntro={() => { location.hash = '#perkenalan' }}
                   onExitPractice={!account.signedIn ? () => {
                     try { localStorage.removeItem(GUEST_KEY) } catch { /* ignore */ }

@@ -1,4 +1,4 @@
-import { checkBeforeWatering, statusWords, type TanePot, type TaneCareEntry } from '../../lib/taneDomain.ts'
+import { checkBeforeWatering, statusWords, type TanePot, type TaneSensor, type TaneCareEntry } from '../../lib/taneDomain.ts'
 
 export function potStatus(pot: TanePot, waiting: boolean) {
   if (waiting) return { label: 'Siram dicatat', tone: 'recorded' } as const
@@ -32,4 +32,9 @@ export function awaitingWaterReading(
     if (p.measuredAt === null) return confirmed[unit] !== undefined
     return recorded >= p.measuredAt
   }).map(p => p.id))
+}
+
+export function readingLabel(sensor:TaneSensor, value:number) {
+  const n=value.toLocaleString('id-ID',{maximumFractionDigits:1, minimumFractionDigits:sensor==='moisture'?0:1})
+  return sensor==='moisture'? n+'%' : sensor==='ph'? 'pH '+n : n+' °C'
 }

@@ -1,3 +1,4 @@
+import { groupLedger, localEnergyWeek } from './week'
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ArrowsClockwise, Info, Sun } from '@phosphor-icons/react'
 import {
@@ -282,43 +283,31 @@ function OnChainPlanCard() {
 
 /** Riwayat: every Sinar in and out, grouped by day, newest first (Android wallet section 3). */
 function LedgerList({ ledger }: { ledger: LedgerEntry[] }) {
-  const days = useMemo(() => {
-    const map = new Map<string, LedgerEntry[]>()
-    for (const e of ledger) {
-      const key = new Date(e.at).toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long' })
-      map.set(key, [...(map.get(key) ?? []), e])
-    }
-    return [...map]
-  }, [ledger])
-  return (
-    <section className="tane-card tane-ledger tane-arrive tane-arrive-2" aria-label={`Riwayat ${SINAR.NAME}`}>
-      <h2 className="tane-headline" style={{ margin: 0 }}>Riwayat {SINAR.NAME}</h2>
-      {!days.length && <p className="tane-footnote" style={{ margin: 0 }}>Belum ada {SINAR.NAME} yang masuk atau keluar.</p>}
-      {days.map(([day, entries]) => (
-        <div key={day}>
-          <h3>{day}</h3>
-          <ul>
-            {entries.map(e => (
-              <li key={e.id}>
-                <span>{e.note || (e.points > 0 ? 'Masuk' : 'Keluar')}</span>
-                <b data-in={e.points > 0}>{e.points > 0 ? '+' : '−'}{grouped(Math.abs(e.points))} {SINAR.NAME}</b>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ))}
-    </section>
-  )
+  const rows=useMemo(()=>groupLedger(ledger),[ledger])
+  const date=(at:number)=>new Date(at).toLocaleDateString('id-ID',{day:'numeric',month:'short',year:'numeric'})
+  return <section className="tane-card ledger-book" aria-label="Riwayat Sinar">
+    <h2 className="tane-title3">Riwayat Sinar</h2>
+    {!rows.length && <p>Belum ada Sinar yang masuk atau keluar.</p>}
+    {rows.map(({at,items,weekly})=>{
+      const e=items[0]
+      if(!weekly)return <div className="ledger-line" key={e.id} data-spent={e.points<0}>
+        <span>{e.note || (e.points<0?'Sinar keluar':'Sinar masuk')}<small>{date(at)}</small></span>
+        <b>{e.points<0?'−':'+'}{grouped(Math.abs(e.points))} Sinar</b>
+      </div>
+      const end=new Date(at)
+      end.setDate(end.getDate()+6)
+      return <details key={at}>
+        <summary><Sun weight="duotone" size={23}/><span>Energi panel<small>{date(at)} – {date(+end)} · {items.length} catatan</small></span>
+          <b>+{grouped(items.reduce((n,r)=>n+r.points,0))} Sinar</b></summary>
+        <ul className="book-enter">{items.map(r=><li key={r.id} className="book-line"><span>{date(r.at)} · {r.note}</span> <b>+{grouped(r.points)}</b></li>)}</ul>
+      </details>
+    })}
+  </section>
 }
 
 function summaryFromWorkspaces(reward: RewardWorkspace | null, energy: EnergyWorkspace | null): EnergySummary | null {
   if (!reward && !energy) return null
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const days = Array.from({ length: 7 }, (_, i) => {
-    const date = new Date(today.getTime() - (6 - i) * 86_400_000)
-    const key = date.toISOString().slice(0, 10)
-    const rows = (energy?.windows ?? []).filter(w => w.start_at.slice(0, 10) === key)
+  const days = localEnergyWeek(energy?.windows ?? [], new Date()).map(({ date, rows }) => {
     return {
       date,
       windows: rows.length,
@@ -396,7 +385,7 @@ export default function SinarWalletScreen({
   const heroSummary = demo ? sample.summary : liveSummary
 
   return (
-    <div className="tane-screen">
+    <div className="tane-screen book">
       <header className="tane-header">
         <div className="tane-header-left">
           <button type="button" className="tane-btn tane-btn-plain tane-phone-only" onClick={onBack} style={{ paddingLeft: 0 }}>
@@ -415,7 +404,7 @@ export default function SinarWalletScreen({
 
       <div className="tane-wallet-wide">
         <WalletHero balance={heroBalance} summary={heroSummary} sample={demo} ledger={ledger} section={section} onSection={setSection} withAppeal={!demo} />
-        <div style={{ display: 'grid', gap: '1rem', minWidth: 0 }}>
+        <div className="book-stack book-enter" key={section}>
           {section === 3 && <LedgerList ledger={ledger} />}
           {section === 1 && heroSummary && (
             <div className="tane-wallet-grid">

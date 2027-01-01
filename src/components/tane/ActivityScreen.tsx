@@ -1,3 +1,6 @@
+import { potStatus, sensorSummary } from './potStatus'
+import SensorTimeline from './SensorTimeline'
+import { wateringWeek } from './week'
 import WaterVolumeRuler, { MAX_WATER_ML } from './WaterVolumeRuler'
 import { careRecap } from '../../lib/taneDomain'
 import { useEffect, useMemo, useState } from 'react'
@@ -65,6 +68,8 @@ export interface ActivityScreenProps {
   selectedPot: TanePot | null
   onSelectPot: (pot: TanePot) => void
   historyOf: (pot: TanePot) => TaneReading[]
+  waitingIds:ReadonlySet<string>
+  partialRecap:boolean
   recapEntries: TaneCareEntry[]
   recapIsExample: boolean
   careEntries: TaneCareEntry[]
@@ -73,15 +78,13 @@ export interface ActivityScreenProps {
   onAskRitsu: () => void
 }
 
-/**
- * 1:1 port of android/app/src/main/java/id/smartagro/app/ActivityScreen.kt
- * with desktop 2-col (Heatmap + Landscape3D) and 3-col (SensorTraceCards) Bento composition.
- */
 export default function ActivityScreen({
   pots,
   selectedPot,
   onSelectPot,
   historyOf,
+  waitingIds,
+  partialRecap,
   recapEntries,
   recapIsExample,
   careEntries,
@@ -89,6 +92,8 @@ export default function ActivityScreen({
   onCompareUnit,
   onAskRitsu,
 }: ActivityScreenProps) {
+  const [page,setPage]=useState(0)
+  const [sample,setSample]=useState<{pot:string; time:number|null}|null>(null)
   const dark = useIsDarkTheme()
   const pot = selectedPot ?? pots[0] ?? null
   const [range, setRange] = useState<HistoryRange>('week')
@@ -138,17 +143,20 @@ export default function ActivityScreen({
     () => (pot ? careEntries.filter(e => e.unitId === (pot.unitId ?? pot.id)) : []),
     [careEntries, pot],
   )
+  const week=wateringWeek(potCare,Date.now())
+  const total=week.reduce((n,d)=>n+d.ml,0)
+  const volume=(n:number)=>n>=1000?(n/1000).toLocaleString('id-ID')+' L':n.toLocaleString('id-ID')+' mL'
   const recap = careRecap(recapEntries)
   const groupedCare = useMemo(() => {
     const map = new Map<string, TaneCareEntry[]>()
     for (const e of potCare) {
-      const label = dayHeader(e.observedAt, endMs)
+      const label = dayHeader(e.observedAt, Date.now())
       const list = map.get(label)
       if (list) list.push(e)
       else map.set(label, [e])
     }
     return [...map.entries()]
-  }, [potCare, endMs])
+  }, [potCare])
 
   const sensorDotColor = (s: TaneSensor) =>
     s === 'moisture' ? (dark ? '#8fb3c0' : '#2e6e84')
@@ -173,7 +181,7 @@ export default function ActivityScreen({
   }
 
   const comparePot = pots.find(p => p.id !== pot?.id && p.id === comparePotId) ?? pots.find(p => p.id !== pot?.id) ?? null
-  const comparison = compareOpen && !comparePot?.demo ? comparePot?.unitId : null
+  const comparison = (page===1 || compareOpen) && !comparePot?.demo ? comparePot?.unitId : null
   useEffect(() => {
     if (!comparison) return
     onCompareUnit(comparison)
@@ -204,6 +212,7 @@ export default function ActivityScreen({
     setSaving(false)
     setCareError(error)
     if (error) return
+    setSample(null)
     setCareOpen(false)
     setCareNote('')
   }
@@ -219,27 +228,27 @@ export default function ActivityScreen({
   }
 
   return (
-    <div className="tane-screen" aria-label="Aktivitas">
+    <div className="tane-screen book activity-book" aria-label="Aktivitas">
       <header className="tane-header tane-arrive">
         <div className="tane-header-text">
           <h1 className="tane-large-title" style={{ margin: 0 }}>Aktivitas</h1>
           <p className="tane-subhead" style={{ margin: 0 }}>
-            {pot ? `${pot.name} · ${range === 'day' ? '24 jam terakhir' : '7 hari terakhir'}` : 'Pilih pot untuk melihat riwayat'}
+            {pot ? `${pot.name} · ${page===0?'Jurnal perawatan':range === 'day' ? '24 jam terakhir' : '7 hari terakhir'}` : 'Pilih pot untuk melihat riwayat'}
           </p>
         </div>
 
         <div className="tane-header-right">
           {pots.length > 1 && pot && (
             // The pot capsule (Android's pot chip): a status dot and the name; the menu grows out of it.
-            <Select value={pot.id} onValueChange={id => { const found = pots.find(p => p.id === id); if (found) onSelectPot(found) }}>
-              <SelectTrigger aria-label="Pilih pot" className="tane-pot-picker" data-attention={pot.attention}>
+            <Select value={pot.id} onValueChange={id => { const found = pots.find(p => p.id === id); if (found) { setSample(null); onSelectPot(found) } }}>
+              <SelectTrigger aria-label="Pilih pot" className="tane-pot-picker" data-attention={potStatus(pot,waitingIds.has(pot.id)).tone}>
                 <i aria-hidden="true" /><SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectGroup>
                   {pots.map(p => (
                     <SelectItem key={p.id} value={p.id} data-attention={p.attention}>
-                      {p.name}{p.moisture !== null ? ` · ${Math.round(p.moisture)}%` : ''}
+                      {p.name} · {sensorSummary(p,waitingIds.has(p.id))}
                     </SelectItem>
                   ))}
                 </SelectGroup>
@@ -265,16 +274,146 @@ export default function ActivityScreen({
         </section>
       ) : (
         <>
-          {/* Period Segmented */}
-          <div className="tane-period">
-            <TaneSegmented
-              label="Rentang waktu aktivitas"
-              options={['24 jam', '7 hari']}
-              index={range === 'day' ? 0 : 1}
-              onChange={i => setRange(i === 0 ? 'day' : 'week')}
-            />
+          <div className="book-line section-switch">
+            <TaneSegmented label="Isi aktivitas" options={['Catatan','Grafik']} index={page} onChange={setPage}/>
+            {page===1 && <TaneSegmented label="Rentang waktu aktivitas" options={['24 jam','7 hari']} index={range==='day'?0:1}
+              onChange={i=>{setRange(i?'week':'day');setSample(null)}}/>}
           </div>
+          {page===0 ? <div key="notes" className="book-columns book-enter">
+            <div className="book-stack">
+              <section className="tane-card week-water">
+                <div className="book-line"><h2 className="tane-headline">Air minggu ini</h2><span>{pot.name}</span></div>
+                <strong>{total===0 && week.some(d=>d.unknown)?'—':volume(total)}</strong>
+                <span> · {week.reduce((n,d)=>n+d.count,0)} kali siram</span>
+                {week.some(d=>d.unknown)&&<p>Sebagian catatan tanpa volume.</p>}
+                <div className="day-stems">{week.map(d=><div key={d.date.getDay()}>
+                  <small>{d.count?d.unknown && !d.ml?'Dicatat':volume(d.ml):'–'}</small>
+                  <i style={{height:Math.max(3,74*d.ml/Math.max(1,...week.map(v=>v.ml)))}} data-water={!!d.count}/>
+                  <b>{d.date.toLocaleDateString('id-ID',{weekday:'short'})}</b>
+                  <small>{d.date.getDate()}</small>
+                </div>)}</div>
+              </section>
+          {/* Care Journal grouped by day */}
+          <section className="tane-arrive tane-arrive-4" aria-label="Jurnal perawatan">
+            <div className="tane-section-head">
+              <h2 className="tane-title3" style={{ margin: 0 }}>Riwayat · {pot.name}</h2>
+              <button type="button" className="tane-btn tane-btn-plain" onClick={() => setCareOpen(true)} style={{ minHeight: '2rem', fontSize: '0.875rem' }}>
+                + Tambah catatan
+              </button>
+            </div>
 
+            {groupedCare.length === 0 ? (
+              <div className="tane-card" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <Ritsu width={52} face="neutral" interactive onTap={onAskRitsu} />
+                <div>
+                  <div className="tane-headline">Belum ada catatan untuk {pot.name}</div>
+                  <p className="tane-footnote" style={{ margin: '0.2rem 0 0' }}>
+                    Catat siram, pupuk, atau pemeriksaan daun supaya riwayat {pot.name} lengkap.
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: '0.85rem' }}>
+                {groupedCare.map(([dayLabel, entries]) => (
+                  <div key={dayLabel}>
+                    <div className="tane-footnote" style={{ padding: '0 0.4rem 0.35rem', fontWeight: 600 }}>{dayLabel}</div>
+                    <div className="tane-group">
+                      {entries.map(entry => (
+                        <div key={entry.id} className="tane-cell">
+                          <CareGlyph kind={entry.kind} />
+                          <span className="tane-cell-body">
+                            <span className="tane-cell-title">
+                              {CARE_KIND_LABEL[entry.kind]}{entry.amountMl ? ` · ${entry.amountMl} mL` : ''}
+                            </span>
+                            {entry.notes && <span className="tane-cell-sub">{entry.notes}</span>}
+                          </span>
+                          <span className="tane-cell-value">{formatHHMM(entry.observedAt)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
+
+
+            </div>
+            <aside className="book-stack">
+          {recap && <section className="tane-card" aria-label="Rekap perawatan">
+            <h2 className="tane-headline">{partialRecap?'Sebagian kebun':'Seluruh kebun'} · {recap.month}</h2>
+            {!recapIsExample && <p className="tane-footnote">Hingga 100 catatan terakhir per alat.</p>}{recapIsExample && <p className="tane-footnote">Contoh latihan gabungan dari seluruh pot.</p>}
+            <dl className="tane-recap-facts">{[
+              ['Hari merawat', recap.days], ['Penyiraman', recap.watering], ['Rentetan terpanjang', `${recap.record} hari`],
+              ['Paling sering dirawat', pots.find(p => (p.unitId ?? p.id) === recap.top)?.name ?? 'Pot dari jurnal'],
+            ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+          </section>}
+          {/* 31c: a year of watering, flat or raised (web; Android gets the flat one in 31g). */}
+          <div className="tane-arrive tane-arrive-2"><YearCare entries={potCare} examplePotId={pot?.demo ? pot.id : undefined} /></div>
+
+
+            </aside>
+          </div> : <div className="book-stack book-enter" key="graph">
+            <div className="book-columns">
+              <section className="tane-card book-stack">
+                <div className="book-line"><h2 className="tane-title3">{pot.name}</h2>
+                  <TaneSegmented label="Pilih sensor" options={['Lembap','Suhu','pH']} index={selectedSensorIdx}
+                    onChange={i=>{setSelectedSensorIdx(i);setSample(null)}}/>
+                </div>
+                <SensorTimeline key={activeSensor} pot={pot} readings={readings} win={win} sensor={activeSensor} care={potCare}
+                  selected={sample?.pot===pot.id?sample.time:null} onSelect={time=>setSample({pot:pot.id,time})} expand={()=>setChartSensor(activeSensor)}/>
+              </section>
+              <aside className="book-stack">
+                {comparePot && <section className="tane-card book-stack compare-reader">
+                  <h2 className="tane-title3">Perbandingan pot</h2>
+            <label className="miro-field">
+              <span>Pot pembanding</span>
+              <select
+                value={comparePot?.id ?? ''}
+                onChange={e => setComparePotId(e.target.value)}
+                style={{ minHeight: '2.5rem', borderRadius: '0.75rem', padding: '0 0.75rem', border: '1px solid var(--t-separator)', background: 'var(--t-cell)', color: 'var(--t-ink)' }}
+              >
+                {pots.filter(p => p.id !== pot?.id).map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </label>
+
+                  <small>Rata-rata 7 hari</small>
+                  <div className="compare-pair"><b>Sensor</b><b>{pot.name}</b><b>{comparePot.name}</b></div>
+                  {compareStats?.map(row=><div key={row.sensor} className="compare-pair" data-active={row.sensor===activeSensor}>
+                    <span>{SENSOR_LABEL[row.sensor]}</span>
+                    {[row.a,row.b].map((v,i)=><strong key={i}>{v===null?'—':valueWithUnit(row.sensor,v)}</strong>)}
+                  </div>)}
+                </section>}
+          {/* Data tools: Compare 7d + Export CSV */}
+          <section className="tane-arrive tane-arrive-5" aria-label="Data dan ekspor">
+            <div className="tane-section-head">
+              <h2 className="tane-title3" style={{ margin: 0 }}>Data</h2>
+            </div>
+            <div className="tane-group">
+              {pots.length > 1 && (
+                <button type="button" className="tane-cell" onClick={() => setCompareOpen(true)}>
+                  <span className="tane-glyph" style={{ background: 'var(--t-tint)' }}><GitDiff size={16} weight="bold" aria-hidden="true" /></span>
+                  <span className="tane-cell-body">
+                    <span className="tane-cell-title">Bandingkan 7 hari</span>
+                    <span className="tane-cell-sub">Rata-rata sensor berdampingan dengan pot lain</span>
+                  </span>
+                  <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
+                </button>
+              )}
+              <button type="button" className="tane-cell" onClick={exportCsv}>
+                <span className="tane-glyph" style={{ background: 'var(--t-water)' }}><DownloadSimple size={16} weight="bold" aria-hidden="true" /></span>
+                <span className="tane-cell-body">
+                  <span className="tane-cell-title">Simpan CSV 7 hari</span>
+                  <span className="tane-cell-sub">Unduh tabel kelembapan, suhu, dan pH untuk {pot.name}</span>
+                </span>
+                <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
+              </button>
+            </div>
+          </section>
+
+              </aside>
+            </div>
+            <details className="tane-card book-more"><summary>Rincian zona sensor {range==='week'?'dan ritme harian':''}</summary>
           {/* Summary Card: ZoneRings + clickable legend + interactive Ritsu */}
           <section className="tane-card tane-arrive tane-arrive-1" aria-label="Ringkasan zona sensor">
             <div className="tane-summary-flex">
@@ -325,6 +464,7 @@ export default function ActivityScreen({
             )}
           </section>
 
+
           {/* 7-Day Visual Bento Row: RhythmHeatmap + Landscape3D */}
           {range === 'week' && (
             <div className="tane-charts-grid-2 tane-arrive tane-arrive-2">
@@ -346,110 +486,9 @@ export default function ActivityScreen({
             </div>
           )}
 
-          {recap && <section className="tane-card" aria-label="Rekap perawatan">
-            <h2 className="tane-headline">Rekap {recap.month}</h2>
-            {recapIsExample && <p className="tane-footnote">Contoh catatan, bukan milik Anda.</p>}
-            <dl className="tane-recap-facts">{[
-              ['Hari merawat', recap.days], ['Penyiraman', recap.watering], ['Rentetan terpanjang', `${recap.record} hari`],
-              ['Paling sering dirawat', pots.find(p => (p.unitId ?? p.id) === recap.top)?.name ?? 'Pot dari jurnal'],
-            ].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-          </section>}
-          {/* 31c: a year of watering, flat or raised (web; Android gets the flat one in 31g). */}
-          <div className="tane-arrive tane-arrive-2"><YearCare entries={potCare} examplePotId={pot?.demo ? pot.id : undefined} /></div>
 
-          {/* 3-Col Sensor Trace Bento Grid */}
-          <section className="tane-arrive tane-arrive-3" aria-label="Grafik semua sensor">
-            <div className="tane-section-head">
-              <h2 className="tane-title3" style={{ margin: 0 }}>Grafik sensor</h2>
-              <span className="tane-footnote">Arahkan kursor untuk membaca titik</span>
-            </div>
-            <div className="tane-charts-grid-3">
-              {SENSORS.map(sensor => (
-                <SensorTraceCard
-                  key={sensor}
-                  sensor={sensor}
-                  segments={plottedReadings(readings, sensor, win)}
-                  window={win}
-                  latestValue={sensor === 'moisture' ? pot.moisture : sensor === 'temperature' ? pot.temperature : pot.ph}
-                  reference={ref}
-                  week={range === 'week'}
-                  demo={pot.demo}
-                  onOpen={() => setChartSensor(sensor)}
-                />
-              ))}
-            </div>
-          </section>
-
-          {/* Care Journal grouped by day */}
-          <section className="tane-arrive tane-arrive-4" aria-label="Jurnal perawatan">
-            <div className="tane-section-head">
-              <h2 className="tane-title3" style={{ margin: 0 }}>Jurnal</h2>
-              <button type="button" className="tane-btn tane-btn-plain" onClick={() => setCareOpen(true)} style={{ minHeight: '2rem', fontSize: '0.875rem' }}>
-                + Tambah catatan
-              </button>
-            </div>
-
-            {groupedCare.length === 0 ? (
-              <div className="tane-card" style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
-                <Ritsu width={52} face="neutral" interactive onTap={onAskRitsu} />
-                <div>
-                  <div className="tane-headline">Belum ada catatan</div>
-                  <p className="tane-footnote" style={{ margin: '0.2rem 0 0' }}>
-                    Catat siram, pupuk, atau pemeriksaan daun supaya riwayat {pot.name} lengkap.
-                  </p>
-                </div>
-              </div>
-            ) : (
-              <div style={{ display: 'grid', gap: '0.85rem' }}>
-                {groupedCare.map(([dayLabel, entries]) => (
-                  <div key={dayLabel}>
-                    <div className="tane-footnote" style={{ padding: '0 0.4rem 0.35rem', fontWeight: 600 }}>{dayLabel}</div>
-                    <div className="tane-group">
-                      {entries.map(entry => (
-                        <div key={entry.id} className="tane-cell">
-                          <CareGlyph kind={entry.kind} />
-                          <span className="tane-cell-body">
-                            <span className="tane-cell-title">
-                              {CARE_KIND_LABEL[entry.kind]}{entry.amountMl ? ` · ${entry.amountMl} mL` : ''}
-                            </span>
-                            {entry.notes && <span className="tane-cell-sub">{entry.notes}</span>}
-                          </span>
-                          <span className="tane-cell-value">{formatHHMM(entry.observedAt)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
-
-          {/* Data tools: Compare 7d + Export CSV */}
-          <section className="tane-arrive tane-arrive-5" aria-label="Data dan ekspor">
-            <div className="tane-section-head">
-              <h2 className="tane-title3" style={{ margin: 0 }}>Data</h2>
-            </div>
-            <div className="tane-group">
-              {pots.length > 1 && (
-                <button type="button" className="tane-cell" onClick={() => setCompareOpen(true)}>
-                  <span className="tane-glyph" style={{ background: 'var(--t-tint)' }}><GitDiff size={16} weight="bold" aria-hidden="true" /></span>
-                  <span className="tane-cell-body">
-                    <span className="tane-cell-title">Bandingkan 7 hari</span>
-                    <span className="tane-cell-sub">Rata-rata sensor berdampingan dengan pot lain</span>
-                  </span>
-                  <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-                </button>
-              )}
-              <button type="button" className="tane-cell" onClick={exportCsv}>
-                <span className="tane-glyph" style={{ background: 'var(--t-water)' }}><DownloadSimple size={16} weight="bold" aria-hidden="true" /></span>
-                <span className="tane-cell-body">
-                  <span className="tane-cell-title">Simpan CSV 7 hari</span>
-                  <span className="tane-cell-sub">Unduh tabel kelembapan, suhu, dan pH untuk {pot.name}</span>
-                </span>
-                <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-              </button>
-            </div>
-          </section>
+            </details>
+          </div>}
         </>
       )}
 

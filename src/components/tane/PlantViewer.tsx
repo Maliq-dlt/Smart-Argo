@@ -5,9 +5,10 @@ import PlantRenderStage from './PlantRenderStage'
 
 type Model = ReturnType<typeof import('./plantModel').mountPlant>
 
-export default function PlantViewer({pot, position, waiting, dryness, lightTint, onCycle}: {
+export default function PlantViewer({pot, position, waiting, historical, dryness, lightTint, onCycle}: {
   onCycle?: (step:number)=>void
   pot:TanePot
+  historical?:string
   position:number
   waiting:boolean
   dryness:number
@@ -143,7 +144,7 @@ export default function PlantViewer({pot, position, waiting, dryness, lightTint,
     </>}
     <div className="model-reading">
       <span><Drop weight="fill"/>Kelembapan</span>
-      <strong className="moisture-value">{pot.moisture===null?'—':Math.round(pot.moisture)+'%'}</strong>
+      <strong className="moisture-value">{historical ?? (pot.moisture===null?'—':Math.round(pot.moisture)+'%')}</strong>{historical && <small>Riwayat</small>}
     </div>
     <div className="model-label">{ready?'Simulasi 3D':'Ilustrasi'}</div>
     {ready && <output className="model-angle" aria-live="off" aria-label="Sudut putar">{(Math.round(view.angle*180/Math.PI)%360+360)%360}°</output>}

@@ -1,7 +1,6 @@
 import { potStatus, sensorSummary } from './potStatus'
 import GrowthStudy from './GrowthStudy'
 import { speciesByCode } from '../../lib/species'
-import './studio.css'
 import PlantViewer from './PlantViewer'
 import { SoilReadout, MoisturePlot } from './SoilReadout'
 import { useEffect, useMemo, useRef, useState } from 'react'

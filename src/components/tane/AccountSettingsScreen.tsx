@@ -8,7 +8,9 @@ import {
   Play,
   ShieldCheck,
   SignOut,
-  Sun,
+  Monitor,
+  Cpu,
+  UserCircle,
   Trash,
   Wrench,
   X,
@@ -19,7 +21,8 @@ import {
   subscribeAppearance,
   type AppearanceChoice,
 } from '../../lib/appearance'
-import { SINAR } from '../../lib/taneDomain'
+import type { TanePot } from '../../lib/taneDomain'
+import type { UnitOverview } from '../../lib/deviceTelemetryClient'
 import { initialsOf } from '../../lib/avatar'
 import { useAccount } from '../accountContext'
 import AvatarEditor from '../AvatarEditor'
@@ -40,49 +43,46 @@ const APPEARANCE_OPTIONS: { id: AppearanceChoice; label: string }[] = [
   { id: 'dark', label: 'Gelap' },
 ]
 
-/** Mini phone preview matching Android Appearance.kt (3 cards: Otomatis split, Terang, Gelap). */
-function ThemePreview({ choice, active }: { choice: AppearanceChoice; active: boolean }) {
-  return (
-    <svg
-      width="68"
-      height="92"
-      viewBox="0 0 68 92"
-      aria-hidden="true"
-      style={{
-        borderRadius: 12,
-        border: active ? '2px solid var(--t-tint)' : '1px solid var(--t-separator)',
-        boxShadow: active ? '0 2px 10px var(--t-shadow)' : 'none',
-        transition: 'border-color 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-      }}
-    >
-      <defs>
-        <clipPath id={`clip-half-${choice}`}>
-          <rect x="34" y="0" width="34" height="92" />
-        </clipPath>
-      </defs>
-      {/* Base light or dark screen */}
-      <rect width="68" height="92" rx="10" fill={choice === 'dark' ? '#111210' : '#ecefe7'} />
-      <rect x="8" y="12" width="24" height="5" rx="2.5" fill={choice === 'dark' ? '#eceeec' : '#18211b'} opacity="0.8" />
-      <rect x="8" y="24" width="52" height="32" rx="7" fill={choice === 'dark' ? '#1a1b19' : '#fbfcf9'} stroke={choice === 'dark' ? '#383a36' : 'rgba(24,33,27,0.12)'} />
-      <rect x="14" y="32" width="22" height="8" rx="4" fill={choice === 'dark' ? '#b4c4a4' : '#2f5a3c'} />
-      <rect x="14" y="44" width="36" height="4" rx="2" fill={choice === 'dark' ? '#7a8177' : '#8a948c'} />
-      <rect x="8" y="62" width="24" height="22" rx="6" fill={choice === 'dark' ? '#1a1b19' : '#fbfcf9'} />
-      <rect x="36" y="62" width="24" height="22" rx="6" fill={choice === 'dark' ? '#1a1b19' : '#fbfcf9'} />
+function ThemePreview({ choice }: { choice: AppearanceChoice }) {
+  return <span className="mini-desk" aria-hidden="true" data-mode={choice}>
+    <span/><i/><img src="./plants/studio/CabaiBerbunga.webp" alt=""/><i/>
+  </span>
+}
 
-      {/* Right dark half for Otomatis */}
-      {choice === 'auto' && (
-        <g clipPath={`url(#clip-half-${choice})`}>
-          <rect width="68" height="92" rx="10" fill="#111210" />
-          <rect x="8" y="12" width="24" height="5" rx="2.5" fill="#eceeec" opacity="0.8" />
-          <rect x="8" y="24" width="52" height="32" rx="7" fill="#1a1b19" stroke="#383a36" />
-          <rect x="14" y="32" width="22" height="8" rx="4" fill="#b4c4a4" />
-          <rect x="14" y="44" width="36" height="4" rx="2" fill="#7a8177" />
-          <rect x="8" y="62" width="24" height="22" rx="6" fill="#1a1b19" />
-          <rect x="36" y="62" width="24" height="22" rx="6" fill="#1a1b19" />
+function Devices({pots,devices,deviceError}:Pick<AccountSettingsScreenProps,'pots'|'devices'|'deviceError'>){
+  const rows=devices.map(d=>({
+    id:d.unit_id, name:pots.find(p=>p.unitId===d.unit_id)?.name??d.location_label,
+    serial:d.serial_public, at:d.last_packet_at?Date.parse(d.last_packet_at):null,
+    power:d.energy.battery_soc_pct!=null?d.energy.battery_soc_pct.toLocaleString('id-ID')+'%':d.battery?d.battery.voltage.toLocaleString('id-ID')+' V':null
+  }))
+  for(const p of pots){
+    if(!p.unitId || rows.some(row=>row.id===p.unitId) || (p.demo && !p.id.startsWith('case-')))continue
+    rows.push({id:p.unitId,name:p.name,serial:p.demo?'Latihan':'',at:p.demo?p.measuredAt:null,power:p.batteryVolts!=null?p.batteryVolts.toLocaleString('id-ID')+' V':null})
+  }
+  return <section className="tane-card device-board">
+    <div className="device-intro">
+      <svg viewBox="0 0 142 188" width="125" aria-hidden="true">
+        <defs><linearGradient id="porcelain"><stop stopColor="#bbac8e"/><stop offset=".3" stopColor="#fff7da"/><stop offset="1" stopColor="#d5c1a3"/></linearGradient></defs>
+        <g transform="rotate(16 70 90)">
+          <path d="M52 95V170 M87 95V170" stroke="#927049" strokeWidth="6" strokeLinecap="round"/>
+          <path d="M51 95V170 M86 95V170" stroke="#f2debd" strokeWidth="2"/>
+          <rect x="34" y="12" width="72" height="101" rx="17" fill="#423123"/>
+          <rect x="34" y="12" width="72" height="86" rx="17" fill="url(#porcelain)"/>
+          <path d="M45 17H95" stroke="#423123" strokeWidth="6" strokeLinecap="round"/>
+          <circle cx="70" cy="50" r="3" fill="#2c6f8a"/><path d="M60 81L70 74L80 81L74 82V87H66V82Z" fill="#513426"/>
         </g>
-      )}
-    </svg>
-  )
+      </svg>
+      <h2>Alat Tane</h2><p>{pots.some(p=>p.demo)?'Data latihan. Tidak ada baterai fisik yang terhubung.':'Kabar terakhir dari unit sensor terhubung.'}</p>
+    </div>
+    <div className="device-list">
+      {deviceError&&<p role="alert">Data alat belum dapat diperbarui.</p>}
+      {!rows.length&&<p>Belum ada alat terhubung.</p>}
+      {rows.map(row=><div key={row.id}><span><b>{row.name}</b><small>{row.serial}</small></span>
+        <span><small>Baterai</small>{row.power??'Belum terbaca'}</span>
+        <span><small>Kabar terakhir</small>{row.at?new Date(row.at).toLocaleString('id-ID',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'Belum ada'}</span>
+      </div>)}
+    </div>
+  </section>
 }
 
 export function AppearancePicker() {
@@ -102,7 +102,7 @@ export function AppearancePicker() {
             className="tane-appearance-opt"
             onClick={() => { setChoice(opt.id); applyAppearance(opt.id) }}
           >
-            <ThemePreview choice={opt.id} active={active} />
+            <ThemePreview choice={opt.id} />
             <span style={{ fontSize: '0.88rem', fontWeight: active ? 600 : 500 }}>{opt.label}</span>
             <span className="tane-appearance-radio" aria-hidden="true">
               {active && <Check size={12} weight="bold" />}
@@ -115,17 +115,15 @@ export function AppearancePicker() {
 }
 
 export interface AccountSettingsScreenProps {
-  onOpenWallet: () => void
+  pots:TanePot[]
+  devices:UnitOverview[]
+  deviceError:boolean
   onOpenIntro: () => void
   onExitPractice?: () => void
 }
 
-/**
- * 1:1 port of android/app/src/main/java/id/smartagro/app/AccountScreens.kt + Appearance.kt
- * (iOS Settings inset-grouped list, 2-column layout on desktop, full Profile/Security/Operator modals).
- */
 export default function AccountSettingsScreen({
-  onOpenWallet,
+  pots, devices, deviceError,
   onOpenIntro,
   onExitPractice,
 }: AccountSettingsScreenProps) {
@@ -134,9 +132,12 @@ export default function AccountSettingsScreen({
   const signedIn = account.signedIn && Boolean(account.identity)
   const identity = account.identity
   const client = account.client
+  const [category,choose]=useState('Tampilan')
+  const menu=[{name:'Profil',icon:UserCircle},{name:'Tampilan',icon:Monitor},{name:'Alat',icon:Cpu},
+    ...(signedIn?[{name:'Keamanan',icon:ShieldCheck}]:[]),{name:'Tentang',icon:Info}]
 
   return (
-    <div className="tane-screen" aria-label="Akun">
+    <div className="tane-screen book" aria-label="Akun">
       <header className="tane-header tane-arrive">
         <div className="tane-header-text">
           <h1 className="tane-large-title" style={{ margin: 0 }}>Akun</h1>
@@ -146,9 +147,11 @@ export default function AccountSettingsScreen({
         </div>
       </header>
 
-      <div className="tane-account-grid">
-        {/* Left Column: Identity + Products/Sinar + Alerts */}
-        <div style={{ display: 'grid', gap: '1.15rem' }}>
+      <div className="preferences">
+        <nav aria-label="Kategori akun">{menu.map(({name,icon:Icon})=>
+          <button key={name} type="button" aria-pressed={category===name} onClick={()=>choose(name)}><Icon size={20}/>{name}</button>)}</nav>
+        <div key={category} className="book-stack book-enter">
+          {category==='Profil'&&<>
           {/* Identity Card */}
           <section className="tane-arrive tane-arrive-1" aria-label="Identitas akun">
             <div className="tane-group">
@@ -198,25 +201,38 @@ export default function AccountSettingsScreen({
             </div>
           </section>
 
-          {/* Products & Sinar */}
-          <section className="tane-arrive tane-arrive-2" aria-label="Produk dan hadiah">
-            <div className="tane-section-head">
-              <h2 className="tane-footnote" style={{ margin: 0, fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                Produk & hadiah
-              </h2>
-            </div>
-            <div className="tane-group">
-              <button type="button" className="tane-cell" onClick={onOpenWallet}>
-                <span className="tane-glyph" style={{ background: 'var(--t-sun)' }}><Sun size={17} weight="fill" aria-hidden="true" /></span>
-                <span className="tane-cell-body">
-                  <span className="tane-cell-title">Dompet {SINAR.NAME}</span>
-                  <span className="tane-cell-sub">{signedIn ? 'Energi surya, halving, dan penukaran' : 'Lihat contoh cara kerja energi surya'}</span>
-                </span>
-                {!signedIn && <span className="tane-cell-value">Contoh</span>}
-                <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-              </button>
 
-              <a className="tane-cell" href="#ekosistem">
+          {/* Sign out / Delete / Exit Practice */}
+          <section className="tane-arrive tane-arrive-5" aria-label="Tindakan akun">
+            <div className="tane-group">
+              {signedIn ? (
+                <>
+                  <a className="tane-cell tane-cell-destructive" href="#hapus-akun">
+                    <Trash size={18} aria-hidden="true" />
+                    <span className="tane-cell-body"><span className="tane-cell-title">Hapus akun</span></span>
+                    <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
+                  </a>
+                  <button type="button" className="tane-cell tane-cell-destructive" onClick={() => setPanel('signout')}>
+                    <SignOut size={18} aria-hidden="true" />
+                    <span className="tane-cell-body"><span className="tane-cell-title">Keluar dari akun</span></span>
+                  </button>
+                </>
+              ) : onExitPractice ? (
+                <button type="button" className="tane-cell tane-cell-destructive" onClick={onExitPractice}>
+                  <SignOut size={18} aria-hidden="true" />
+                  <span className="tane-cell-body">
+                    <span className="tane-cell-title">Akhiri latihan</span>
+                    <span className="tane-cell-sub">Kembali ke halaman masuk Tane</span>
+                  </span>
+                </button>
+              ) : null}
+            </div>
+          </section>
+
+          </>}
+          {category==='Alat'&&<>
+            <Devices pots={pots} devices={devices} deviceError={deviceError}/>
+            <div className="tane-group">              <a className="tane-cell" href="#ekosistem">
                 <span className="tane-glyph" style={{ background: 'var(--t-tint)' }}><Package size={17} weight="bold" aria-hidden="true" /></span>
                 <span className="tane-cell-body">
                   <span className="tane-cell-title">Produk, QR & transfer</span>
@@ -224,9 +240,9 @@ export default function AccountSettingsScreen({
                 </span>
                 <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
               </a>
-            </div>
-          </section>
-
+</div>
+          </>}
+          {category==='Keamanan'&&<>
           {/* Signed-in Security, Alerts & Operator */}
           {signedIn && client && (
             <section className="tane-arrive tane-arrive-3" aria-label="Keamanan dan peringatan">
@@ -276,10 +292,9 @@ export default function AccountSettingsScreen({
               </div>
             </section>
           )}
-        </div>
 
-        {/* Right Column: Tampilan + About + Exit/Delete */}
-        <div style={{ display: 'grid', gap: '1.15rem' }}>
+          </>}
+          {category==='Tampilan'&&<>
           {/* Tampilan (AppearancePicker) */}
           <section className="tane-arrive tane-arrive-2" aria-label="Tampilan">
             <div className="tane-section-head">
@@ -294,6 +309,9 @@ export default function AccountSettingsScreen({
             <p className="tane-group-footer">Otomatis mengikuti pengaturan terang atau gelap perangkat Anda.</p>
           </section>
 
+
+          </>}
+          {category==='Tentang'&&<>
           {/* Tentang Tane + Replay Introduction */}
           <section className="tane-arrive tane-arrive-4" aria-label="Tentang Tane">
             <div className="tane-section-head">
@@ -326,35 +344,10 @@ export default function AccountSettingsScreen({
             </div>
           </section>
 
-          {/* Sign out / Delete / Exit Practice */}
-          <section className="tane-arrive tane-arrive-5" aria-label="Tindakan akun">
-            <div className="tane-group">
-              {signedIn ? (
-                <>
-                  <a className="tane-cell tane-cell-destructive" href="#hapus-akun">
-                    <Trash size={18} aria-hidden="true" />
-                    <span className="tane-cell-body"><span className="tane-cell-title">Hapus akun</span></span>
-                    <CaretRight size={15} style={{ color: 'var(--t-tertiary)' }} aria-hidden="true" />
-                  </a>
-                  <button type="button" className="tane-cell tane-cell-destructive" onClick={() => setPanel('signout')}>
-                    <SignOut size={18} aria-hidden="true" />
-                    <span className="tane-cell-body"><span className="tane-cell-title">Keluar dari akun</span></span>
-                  </button>
-                </>
-              ) : onExitPractice ? (
-                <button type="button" className="tane-cell tane-cell-destructive" onClick={onExitPractice}>
-                  <SignOut size={18} aria-hidden="true" />
-                  <span className="tane-cell-body">
-                    <span className="tane-cell-title">Akhiri latihan</span>
-                    <span className="tane-cell-sub">Kembali ke halaman masuk Tane</span>
-                  </span>
-                </button>
-              ) : null}
-            </div>
-          </section>
+
+          </>}
         </div>
       </div>
-
       {/* Modal: Edit Profile (AvatarEditor + DisplayNameEditor) */}
       <Dialog open={panel === 'profile'} onOpenChange={open => { if (!open) setPanel(null) }}>
         <DialogContent showCloseButton={false} style={{ maxWidth: '30rem', borderRadius: '1.5rem' }}>

@@ -53,7 +53,7 @@ const rollEase = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3
  * A number that rolls through the values between the old and the new one (400 ms ease-in-out, like Android's
  * rollingNumber) instead of jumping. The first value shows at once; reduced motion and "—" jump.
  */
-export function useRolling(value: number | null): number | null {
+function useRolling(value: number | null): number | null {
   const still = useReducedMotion()
   const [shown, setShown] = useState(value)
   const current = useRef(value)

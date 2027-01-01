@@ -89,13 +89,15 @@ export default function WalletHero({ balance, summary, sample, ledger, section, 
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the balance changes; `shown` is where it starts
   }, [target, still])
 
-  const [range, setRange] = useState(0)
+  const [range, setRange] = useState(sample?1:0)
   const days = range === 0 ? 7 : 30
   const series = useMemo(() => target === null ? null : balanceHistory(target, ledger, Date.now(), days), [target, ledger, days])
   const change = series ? series[series.length - 1].balance - series[0].balance : 0
 
   return (
     <div ref={heroRef} className="tane-card tane-wallet-hero tane-arrive">
+      <div className="leather-case">
+        <div className="clay-card">
       <div className="tane-wallet-token">
         <span className="tane-wallet-coin"><Sun size={20} weight="fill" aria-hidden="true" /></span>
         <div>
@@ -110,6 +112,9 @@ export default function WalletHero({ balance, summary, sample, ledger, section, 
         </span>
         <span className="tane-title3" style={{ color: 'var(--t-secondary)' }}>{SINAR.NAME}</span>
       </div>
+        </div>
+        <div className="wallet-pocket" aria-hidden="true"><i/><i/><span><Sun weight="fill" size={25}/></span></div>
+      </div>
       {series && (
         <p className="tane-subhead" style={{ margin: 0, fontWeight: 600, color: change > 0 ? 'var(--t-tint)' : 'var(--t-secondary)' }}>
           {change > 0 ? `+${grouped(change)} ${SINAR.NAME} dalam ${days} hari` : change < 0 ? `−${grouped(-change)} ${SINAR.NAME} dalam ${days} hari` : `Tetap dalam ${days} hari`}
@@ -119,7 +124,7 @@ export default function WalletHero({ balance, summary, sample, ledger, section, 
       {balance && balance.active && balance.reserved > 0 && <p className="tane-footnote" style={{ margin: 0 }}>{grouped(balance.reserved)} ditahan untuk penukaran</p>}
       {series && (
         <>
-          <BalanceChart series={series} still={still} />
+          <BalanceChart series={series} still={still} ledger={ledger}/>
           <TaneSegmented options={['7 hari', '30 hari']} index={range} onChange={setRange} label="Rentang saldo" />
         </>
       )}
@@ -151,7 +156,7 @@ export default function WalletHero({ balance, summary, sample, ledger, section, 
 }
 
 /** Balance line: morphs between ranges (both squeezed into the same samples), the pointer reads any day. */
-function BalanceChart({ series, still }: { series: { day: number; balance: number }[]; still: boolean }) {
+function BalanceChart({ series, still, ledger }: { ledger:LedgerEntry[]; series: { day: number; balance: number }[]; still: boolean }) {
   const W = 320, H = 96, PAD = 6
   const target = useMemo(() => resample(series.map(d => d.balance)), [series])
   const [shape, setShape] = useState(target)
@@ -173,7 +178,8 @@ function BalanceChart({ series, still }: { series: { day: number; balance: numbe
   const x = (k: number) => PAD + (k / (SAMPLES - 1)) * (W - PAD * 2)
   const y = (v: number) => PAD + (1 - v) * (H - PAD * 2)
   const line = shape.map((v, k) => `${k ? 'L' : 'M'}${x(k).toFixed(1)},${y(v).toFixed(1)}`).join('')
-  const pick = read === null ? series.length - 1 : read
+  const pick = read === null ? series.length - 1 : Math.min(read,series.length-1)
+  const debits=ledger.filter(e=>e.points<0 && e.at>=series[0].day)
   const sk = Math.round((pick / Math.max(1, series.length - 1)) * (SAMPLES - 1))
   return (
     <div className="tane-balance-chart">
@@ -192,8 +198,15 @@ function BalanceChart({ series, still }: { series: { day: number; balance: numbe
         <path d={line} className="tane-balance-line" vectorEffect="non-scaling-stroke" />
         <line x1={x(sk)} x2={x(sk)} y1={0} y2={H} className="tane-balance-rule" vectorEffect="non-scaling-stroke" />
       </svg>
+      {debits.map(entry=>{
+        const index=series.findIndex(d=>new Date(d.day).toDateString()===new Date(entry.at).toDateString())
+        if(index<0)return null
+        const k=Math.round(index/(series.length-1)*(SAMPLES-1))
+        return <span className="debit-pin" key={entry.id} style={{left:x(k)/W*100+'%',top:y(shape[k])/H*100+'%'}}/>
+      })}
       <span className="tane-balance-dot" style={{ left: `${(x(sk) / W) * 100}%`, top: `${(y(shape[sk]) / H) * 100}%` }} aria-hidden="true" />
       </div>
+      {debits.map(e=><div className="debit-note" key={e.id}><b>−{grouped(-e.points)} Sinar</b> · {e.note || 'Keluar'} · {dayLabel(e.at)}</div>)}
     </div>
   )
 }

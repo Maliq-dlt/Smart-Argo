@@ -1,0 +1,175 @@
+/* Shared surfaces for the garden notebook, the wallet and settings. */
+.app-shell .app-content:has(.book) { width:min(100%,90rem); padding:1.6rem clamp(1rem,3.5vw,4rem) 5rem; }
+.book { grid-template-columns:minmax(0,1fr); font-variant-numeric:tabular-nums; }
+.book :is(h1,h2,h3,p) { overflow-wrap:anywhere; margin:0; }
+.book :is(.tane-card,.tane-group,.tane-action-card) { border-radius:1.15rem; box-shadow:var(--panel-shadow); }
+.book .tane-header { flex-wrap:wrap; }
+.book .tane-large-title { letter-spacing:-.045em; }
+.book .tane-title3 { letter-spacing:-.026em; }
+.book .tane-cell-title,.book .tane-cell-sub { white-space:normal; overflow-wrap:anywhere; }
+.book-line,.detail-heading { display:flex; gap:.75rem; flex-wrap:wrap; align-items:center; justify-content:space-between; }
+.book-stack,.book-columns,.detail-desk,.preferences { display:grid; gap:1rem; align-items:start; align-content:start; min-width:0; }
+.book-stack { grid-template-columns:minmax(0,1fr); }
+.book-columns,.detail-desk { grid-template-columns:minmax(0,1.32fr) minmax(0,1fr); }
+.book summary { cursor:pointer; font-weight:600; }
+.book details[open]>summary { margin-bottom:1rem; }
+.book .tane-segmented { border-radius:.8rem; }
+.book .tane-seg-btn { white-space:nowrap; }
+.book .tane-seg-btn[aria-pressed=true] { background:var(--ink); color:var(--surface); border-radius:.65rem; }
+.book .tane-seg-btn { min-width:4.75rem; }
+.book .tane-header-right { flex-wrap:wrap; }
+.detail-heading { justify-content:flex-start; }
+.detail-heading>div { flex:1; min-width:12rem; }
+.detail-heading .tane-weather-pill { position:static; color:var(--ink); background:var(--t-fill); backdrop-filter:none; }
+.plant-desk { display:grid; grid-template-columns:minmax(0,1fr) minmax(10rem,28%); gap:1rem; align-items:center; background:var(--stage-light); }
+.plant-desk .botanical { min-height:clamp(27rem,53vh,36rem); }
+.plant-desk .model-tools { max-width:100%; }
+.plant-desk .model-reading { top:0; left:0; }
+.plant-desk .moisture-value { font-size:clamp(2rem,3.3vw,3.5rem); letter-spacing:-.06em; line-height:1; }
+.plant-desk .tane-footnote { grid-column:1/-1; border-top:1px dashed var(--line-strong); padding:1rem .4rem; }
+.side-sensors { list-style:none; margin:0; padding:0; display:grid; gap:.65rem; }
+.side-sensors li>:is(div,button) { display:flex; align-items:flex-start; width:100%; padding:.95rem; gap:.6rem; background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:1rem; font:inherit; text-align:left; }
+.side-sensors button { cursor:pointer; transition:background .22s; }
+.side-sensors button:hover { background:var(--raised); }
+.side-sensors svg { flex:none; margin-top:.12rem; }
+.side-sensors span { display:grid; gap:.2rem; overflow-wrap:anywhere; }
+.side-sensors em,.side-sensors small,.book .history-chart small,.book .device-board small,.ledger-book small { display:block; color:var(--muted); font-size:.8rem; font-style:normal; }
+.side-sensors b { font-size:1.12rem; letter-spacing:-.04em; }
+.history-chart { --trace:var(--t-water); display:grid; gap:.7rem; min-width:0; font-size:.87rem; }
+.history-chart[data-sensor=temperature] { --trace:var(--gold); }
+.history-chart[data-sensor=ph] { --trace:var(--muted); }
+.history-chart strong { font-size:1.8rem; letter-spacing:-.05em; }
+.history-chart .tane-btn { min-height:2rem; font-size:.78rem; }
+.history-stage { position:relative; height:clamp(10rem,21vh,15rem); margin:.5rem .45rem 0; color:var(--trace); }
+.activity-book .history-stage { height:clamp(14rem,31vh,23rem); }
+.history-stage>svg,.history-stage input { position:absolute; inset:0; width:100%; height:100%; margin:0; overflow:visible; }
+.history-stage input { opacity:0; cursor:ew-resize; }
+.history-stage:focus-within { outline:2px solid var(--trace); outline-offset:6px; border-radius:.35rem; }
+.history-stage i { position:absolute; width:.85rem; height:.85rem; background:currentColor; border:2px solid var(--surface); border-radius:50%; transform:translate(-50%,-50%); }
+.water-mark { position:absolute; border-left:1px dashed var(--t-water); height:100%; color:var(--t-water); }
+.water-mark svg { position:absolute; top:-.6rem; left:-.54rem; font-size:1rem; }
+.back-now { cursor:pointer; color:var(--trace); background:transparent; font:inherit; font-weight:600; padding:.35rem .1rem; border:0; }
+.back-now:disabled { color:var(--muted); cursor:default; }
+.zone-note { padding-top:.85rem; border-top:1px dashed var(--line-strong); color:var(--muted); }
+.history-chart summary { color:var(--t-water); }
+.week-water { background:linear-gradient(115deg,var(--surface) 28%,color-mix(in srgb,var(--t-water) 12%,var(--surface))); }
+.week-water>strong { display:inline-block; font-size:clamp(2.1rem,4vw,3.6rem); letter-spacing:-.065em; color:var(--t-water); margin:.8rem 0; }
+.week-water span { font-size:.87rem; color:var(--muted); }
+.day-stems { display:grid; grid-template-columns:repeat(7,1fr); align-items:end; gap:.35rem; }
+.day-stems div { display:grid; justify-items:center; gap:.4rem; font-size:.87rem; min-width:0; overflow-wrap:anywhere; }
+.day-stems i { display:block; width:60%; background:var(--line-strong); border-radius:1.2rem; }
+.day-stems i[data-water=true] { background:var(--t-water); min-height:.5rem; }
+.day-stems small { color:var(--muted); }
+.compare-pair { display:grid; grid-template-columns:1fr 1fr 1fr; align-items:center; gap:.45rem; font-size:.87rem; overflow-wrap:anywhere; padding:.68rem; border-top:1px dashed var(--line-strong); }
+.compare-pair[data-active=true] { background:var(--t-soft); border-radius:.7rem; border-color:transparent; }
+.compare-reader select { max-width:100%; }
+.compare-reader { gap:.6rem; }
+.book .tane-recap-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.book .tane-recap-facts dd { font-size:1.2rem; letter-spacing:-.03em; overflow-wrap:anywhere; }
+.book .tane-year-canvas { height:9rem; }
+.book-more .tane-card { box-shadow:none; }
+.book .tane-wallet-wide { grid-template-columns:minmax(0,1fr) minmax(0,1.23fr); }
+.book .tane-wallet-wide>.tane-wallet-hero { top:5rem; }
+.leather-case { position:relative; isolation:isolate; padding:.9rem 1.25rem 3.75rem; border-radius:1.35rem; background:linear-gradient(135deg,#542e20,#2c1711); box-shadow:inset 0 2px #99694d,inset 0 -3px #29120f; }
+.clay-card { padding:1rem 1.15rem 1.5rem; background:radial-gradient(ellipse at 95% 20%,#cd6943,transparent 68%),#9c3d20; border-radius:1rem; box-shadow:inset 0 1px #ffca9b; color:#fff5dc; transform-origin:center bottom; }
+.clay-card :is(.tane-wallet-amount,.tane-title3,.tane-headline,.tane-footnote) { color:inherit!important; }
+.clay-card .tane-wallet-coin,.clay-card .tane-capsule { background:#471b1666; color:#fff0cd; }
+.clay-card .tane-wallet-balance { margin-top:.7rem; flex-wrap:wrap; overflow-wrap:anywhere; }
+.wallet-pocket { position:absolute; inset:auto 0 0; height:4.5rem; border-radius:.55rem .55rem 1.3rem 1.3rem; background:linear-gradient(165deg,#855133,#472318 85%); box-shadow:inset 0 2px #bb8158,0 -4px 10px #43150935; }
+.wallet-pocket:before { content:""; position:absolute; inset:.48rem; border:1px dashed #f7c18a88; border-radius:.3rem .3rem .9rem .9rem; }
+.wallet-pocket :is(i,span) { position:absolute; width:2.55rem; height:2.55rem; border-radius:50%; background:linear-gradient(140deg,#ffe4a1,#dfa342); color:#783e0f; display:grid; place-items:center; box-shadow:inset 0 0 0 2px #f9c358,inset 0 0 0 4px #bf7e22,0 3px #9d571b,0 .25rem .6rem #31140d85; top:.85rem; right:1.75rem; }
+.wallet-pocket i { right:2.65rem; transform:rotate(-18deg); }
+.wallet-pocket i:first-child { right:3.6rem; }
+.debit-pin { position:absolute; width:.82rem; height:.82rem; transform:translate(-50%,-50%) rotate(45deg); border:2px solid var(--surface); background:var(--t-warn); pointer-events:none; }
+.debit-note { color:var(--t-warn); font-size:.83rem; }
+.ledger-book details,.ledger-line { border-top:1px dashed var(--line-strong); }
+.ledger-book h2 { margin-bottom:1.15rem; }
+.ledger-book summary,.ledger-line { display:flex; align-items:center; gap:.8rem; padding:1.15rem .3rem; }
+.ledger-book summary span,.ledger-line span { flex:1; overflow-wrap:anywhere; }
+.ledger-book summary:after { content:'+'; font-size:1.4rem; }
+.ledger-book details[open] summary:after { content:'−'; }
+.ledger-book summary svg { color:var(--gold); flex:none; }
+.ledger-book small { margin-top:.28rem; font-weight:400; }
+.ledger-book ul { padding:0 0 .6rem; }
+.ledger-book li { padding:.5rem 0; font-size:.86rem; }
+.ledger-line[data-spent=true] { background:color-mix(in srgb,var(--t-warn) 9%,transparent); padding:1rem; border-radius:.9rem; color:var(--t-warn); border:1px solid var(--line); font-weight:600; }
+.preferences { grid-template-columns:minmax(13rem,23%) minmax(0,1fr); gap:clamp(1rem,3vw,3rem); }
+.preferences nav { display:grid; gap:.38rem; }
+.preferences nav button { border:none; padding:.95rem; display:flex; gap:.75rem; align-items:center; color:var(--ink); background:none; border-radius:.9rem; font:inherit; text-align:left; cursor:pointer; }
+.preferences nav button:hover { background:var(--t-fill); }
+.preferences nav button[aria-pressed=true] { color:var(--surface); background:var(--ink); }
+.preferences .tane-group { border:1px solid var(--line); }
+.preferences .tane-appearance-opt { min-width:0; }
+.mini-desk { width:100%; aspect-ratio:1.6; border-radius:.6rem; position:relative; background:#f0cbb1; overflow:hidden; border:1px solid #99664744; }
+.mini-desk[data-mode=dark] { background:#2b1711; }
+.mini-desk[data-mode=auto] { background:linear-gradient(90deg,#f0cbb1 50%,#2b1711 50%); }
+.mini-desk span,.mini-desk i { position:absolute; background:#fff9ea63; border-radius:.3rem; }
+.mini-desk span { inset:0 0 85%; border-radius:0; background:linear-gradient(90deg,#fdf2 3%,#b45c36 3% 8%,#fff3 8% 37%,#713620 37% 49%,#fff4 49%); }
+.mini-desk i { inset:21% 73% 7% 4%; background:repeating-linear-gradient(0deg,#fff6 0 27%,transparent 27% 34%); }
+.mini-desk i:last-child { inset:21% 4% 7% 73%; }
+.mini-desk img { position:absolute; height:76%; width:46%; object-fit:contain; left:27%; top:18%; }
+.tane-appearance-opt[aria-checked=true] .mini-desk { outline:2px solid var(--ink); outline-offset:3px; }
+.device-board { display:grid; grid-template-columns:minmax(10rem,26%) 1fr; gap:1rem; }
+.device-intro { background:var(--t-soft); border-radius:.9rem; padding:1.1rem; }
+.device-intro svg { display:block; margin:1rem auto; max-width:100%; }
+.device-intro p { margin-top:.5rem; font-size:.87rem; }
+.device-list>div { display:grid; grid-template-columns:1.1fr 1fr 1.2fr; gap:.5rem; border-bottom:1px dashed var(--line-strong); padding:.85rem .4rem; font-size:.9rem; overflow-wrap:anywhere; }
+.device-board small { margin-bottom:.25rem; }
+@media(max-width:1050px){
+  .book-columns,.detail-desk,.book .tane-wallet-wide { grid-template-columns:minmax(0,1fr); }
+  .book .tane-wallet-wide>.tane-wallet-hero { position:static; }
+  .device-board { grid-template-columns:1fr; }
+  .device-intro svg { float:left; height:5rem; margin:0; }
+}
+@media(max-width:760px){
+  .preferences,.plant-desk { grid-template-columns:minmax(0,1fr); }
+  .preferences nav { display:flex; flex-wrap:wrap; gap:.25rem; }
+  .preferences nav button { flex:auto; padding:.7rem .4rem; gap:.25rem; font-size:.82rem; justify-content:center; }
+  .preferences nav button svg { width:1rem; }
+  .plant-desk .botanical { grid-row:1; min-height:23rem; }
+  .side-sensors { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .side-sensors li>:is(div,button) { padding:.7rem; gap:.4rem; }
+  .book .tane-card { padding:1rem; }
+  .book .tane-seg-btn { min-width:3.7rem; padding:.35rem .55rem; }
+  .book .tane-appearance-grid { gap:.3rem; padding:.7rem .3rem; }
+  .book .tane-appearance-opt { padding:.4rem .25rem; }
+  .book .tane-header-right { width:100%; }
+  .book .tane-header-right>* { max-width:100%; }
+  .book .tane-wallet-actions { gap:0; flex-wrap:wrap; }
+  .leather-case { padding:.6rem .55rem 3.4rem; }
+  .clay-card { padding:.8rem .8rem 1.4rem; }
+  .clay-card .tane-footnote { display:none; }
+  .ledger-book summary,.ledger-line { font-size:.88rem; gap:.5rem; }
+  .device-list>div { grid-template-columns:1fr 1fr; }
+  .device-list>div span:first-child { grid-column:1/-1; }
+  .day-stems small { font-size:.7rem; }
+}
+@media(prefers-reduced-motion:no-preference) {
+  html:not([data-still=true]) .book-enter { animation:book-in .32s cubic-bezier(.22,.8,.24,1); }
+  html:not([data-still=true]) .clay-card { animation:card-out .48s cubic-bezier(.22,.8,.24,1); }
+  html:not([data-still=true]) .day-stems i { transform-origin:center bottom; animation:fill-stem .4s ease-out; }
+}
+@keyframes book-in { from { opacity:.3; transform:translateY(7px); } }
+@keyframes card-out { from { transform:translateY(1.2rem) rotate(-2deg); } }
+@keyframes fill-stem { from { transform:scaleY(.12); } }
+
+.book .time-axis { display:flex; font-size:.8rem; color:var(--muted); }
+.book .history-stage { margin-bottom:.8rem; }
+.book .history-stage input { height:calc(100% + 1.4rem); }
+.scrub-rail { height:.32rem; border-radius:1rem; position:absolute; width:100%; bottom:-1rem; background:var(--line); pointer-events:none; }
+.scrub-rail:before { content:""; display:block; height:100%; width:var(--read); background:currentColor; border-radius:inherit; }
+.scrub-rail:after { content:""; position:absolute; top:50%; left:var(--read); width:.95rem; height:.95rem; border-radius:50%; transform:translate(-50%,-50%); background:currentColor; border:2px solid var(--surface); box-shadow:0 0 0 1px currentColor; }
+html[data-theme=dark] .plant-desk { background:radial-gradient(ellipse at 38% 44%,#99593580,transparent 60%); }
+.book .tane-pot-picker:is([data-attention=wet],[data-attention=recorded]) i { background:var(--t-water); }
+.book .tane-pot-picker[data-attention=check] i { background:var(--gold); transform:rotate(45deg); border-radius:0; }
+.book .tane-pot-picker[data-attention=dry] i { background:var(--t-dry-ink); }
+.book .tane-header-right { max-width:100%; }
+.book .tane-header-right .tane-pot-picker { min-width:0; max-width:min(22rem,100%); }
+@media (max-width:760px){
+  .plant-desk .model-reading .moisture-value { font-size:1.7rem; }
+  .book .tane-group-footer { margin-top:.75rem; }
+  .book .tane-header-right { justify-content:flex-start; }
+  .activity-book .history-stage { height:12rem; }
+  .book .tane-header-right .tane-pot-picker { width:auto; }
+  .book .tane-appearance-grid { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
