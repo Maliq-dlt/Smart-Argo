@@ -37,14 +37,14 @@ interface MascotInk {
 }
 
 const LIGHT_INK: MascotInk = {
-  face: '#1b2a20', eye: '#f3f5ee', hatA: '#2f5a3c', hatB: '#3c6a47', weave: 'rgba(75,122,69,0.75)',
-  brim: '#c3df95', stem: '#4d7a3e', leafA: '#6e9a52', leafB: '#c3df95',
-  drop: '#2e6e84', dropDeep: '#245a6c', shine: '#9cc3cf', shadow: 'rgba(24,33,27,0.12)',
+  face: '#26140b', eye: '#fff6ea', hatA: '#b8552f', hatB: '#cc7043', weave: 'rgba(226,146,97,0.75)',
+  brim: '#f2b58c', stem: '#4d7a3e', leafA: '#6e9a52', leafB: '#c3df95',
+  drop: '#2c6f8a', dropDeep: '#245a6c', shine: '#9cc3cf', shadow: 'rgba(24,33,27,0.12)',
 }
 
 const DARK_INK: MascotInk = {
-  face: '#4a574e', eye: '#f3f5ee', hatA: '#7e9c78', hatB: '#90ae89', weave: 'rgba(179,203,168,0.75)',
-  brim: '#e4f2c9', stem: '#9db78e', leafA: '#a9c495', leafB: '#e4f2c9',
+  face: '#4a3226', eye: '#fff6ea', hatA: '#d98a5f', hatB: '#eca77a', weave: 'rgba(246,211,180,0.75)',
+  brim: '#f6d3b4', stem: '#9db78e', leafA: '#a9c495', leafB: '#e4f2c9',
   drop: '#5a9bb2', dropDeep: '#477f94', shine: '#c6e2ea', shadow: 'rgba(0,0,0,0.40)',
 }
 

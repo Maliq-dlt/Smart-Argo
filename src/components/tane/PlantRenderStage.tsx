@@ -45,6 +45,7 @@ export default function PlantRenderStage({
     )
   }
 
+  const stageSrc = render.src.replace(/render_[^/]+$/, 'studio/' + render.id + '.webp')
   const rimPct = `${(PLANT_RENDER_METRICS.RIM * 100).toFixed(2)}%`
   const filter = lightTint && lightTint !== '#ffffff' ? `brightness(${lightTint === '#a3b3cb' ? 0.84 : lightTint === '#cdd6df' ? 0.92 : 0.98})` : undefined
 
@@ -62,7 +63,7 @@ export default function PlantRenderStage({
         }}
       >
         <img
-          src={spec.src}
+          src={stageSrc}
             alt={label ?? `Tanaman tahap ${spec.phase}`}
           draggable={false}
           style={{ width: '100%', height: '100%', objectFit: 'contain', objectPosition: 'bottom center', filter, userSelect: 'none' }}
@@ -71,7 +72,7 @@ export default function PlantRenderStage({
       {/* Lower pot below rim — stays rock steady */}
       <div style={{ position: 'absolute', inset: 0, clipPath: `inset(${rimPct} 0 0 0)` }}>
         <img
-          src={spec.src}
+          src={stageSrc}
           alt=""
           aria-hidden="true"
           draggable={false}

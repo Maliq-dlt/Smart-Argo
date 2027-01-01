@@ -59,6 +59,7 @@ import FloatingNagi from './components/tane/FloatingNagi'
 import { usePotWeather } from './lib/usePotWeather'
 import { useLaptop } from './lib/useLaptop'
 import CommandPalette from './components/shell/CommandPalette'
+import { awaitingWaterReading, sensorSummary } from './components/tane/potStatus'
 import { potCommands, type Command } from './lib/commands'
 import AssistantSheet from './components/tane/AssistantSheet'
 
@@ -360,6 +361,7 @@ function TaneWorkspace() {
   const [compareUnit, setCompareUnit] = useState<string | null>(null)
   const saving = useRef(false)
   const retry = useRef<{ key: string; requestId: string; observedAt: string } | null>(null)
+  const [confirmedWater, setConfirmedWater] = useState<Record<string, number>>({})
   const careEntries = realCare ? journal : practiceCare
   const shownJournal = useMemo(() => {
     if (realCare) return journal
@@ -382,6 +384,10 @@ function TaneWorkspace() {
   const selected = measuredPots.find(p => p.id === selectedPotId) ?? focus ?? measuredPots[0] ?? null
   const withWeather = usePotWeather(gardenReady ? server : null, garden, selected, focus, liveRefreshTick)
   const activePots = measuredPots.map(withWeather)
+  const waitingIds = useMemo(
+    () => awaitingWaterReading(measuredPots, careEntries, confirmedWater),
+    [careEntries, confirmedWater, measuredPots],
+  )
   const activePot = activePots.find(p => p.id === selected?.id) ?? null
 
   const unit = realCare ? activePot?.unitId : null
@@ -390,7 +396,8 @@ function TaneWorkspace() {
     if (!server || !unit) return
     let live = true
     readJournal(server, unit).then(entries => {
-      if (live) setJournal(entries)
+      if (!live) return
+      setJournal(prev => [...prev.filter(e => e.unitId !== unit), ...entries])
     }).catch(() => { if (live) setNotice('Jurnal belum dapat dimuat. Coba segarkan Hari ini.') })
     return () => { live = false }
   }, [server, unit, liveRefreshTick, journalTick])
@@ -435,6 +442,10 @@ function TaneWorkspace() {
           p_unit_id: pot.unitId, p_request_id: attempt.requestId, p_kind: kind,
           p_observed_at: attempt.observedAt, p_amount_ml: kind === 'watering' ? amountMl : null, p_notes: notes.trim(),
         })
+        if (kind === 'watering') {
+          const unitId = pot.unitId
+          setConfirmedWater(prev => ({ ...prev, [unitId]: Date.parse(attempt.observedAt) }))
+        }
         retry.current = null
         setJournalTick(n => n + 1)
         setNotice(`Catatan perawatan tersimpan untuk ${pot.name}.`)
@@ -465,7 +476,7 @@ function TaneWorkspace() {
         wet: word?.tone === 'wet',
         advice: { action: 'Kondisi terpantau', reason: `Siraman ${amountMl ?? 250} mL tercatat. Kelembapan media kembali nyaman.` },
       }
-        setPracticePots(prev => prev.map(p => (p.id === pot.id ? updatedPot : p)))
+      setPracticePots(prev => prev.map(p => (p.id === pot.id ? updatedPot : p)))
       setExtraReadings(prev => ({
         ...prev,
         [pot.id]: [...(prev[pot.id] ?? []), { sensor: 'moisture', quality: 'ok', value: nextMoisture, at: now, synced: true }],
@@ -651,7 +662,7 @@ function TaneWorkspace() {
   const selectPot = (pot: TanePot) => crossFade(() => setSelectedPotId(pot.id))
   // W: log watering for the open pot, or for the pot that needs water most when no pot is open.
   const waterShortcut = () => {
-    const pot = page === 'plant' && activePot ? activePot : activePots.find(p => p.attention === 'needs_water') ?? activePot ?? activePots[0]
+    const pot = page === 'plant' && activePot ? activePot : activePots.find(p => p.attention === 'needs_water' && !waitingIds.has(p.id)) ?? activePot ?? activePots[0]
     if (!pot) return
     openPot(pot)
     setWaterRequest(true)
@@ -662,7 +673,9 @@ function TaneWorkspace() {
     openPot(activePots[(at + by + activePots.length) % activePots.length])
   }
   const commands: Command[] = [
-    ...potCommands(activePots, openPot),
+    ...potCommands(activePots, openPot).map((command, i) => ({
+      ...command, hint: sensorSummary(activePots[i], waitingIds.has(activePots[i].id)),
+    })),
     { id: 'go-today', group: 'Halaman', label: 'Hari ini', keys: '1', run: () => { location.hash = '#statistik' } },
     { id: 'go-activity', group: 'Halaman', label: 'Aktivitas', keys: '2', run: () => { location.hash = '#aktivitas' } },
     { id: 'go-wallet', group: 'Halaman', label: 'Dompet Sinar', keys: '3', run: () => { location.hash = '#dompet' } },
@@ -698,7 +711,7 @@ function TaneWorkspace() {
       <a className="skip-link" href="#main" onClick={e => { e.preventDefault(); document.getElementById('main')?.focus() }}>Lewati ke konten</a>
       <div className="app-shell">
         <NavCapsule tabs={navTabs} active={laptop && navPage === 'wallet' ? 'wallet' : TAB_OF[navPage] ?? navPage} onAdd={() => setAddSheetOpen(true)}
-          pots={activePots} openPotId={page === 'plant' ? activePot?.id ?? null : null}
+          pots={page === 'statistics' ? [] : activePots} waitingIds={waitingIds} openPotId={page === 'plant' ? activePot?.id ?? null : null}
           onOpenPot={openPot} onSearch={() => setPaletteOpen(true)}>
           {page !== 'delete' && <FloatingNagi pot={activePot} onAsk={() => setAskSheet({ open: true, speaker: 'nagi', question: null })} />}
         </NavCapsule>
@@ -713,6 +726,9 @@ function TaneWorkspace() {
               {/* 1. Hari ini (#statistik) */}
               {page === 'statistics' && (
                 <TodayScreen
+                  selected={selectedPotId}
+                  setSelected={setSelectedPotId}
+                  waitingIds={waitingIds}
                   careEntries={careEntries}
                   pots={activePots}
                   historyOf={historyOf}
@@ -737,6 +753,7 @@ function TaneWorkspace() {
               {/* 2. Detail Pot (#tanaman) */}
               {page === 'plant' && activePot && (
                 <PlantDetailScreen
+                  awaitingReading={waitingIds.has(activePot.id)}
                   pot={activePot}
                   allPots={activePots}
                   readings={historyOf(activePot)}

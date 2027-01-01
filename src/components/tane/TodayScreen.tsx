@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowsClockwise, CaretRight, Drop, Flask, Leaf, Plus, ShieldCheck, Thermometer, Waveform } from '@phosphor-icons/react'
+import { potStatus, sensorSummary } from './potStatus'
+import GrowthStudy from './GrowthStudy'
+import { speciesByCode } from '../../lib/species'
+import './studio.css'
+import PlantViewer from './PlantViewer'
+import { SoilReadout, MoisturePlot } from './SoilReadout'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ArrowsClockwise, CaretRight, Drop, PottedPlant, Sun, Leaf, Plus, ShieldCheck, Waveform } from '@phosphor-icons/react'
 import {
-  dayTrace,
   drynessOf,
   formatIndonesianDay,
-  formatValue,
   hello,
-  potMoistureWord,
-  phWord,
   comparePotCare,
   checkBeforeWatering,
   currentCareStreak,
@@ -17,28 +19,17 @@ import {
   relativeTimeLabel,
   sampleWallet,
   statusSentence,
-  statusWords,
-  temperatureWord,
-  valueWithUnit,
   type EnergySummary,
   type RewardBalance,
   type TanePot,
   type TaneReading,
-  type Tone,
 } from '../../lib/taneDomain'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import BrandMark from './BrandMark'
 import { SKY_SPEC, skyFor } from '../../lib/taneHooks'
 import PlantRenderStage from './PlantRenderStage'
-import { DayBars, Rolling, RollingPercent } from './TaneCharts'
-import { PracticeCapsule, SinarCapsule, SinarMiniCard } from './SinarWalletScreen'
-
-function toneClass(tone: Tone | undefined): string {
-  if (tone === 'dry') return 'tane-tone-dry'
-  if (tone === 'wet') return 'tane-tone-wet'
-  if (tone === 'ok') return 'tane-tone-ok'
-  return 'tane-tone-muted'
-}
+import { Rolling } from './TaneCharts'
+import { PracticeCapsule, SinarCapsule } from './SinarWalletScreen'
 
 export interface TodayScreenProps {
   careEntries: TaneCareEntry[]
@@ -51,6 +42,9 @@ export interface TodayScreenProps {
   walletBalance: RewardBalance | null
   walletSummary: EnergySummary | null
   openSlots?: { id: string; name: string; siteName: string }[]
+  selected: string | null
+  setSelected: (id: string | null) => void
+  waitingIds: ReadonlySet<string>
   pendingWaterPotId?: string | null
   onRefresh?: () => void
   onOpenPot: (pot: TanePot) => void
@@ -62,10 +56,6 @@ export interface TodayScreenProps {
   onOpenPracticeGuide?: () => void
 }
 
-/**
- * 1:1 port of android/app/src/main/java/id/smartagro/app/HomeScreen.kt ("Hari ini")
- * + calm web-only desktop Bento enrichment (Ringkasan Kebun KPI card + SinarMiniCard beside FocusCard).
- */
 export default function TodayScreen({
   pots,
   careEntries,
@@ -77,6 +67,9 @@ export default function TodayScreen({
   walletBalance,
   walletSummary,
   openSlots = [],
+  selected,
+  setSelected,
+  waitingIds,
   pendingWaterPotId = null,
   onRefresh,
   onOpenPot,
@@ -88,6 +81,7 @@ export default function TodayScreen({
 }: TodayScreenProps) {
   const [now, setNow] = useState(() => new Date())
   const [placeFilter, setPlaceFilter] = useState<string | null>(null)
+  const [showAllCare,setShowAllCare] = useState(false)
   const [aboutPractice, setAboutPractice] = useState(false)
 
   useEffect(() => {
@@ -106,24 +100,40 @@ export default function TodayScreen({
     [pots, placeFilter],
   )
 
-  const focus = useMemo(() => pickFocusPot(visiblePots), [visiblePots])
-  const rest = useMemo(() => visiblePots.filter(p => p.id !== focus?.id).sort(comparePotCare), [visiblePots, focus])
-
+  const automatic = useMemo(() => {
+    const candidates = visiblePots.filter(p => !waitingIds.has(p.id))
+    return pickFocusPot(candidates.length ? candidates : visiblePots)
+  }, [visiblePots, waitingIds])
+  const focus = visiblePots.find(p=>p.id===selected) ?? automatic
+  const tray = useRef<HTMLDivElement>(null)
+  useEffect(()=>{
+    const row = tray.current
+    if (!row) return
+    const reveal = () => {
+      const item = row.querySelector<HTMLButtonElement>('[aria-pressed=true]')
+      if (item) row.scrollLeft = item.offsetLeft - (row.clientWidth-item.offsetWidth)/2
+    }
+    const observer = new ResizeObserver(reveal)
+    observer.observe(row)
+    reveal()
+    return ()=>observer.disconnect()
+  },[focus?.id,visiblePots])
+  const cycle = (step:number) => {
+    const i = visiblePots.findIndex(p=>p===focus)
+    const next = visiblePots[(i+step+visiblePots.length)%visiblePots.length]
+    setSelected(next===automatic ? null : next.id)
+  }
+  const species = focus ? speciesByCode(focus.speciesId) : undefined
   const focusRef = focus ? referenceFor(focus.speciesId) : null
   const unwired = signedIn && pots.length > 0 && pots.every(p => p.moisture === null && p.measuredAt === null)
   const focusReadings = useMemo(() => (focus ? historyOf(focus) : []), [focus, historyOf])
-  const focusTrace = useMemo(
-    () => (focus ? dayTrace(focusReadings) : null),
-    [focus, focusReadings],
-  )
-
   const summaryStats = useMemo(() => {
-    const needWater = pots.filter(p => p.attention === 'needs_water').length
+    const needWater = pots.filter(p => !waitingIds.has(p.id) && p.attention === 'needs_water' && !checkBeforeWatering(p)).length
     const validMoist = pots.map(p => p.moisture).filter((v): v is number => v !== null)
     const avgMoist = validMoist.length ? Math.round(validMoist.reduce((a, b) => a + b, 0) / validMoist.length) : null
-    const attentionList = pots.filter(p => p.attention === 'needs_water' || p.attention === 'stale').slice(0, 3)
+    const attentionList = pots.filter(p => !waitingIds.has(p.id) && (p.attention === 'needs_water' || p.attention === 'stale' || p.wet)).sort(comparePotCare)
     return { total: pots.length, needWater, avgMoist, attentionList }
-  }, [pots])
+  }, [pots, waitingIds])
 
   const fallbackSample = useMemo(() => sampleWallet(), [])
   const shownBalance = walletBalance ?? (demo ? fallbackSample.balance : null)
@@ -131,29 +141,19 @@ export default function TodayScreen({
   const walletIsSample = demo
 
   const streak = currentCareStreak(careEntries, now)
-  const allFine = useMemo(() => pots.every(p => p.attention === 'fine' && !p.wet), [pots])
-  const focusWord = focus ? potMoistureWord(focus, focusRef) : null
-  const focusTempWord = focus ? temperatureWord(focus.temperature, focusRef) : null
-  const focusPhWord = focus ? phWord(focus.ph, focusRef) : null
-  const focusSentence = !focus ? '' : checkBeforeWatering(focus) ? focus.advice!.action : focus.moisture === null && focus.measuredAt === null ? 'Menunggu bacaan pertama dari sensor.' : statusSentence(focus.attention, focus.wet, allFine, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null)
-  const focusMeasured = focus?.measuredAt ? (focus.demo ? 'Contoh bacaan terakhir' : `Diukur ${relativeTimeLabel(focus.measuredAt, now.getTime())}`) : focus?.moisture != null ? 'Waktu belum tersedia' : 'Belum ada bacaan'
-  const showQuickWater = focus !== null && ((focus.attention === 'needs_water' && !checkBeforeWatering(focus)) || pendingWaterPotId === focus.id)
+  const waiting = !!focus && waitingIds.has(focus.id)
+  const focusWord = focus ? potStatus(focus, waiting) : null
+  const focusSentence = !focus ? '' :
+    waiting ? 'Tunggu bacaan berikutnya.' :
+    checkBeforeWatering(focus) ? focus.advice!.action :
+    focus.moisture === null && focus.measuredAt === null ? 'Menunggu bacaan pertama dari sensor.' :
+    focus.attention === 'fine' ? (focus.wet ? 'Tunda siram dulu.' : 'Belum perlu disiram.') :
+    statusSentence(focus.attention, focus.wet, false, focus.measuredAt ? relativeTimeLabel(focus.measuredAt, now.getTime()) : null)
+  const focusMeasured = focus?.attention === 'stale' ? 'Data belum diperbarui' : focus?.measuredAt ? (focus.demo ? 'Contoh bacaan terakhir' : `Diukur ${relativeTimeLabel(focus.measuredAt, now.getTime())}`) : focus?.moisture != null ? 'Waktu belum tersedia' : 'Belum ada bacaan'
+  const showQuickWater = focus !== null && ((!waiting && focus.attention === 'needs_water' && !checkBeforeWatering(focus)) || pendingWaterPotId === focus.id)
   const undoingFocus = focus !== null && pendingWaterPotId === focus.id
 
-  const restByPlace = useMemo(() => {
-    const groups = new Map<string, TanePot[]>()
-    for (const p of rest) {
-      const key = p.place || 'Pot saya'
-      const arr = groups.get(key)
-      if (arr) arr.push(p)
-      else groups.set(key, [p])
-    }
-    return [...groups.entries()]
-  }, [rest])
-
-  return (
-    <div className="tane-screen" aria-label="Hari ini">
-      {/* Header matching Android HomeScreen.kt */}
+  const sessionHeader = (
       <header className="tane-header tane-arrive">
         <div className="tane-header-left">
           <span className="tane-phone-only"><BrandMark size={36} playful /></span>
@@ -183,6 +183,11 @@ export default function TodayScreen({
           )}
         </div>
       </header>
+  )
+
+  return (
+    <div className="tane-screen studio" aria-label="Hari ini">
+      {!focus && sessionHeader}
 
       {/* An account whose pots have never sent a reading would otherwise look broken (every figure "—"); say why. */}
       {unwired && (
@@ -202,7 +207,7 @@ export default function TodayScreen({
             type="button"
             className="tane-capsule"
             aria-pressed={placeFilter === null}
-            onClick={() => setPlaceFilter(null)}
+            onClick={()=>{setSelected(null);setPlaceFilter(null)}}
             style={placeFilter === null ? { background: 'var(--t-tint)', color: 'var(--t-on-tint)' } : undefined}
           >
             Semua ({pots.length})
@@ -213,7 +218,7 @@ export default function TodayScreen({
               type="button"
               className="tane-capsule"
               aria-pressed={placeFilter === pl}
-              onClick={() => setPlaceFilter(pl)}
+              onClick={()=>{setSelected(null);setPlaceFilter(pl)}}
               style={placeFilter === pl ? { background: 'var(--t-tint)', color: 'var(--t-on-tint)' } : undefined}
             >
               {pl}
@@ -237,65 +242,45 @@ export default function TodayScreen({
           </div>
         </section>
       ) : (
-        /* Desktop Bento Hero: FocusCard (left 1.42fr) + Web-Only Ringkasan & Sinar (right 1fr) */
-        <div className="tane-bento-hero">
-          {/* 1:1 FocusCard from HomeScreen.kt */}
-          {/* Reading the card never moves the page; only "Rincian" opens the pot (Maliq 14 Des). */}
-          <article className="tane-focus-card tane-arrive tane-arrive-1" aria-label={focus.name}>
-            <div className="tane-focus-top">
-              <div className="tane-focus-left">
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
-                  <span className="tane-title2">{focus.name}</span>
-                  {focus.place && <span className="tane-footnote">· {focus.place}</span>}
-                </div>
-                <span className="tane-footnote">
-                  {focus.crop}{focus.day !== null ? ` · Hari ke-${focus.day}` : ''}
-                </span>
-                <RollingPercent value={focus.moisture} />
-                {focus.forecast && <span className="tane-footnote">{focus.weather} · {Math.round(focus.forecast.tempC)} °C di luar</span>}
-              </div>
-
-              <div className="tane-focus-plant">
-                <PlantRenderStage
-                  speciesId={focus.speciesId}
-                  lightTint={focus.forecast ? SKY_SPEC[skyFor(Number(focus.forecast.at.slice(11, 13)), focus.weather, focus.outdoor)].light : undefined}
-                  day={focus.day}
-                  moisture={focus.moisture}
-                  dryness={drynessOf(focus, focusRef)}
-                  brushable
-                  label={`Ilustrasi ${focus.name}`}
-                />
-              </div>
+        <div className="workbench" data-soil={focusWord?.tone} data-check={focusWord?.tone==='check'}>
+          <div className="studio-instruments left-bank">
+            <GrowthStudy pot={focus}/>
+            <SoilReadout pot={focus}/>
+            {shownBalance && shownSummary && <button type="button" className="studio-instrument mini-wallet" onClick={onOpenWallet}>
+              <Sun size={20} weight="fill"/><span>Dompet Sinar{walletIsSample && <small>Contoh</small>}</span>
+              <strong>{shownBalance.available.toLocaleString('id-ID')} Sinar</strong><CaretRight/>
+            </button>}
+          </div>
+          <div className="stage-column">
+            {sessionHeader}
+            <div className="specimen-name" aria-live="polite">
+              <h2>{focus.name}</h2>
+              <div><em>{species?.latin || focus.crop}</em>{focus.place && <span>{focus.place}</span>}</div>
             </div>
-
-            <p className="tane-focus-sentence">{focusSentence}</p>
-
-            {(focus.temperature !== null || focus.ph !== null) && (
-              <div className="tane-focus-chips">
-                {focus.temperature !== null && (
-                  <span className="tane-chip">
-                    <Thermometer size={15} weight="bold" aria-hidden="true" />
-                    <span><Rolling value={focus.temperature} exact format={n => valueWithUnit('temperature', n)} /></span>
-                    {focusTempWord && <span className={`tane-caption ${toneClass(focusTempWord.tone)}`}>· {focusTempWord.text}</span>}
-                  </span>
-                )}
-                {focus.ph !== null && (
-                  <span className="tane-chip">
-                    <Flask size={15} weight="bold" aria-hidden="true" />
-                    <span>pH <Rolling value={focus.ph} exact format={n => formatValue('ph', n)} /></span>
-                    {focusPhWord && <span className={`tane-caption ${toneClass(focusPhWord.tone)}`}>· {focusPhWord.text}</span>}
-                  </span>
-                )}
+            <PlantViewer pot={focus} position={visiblePots.indexOf(focus)} waiting={waiting} dryness={drynessOf(focus,focusRef)}
+              onCycle={visiblePots.length>1 ? cycle : undefined}
+              lightTint={focus.forecast ? SKY_SPEC[skyFor(Number(focus.forecast.at.slice(11,13)),focus.weather,focus.outdoor)].light : undefined}/>
+            <section className="studio-instrument collection">
+              <h2><PottedPlant/>Koleksi pot
+                {focus!==automatic && <button type="button" onClick={()=>setSelected(null)}>Kembali ke fokus</button>}
+                <small>{focus===automatic?'Pot fokus':'Pot pilihan'} {visiblePots.indexOf(focus)+1} / {visiblePots.length}</small>
+              </h2>
+              <div className="specimens" ref={tray}>
+                {visiblePots.map(p=><button type="button" key={p.id} data-status={potStatus(p,waitingIds.has(p.id)).tone} title={p.name+' · '+sensorSummary(p,waitingIds.has(p.id))} aria-label={p.name+', '+sensorSummary(p,waitingIds.has(p.id))}
+                  aria-pressed={focus===p} onClick={()=>setSelected(p===automatic?null:p.id)}>
+                  <div><PlantRenderStage speciesId={p.speciesId} day={p.day} moisture={p.moisture} label=""/></div>
+                  <span><i aria-hidden="true"/>{focus.id===p.id ? 'Dipilih' : p.moisture===null?'—':Math.round(p.moisture)+'%'}</span>
+                </button>)}
               </div>
-            )}
-
-            {focusTrace && (
-              <DayBars
-                trace={focusTrace}
-                tone={focusWord ? (focusWord.tone === 'learn' ? 'muted' : focusWord.tone) : 'muted'}
-              />
-            )}
-
+            </section>
+          </div>
+          <div className="studio-instruments right-bank">
+            <article className="studio-instrument tending" aria-label={focus.name}>
+              <h2><Drop/>Perawatan</h2>
+              <div className="advice" aria-live="polite">
+                <div><b>{focusWord?.label}</b><p>{focusSentence}</p></div>
+              </div>
+              <MoisturePlot key={focus.id} readings={focusReadings} pot={focus}/>
             <div className="tane-focus-foot">
               <span className="tane-footnote">{focusMeasured}</span>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -305,7 +290,7 @@ export default function TodayScreen({
                       Urungkan
                     </button>
                   ) : (
-                    <button type="button" className="tane-btn tane-btn-primary" onClick={() => onQuickWater(focus)}>
+                    <button type="button" className="tane-btn tane-btn-primary" onClick={() => { setSelected(focus.id); onQuickWater(focus) }}>
                       <Drop size={16} weight="fill" aria-hidden="true" />
                       <span>Sudah disiram</span>
                     </button>
@@ -317,14 +302,11 @@ export default function TodayScreen({
                 </button>
               </div>
             </div>
-          </article>
-
-          {/* Web-Only Desktop Bento Side Stack (Ringkasan Kebun + SinarMiniCard) */}
-          <div className="tane-bento-side">
+            </article>
             <section className="tane-card tane-arrive tane-arrive-2" aria-label="Ringkasan kebun" style={{ display: 'grid', gap: '0.85rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <span className="tane-headline">Ringkasan kebun</span>
-                <span className="tane-footnote">{unwired ? 'Menunggu sensor' : summaryStats.needWater === 0 ? 'Semua tenang' : `${summaryStats.needWater} perlu perhatian`}</span>
+                <span className="tane-footnote">{unwired ? 'Menunggu sensor' : summaryStats.attentionList.length === 0 ? 'Tanpa peringatan' : summaryStats.attentionList.length + ' perlu perhatian'}</span>
               </div>
               <div className="tane-kpi-strip">
                 <div className="tane-kpi-cell">
@@ -335,7 +317,7 @@ export default function TodayScreen({
                   <span className="tane-kpi-val" style={{ color: summaryStats.needWater > 0 ? 'var(--t-dry-ink)' : 'var(--t-tint)' }}>
                     <Rolling value={summaryStats.needWater} />
                   </span>
-                  <span className="tane-kpi-label">Perlu air</span>
+                  <span className="tane-kpi-label">Siap disiram</span>
                 </div>
                 <div className="tane-kpi-cell">
                   <span className="tane-kpi-val"><Rolling value={summaryStats.avgMoist} format={n => `${n}%`} /></span>
@@ -345,10 +327,13 @@ export default function TodayScreen({
 
               {summaryStats.attentionList.length > 0 ? (
                 <div style={{ display: 'grid', gap: '0.35rem' }}>
-                  <span className="tane-caption">Prioritas sekarang</span>
-                  {summaryStats.attentionList.map(pot => {
-                    const stText = checkBeforeWatering(pot) ? 'Perlu dicek' : statusWords(pot.attention, pot.wet, pot.moisture !== null || pot.demo)
-                    const stTone: Tone | undefined = pot.attention === 'needs_water' ? 'dry' : pot.wet ? 'wet' : pot.attention === 'learning' ? 'learn' : undefined
+                  <div className="queue-title">
+                    <span className="tane-caption">Prioritas perawatan</span>
+                    {summaryStats.attentionList.length>3 && <button type="button" aria-expanded={showAllCare}
+                      onClick={()=>setShowAllCare(v=>!v)}>{showAllCare?'Ringkas':'Lihat semua ('+summaryStats.attentionList.length+')'}</button>}
+                  </div>
+                  {summaryStats.attentionList.slice(0,showAllCare?undefined:3).map(pot => {
+                    const status = potStatus(pot,waitingIds.has(pot.id))
                     return (
                       <button
                         key={pot.id}
@@ -356,10 +341,10 @@ export default function TodayScreen({
                         onClick={() => onOpenPot(pot)}
                         className="tane-priority"
                       >
+                        <span className="priority-plant" aria-hidden="true"><PlantRenderStage speciesId={pot.speciesId} day={pot.day} moisture={pot.moisture} label=""/></span>
                         <span style={{ fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{pot.name}</span>
                         <span style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', flex: 'none' }}>
-                          <span className={toneClass(stTone)} style={{ fontWeight: 600 }}>{stText}</span>
-                          {pot.moisture !== null && <span className="tane-footnote">{Math.round(pot.moisture)}%</span>}
+                          <span className="priority-status" data-tone={status.tone}>{status.label}</span>
                         </span>
                       </button>
                     )
@@ -367,62 +352,14 @@ export default function TodayScreen({
                 </div>
               ) : (
                 <p className="tane-footnote" style={{ margin: 0 }}>
-                  {unwired ? 'Ringkasan terisi setelah sensor mengirim bacaan.' : 'Belum ada pot yang kering. Buka Aktivitas untuk meninjau ritme kelembapan 7 hari.'}
+                  {unwired ? 'Ringkasan terisi setelah sensor mengirim bacaan.' : waitingIds.size ? 'Siram dicatat. Menunggu bacaan berikutnya.' : 'Belum ada pot yang perlu perhatian.'}
                 </p>
               )}
             </section>
 
-            {shownBalance && shownSummary && <SinarMiniCard balance={shownBalance} summary={shownSummary} sample={walletIsSample} onOpen={onOpenWallet} />}
           </div>
         </div>
       )}
-
-      {/* Remaining Pots Grid grouped by place (1:1 HomeScreen.kt PotTile) */}
-      {restByPlace.map(([groupName, groupPots], gi) => (
-        <section key={groupName} className={`tane-arrive tane-arrive-${Math.min(5, gi + 2)}`} aria-label={groupName}>
-          <div className="tane-section-head">
-            <h2 className="tane-title3" style={{ margin: 0 }}>{groupName}</h2>
-            <span className="tane-footnote">{groupPots.length} pot</span>
-          </div>
-          <div className="tane-pot-grid">
-            {groupPots.map(pot => {
-              const ref = referenceFor(pot.speciesId)
-              const stText = checkBeforeWatering(pot) ? 'Perlu dicek' : statusWords(pot.attention, pot.wet, pot.moisture !== null || pot.demo)
-              const stTone: Tone | undefined = pot.attention === 'needs_water' ? 'dry' : pot.wet ? 'wet' : pot.attention === 'fine' ? 'ok' : pot.attention === 'learning' ? 'learn' : undefined
-              return (
-                <button
-                  key={pot.id}
-                  type="button"
-                  className="tane-pot-tile"
-                  onClick={() => onOpenPot(pot)}
-                  aria-label={`${pot.name}, ${stText}${pot.moisture !== null ? `, ${Math.round(pot.moisture)} persen` : ''}`}
-                >
-                  <div className="tane-pot-tile-stage">
-                    <div style={{ width: '7.4rem', height: '8.2rem' }}>
-                      <PlantRenderStage
-                        speciesId={pot.speciesId}
-                        day={pot.day}
-                        moisture={pot.moisture}
-                        dryness={drynessOf(pot, ref)}
-                        label=""
-                      />
-                    </div>
-                  </div>
-                  <div className="tane-pot-tile-meta">
-                    <span className="tane-pot-tile-name">{pot.name}</span>
-                    <div className="tane-pot-tile-row">
-                      <span className={toneClass(stTone)} style={{ fontWeight: 500 }}>{stText}</span>
-                      <span className="tane-footnote" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                        {pot.moisture !== null ? `${Math.round(pot.moisture)}%` : '—'}
-                      </span>
-                    </div>
-                  </div>
-                </button>
-              )
-            })}
-          </div>
-        </section>
-      ))}
 
       {/* Empty garden zones ready to plant */}
       {openSlots.length > 0 && (

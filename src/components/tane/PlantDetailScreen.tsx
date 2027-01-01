@@ -1,3 +1,4 @@
+import { potStatus } from './potStatus'
 import { checkBeforeWatering } from '../../lib/taneDomain'
 import WaterVolumeRuler, { MAX_WATER_ML } from './WaterVolumeRuler'
 import { useEffect, useMemo, useState } from 'react'
@@ -24,7 +25,6 @@ import {
   formatDayTime,
   formatValue,
   highlights,
-  potMoistureWord,
   phWord,
   plottedReadings,
   potFactsFromPot,
@@ -62,6 +62,7 @@ export interface PlantDetailScreenProps {
   allPots: TanePot[]
   readings: TaneReading[]
   careEntries: TaneCareEntry[]
+  awaitingReading: boolean
   pendingUndoWater: boolean
   onBack: () => void
   onSelectPot: (pot: TanePot) => void
@@ -85,6 +86,7 @@ export default function PlantDetailScreen({
   allPots,
   readings,
   careEntries,
+  awaitingReading,
   pendingUndoWater,
   onBack,
   onSelectPot,
@@ -142,9 +144,9 @@ export default function PlantDetailScreen({
 
   const tempWord = temperatureWord(pot.temperature, ref)
   const phW = phWord(pot.ph, ref)
-  const sentence = checkBeforeWatering(pot) ? pot.advice!.action : statusSentence(pot.attention, pot.wet, false, pot.measuredAt ? relativeTimeLabel(pot.measuredAt) : null)
+  const sentence = awaitingReading ? 'Siram dicatat. Tunggu bacaan berikutnya.' : checkBeforeWatering(pot) ? pot.advice!.action : statusSentence(pot.attention, pot.wet, false, pot.measuredAt ? relativeTimeLabel(pot.measuredAt) : null)
   const tip = stageTip(potFactsFromPot({ ...pot, day: shownDay }))
-  const needsAction = pot.attention === 'needs_water' || pot.wet
+  const needsAction = !awaitingReading && (pot.attention === 'needs_water' || pot.wet)
 
   const batteryLabel = pot.batteryVolts === null
     ? 'Tidak terbaca'
@@ -310,12 +312,12 @@ export default function PlantDetailScreen({
             <section className="tane-action-card tane-arrive tane-arrive-2" data-active={needsAction ? 'true' : undefined} aria-label="Tindakan perawatan">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <span className="tane-headline" style={{ color: 'inherit' }}>
-                  {pot.advice?.action ?? (needsAction ? 'Waktunya menyiram' : 'Kondisi terpantau')}
+                  {potStatus(pot, awaitingReading).label}
                 </span>
                 {justWatered && <DrawnCheck color="currentColor" />}
               </div>
               <p className="tane-action-reason" style={{ margin: 0, fontSize: '0.94rem', lineHeight: 1.45 }}>
-                {pot.advice?.reason ?? sentence}
+                {awaitingReading ? 'Tunggu bacaan berikutnya.' : pot.advice?.reason ?? sentence}
               </p>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap', marginTop: '0.35rem' }}>
@@ -537,7 +539,7 @@ export default function PlantDetailScreen({
         <DialogContent style={{ maxWidth: '27rem', borderRadius: '1.5rem' }}>
           <DialogTitle className="tane-title3">Kenapa saran ini muncul?</DialogTitle>
           <DialogDescription className="tane-subhead">
-            {pot.advice?.reason ?? sentence}
+            {awaitingReading ? sentence : pot.advice?.reason ?? sentence}
           </DialogDescription>
           {ref && (
             <div className="tane-card" style={{ marginTop: '0.6rem', background: 'var(--t-canvas)', display: 'grid', gap: '0.35rem', padding: '0.9rem 1rem' }}>
@@ -629,7 +631,7 @@ export default function PlantDetailScreen({
           <div className="tane-group" style={{ marginTop: '0.65rem' }}>
             <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Total bacaan valid</span></span><span className="tane-cell-value">{validCount}</span></div>
             <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Gangguan / tidak valid</span></span><span className="tane-cell-value">{errorCount}</span></div>
-            <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Status kelembapan</span></span><span className="tane-cell-value">{potMoistureWord(pot, ref)?.text ?? '—'}</span></div>
+            <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Status kelembapan</span></span><span className="tane-cell-value">{potStatus(pot, awaitingReading).label}</span></div>
             <div className="tane-cell"><span className="tane-cell-body"><span className="tane-cell-title">Baterai</span></span><span className="tane-cell-value">{batteryLabel}</span></div>
           </div>
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '0.75rem' }}>

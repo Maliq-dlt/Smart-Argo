@@ -1,24 +1,19 @@
 import type { CSSProperties, ReactNode } from 'react'
-import { MagnifyingGlass, Plus, type Icon } from '@phosphor-icons/react'
+import { CaretDown, MagnifyingGlass, Plus, type Icon } from '@phosphor-icons/react'
 import BrandMark from '../tane/BrandMark'
 import { Rolling } from '../tane/TaneCharts'
 import type { TanePot } from '../../lib/taneDomain'
 
 export interface NavTab { id: string; hash: string; label: string; icon: Icon }
 
-const POT_STATE: Record<TanePot['attention'], string> = { needs_water: 'Perlu air', stale: 'Data tertunda', learning: 'Masih belajar', fine: 'Aman' }
+import { potStatus } from '../tane/potStatus'
 
-/**
- * Liquid Glass navigation, one element for every width:
- * - phones and tablets: the floating glass pill of Android GlassTabBar (HomeScreen.kt), lens sliding between tabs;
- * - laptops (CSS, ≥ 70rem): the same glass becomes a left rail, the lens slides down, and the pots are listed under the
- *   pages with their state, the way the Android island and Hari ini list them (same words, same order).
- */
 export default function NavCapsule({
   tabs,
   active,
   onAdd,
   pots,
+  waitingIds,
   openPotId,
   onOpenPot,
   onSearch,
@@ -28,6 +23,7 @@ export default function NavCapsule({
   active: string
   onAdd?: () => void
   pots?: TanePot[]
+  waitingIds: ReadonlySet<string>
   openPotId?: string | null
   onOpenPot?: (pot: TanePot) => void
   /** Laptop rail only: opens the Ctrl+K palette. */
@@ -37,7 +33,7 @@ export default function NavCapsule({
   const index = Math.max(0, tabs.findIndex(tab => tab.id === active))
   return (
     <nav className="nav-capsule" aria-label="Navigasi utama" style={{ '--tab-count': tabs.length, '--tab-index': index } as CSSProperties}>
-      <a className="nav-mark" href="#" aria-label="Tane · Beranda"><BrandMark size={28} /><span className="nav-brand" aria-hidden="true">Tane</span></a>
+      <a className="nav-mark" href="#" aria-label="Tane · Beranda"><BrandMark size={34} /><span className="nav-brand" aria-hidden="true">Tane</span></a>
       {onSearch && (
         <button type="button" className="nav-search" onClick={onSearch} aria-keyshortcuts="Control+K">
           <MagnifyingGlass size={16} weight="bold" aria-hidden="true" /><span>Cari</span><kbd aria-hidden="true">Ctrl K</kbd>
@@ -65,19 +61,31 @@ export default function NavCapsule({
       )}
       {pots && pots.length > 0 && onOpenPot && (
         <section className="nav-pots" aria-label="Pot saya">
-          <h2>Pot saya</h2>
+          <details onBlur={e=>{if(!e.currentTarget.contains(e.relatedTarget))e.currentTarget.open=false}}
+            onKeyDown={e=>{if(e.key==='Escape'){
+              e.currentTarget.open=false
+              e.currentTarget.querySelector('summary')?.focus()
+            }}}>
+            <summary>Pot saya <CaretDown size={14}/></summary>
           <ul>
-            {pots.map(pot => (
+            {pots.map(pot => {
+              const status = potStatus(pot, waitingIds.has(pot.id))
+              return (
               <li key={pot.id}>
-                <button type="button" className="nav-pot" data-state={pot.attention} aria-current={openPotId === pot.id ? 'true' : undefined}
-                  onClick={() => onOpenPot(pot)} aria-label={`${pot.name}, ${POT_STATE[pot.attention]}${pot.moisture != null ? `, ${Math.round(pot.moisture)} persen lembap` : ''}`}>
+                <button type="button" className="nav-pot" data-state={status.tone} aria-current={openPotId === pot.id ? 'true' : undefined}
+                  onClick={e=>{
+                    const menu=e.currentTarget.closest('details')
+                    if(menu)menu.open=false
+                    onOpenPot(pot)
+                  }} aria-label={`${pot.name}, ${status.label}${pot.moisture != null ? `, ${Math.round(pot.moisture)} persen lembap` : ''}`}>
                   <i aria-hidden="true" />
-                  <span>{pot.name}</span>
+                  <span>{pot.name}<small>{status.label}</small></span>
                   <b aria-hidden="true"><Rolling value={pot.moisture ?? null} format={n => `${n}%`} empty="–" /></b>
                 </button>
               </li>
-            ))}
+            )})}
           </ul>
+          </details>
         </section>
       )}
       {children && <div className="nav-tools">{children}</div>}
